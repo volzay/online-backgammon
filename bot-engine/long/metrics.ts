@@ -7,6 +7,26 @@ export const LONG_PATHS = {
 
 const HEAD_LANDING_DICE = [1, 2, 3, 4, 5, 6];
 
+// Native planning states are immutable during one synchronous rank call.
+// Keep repeated board evaluations local to that call; no value can
+// survive into the next move or an external/custom adapter's planning pass.
+let planningMetricCache = null;
+export function withPlanningMetricCache(run) {
+  const previous = planningMetricCache;
+  planningMetricCache = new WeakMap();
+  try { return run(); } finally { planningMetricCache = previous; }
+}
+function planningMetricValue(compute, state, color) {
+  if (!planningMetricCache || !state || typeof state !== 'object') return compute(state, color);
+  let values = planningMetricCache.get(state);
+  if (!values) { values = new Map(); planningMetricCache.set(state, values); }
+  let colors = values.get(compute);
+  if (!colors) { colors = new Map(); values.set(compute, colors); }
+  if (!colors.has(color)) colors.set(color, compute(state, color));
+  return colors.get(color);
+}
+
+
 export function opponentOf(color) {
   return color === 'white' ? 'dark' : 'white';
 }
@@ -212,6 +232,9 @@ export function homeTotalCount(state, color) {
 }
 
 export function homeReady(state, color) {
+  return planningMetricValue(computeHomeReady, state, color);
+}
+function computeHomeReady(state, color) {
   return outsideHomeCount(state, color) === 0;
 }
 
@@ -280,6 +303,9 @@ export function defensiveLearningContext(state, color) {
 }
 
 export function pipsFor(state, color) {
+  return planningMetricValue(computePipsFor, state, color);
+}
+function computePipsFor(state, color) {
   return Object.entries(state.points || {}).reduce((total, [point, stack]) => {
     if (stack.color !== color) return total;
     const pos = pathPos(color, Number(point));
@@ -302,6 +328,9 @@ export function distributionPenalty(state, color) {
 }
 
 export function opponentFenceRun(state, color) {
+  return planningMetricValue(computeOpponentFenceRun, state, color);
+}
+function computeOpponentFenceRun(state, color) {
   const opponent = opponentOf(color);
   const path = pathFor(color);
   let longest = 0;
@@ -333,6 +362,9 @@ export function immediateHeadFenceRun(state, color) {
 }
 
 export function latentFenceExposure(state, color) {
+  return planningMetricValue(computeLatentFenceExposure, state, color);
+}
+function computeLatentFenceExposure(state, color) {
   const opponent = opponentOf(color);
   const path = pathFor(color);
   const rear = Object.entries(state.points || {})
@@ -371,6 +403,9 @@ export function latentFenceExposure(state, color) {
 // extend an adjacent anchor into a fence in front of our remaining checkers.
 // The calculation is deliberately local and bounded to the 21 dice outcomes.
 export function prospectiveFenceExtensionRisk(state, color) {
+  return planningMetricValue(computeProspectiveFenceExtensionRisk, state, color);
+}
+function computeProspectiveFenceExtensionRisk(state, color) {
   let risk = 0;
 
   for (let targetPos = 1; targetPos < 18; targetPos += 1) {
@@ -536,6 +571,9 @@ export function headLandingSupportScore(state, color) {
 }
 
 export function headLandingExposureRisk(state, color) {
+  return planningMetricValue(computeHeadLandingExposureRisk, state, color);
+}
+function computeHeadLandingExposureRisk(state, color) {
   const headCount = headCheckers(state, color);
   if (headCount <= 2) return 0;
   const opponent = opponentOf(color);
@@ -605,6 +643,9 @@ export function opponentHeadBlockScore(state, color) {
 }
 
 export function opponentHeadFreedomRisk(state, color) {
+  return planningMetricValue(computeOpponentHeadFreedomRisk, state, color);
+}
+function computeOpponentHeadFreedomRisk(state, color) {
   const opponent = opponentOf(color);
   const opponentHeadCount = headCheckers(state, opponent);
   if (opponentHeadCount <= 2) return 0;
@@ -704,6 +745,9 @@ export function routeCompletionPressure(state, color) {
 }
 
 export function opponentTrapRisk(state, color) {
+  return planningMetricValue(computeOpponentTrapRisk, state, color);
+}
+function computeOpponentTrapRisk(state, color) {
   const opponent = opponentOf(color);
   const path = pathFor(color);
   let run = 0;
@@ -740,6 +784,9 @@ export function opponentTrapRisk(state, color) {
 }
 
 export function fenceClosureRisk(state, color) {
+  return planningMetricValue(computeFenceClosureRisk, state, color);
+}
+function computeFenceClosureRisk(state, color) {
   const opponent = opponentOf(color);
   const path = pathFor(color);
   let risk = 0;
@@ -801,6 +848,9 @@ export function opponentHeadFenceBarrierScore(state, color) {
 }
 
 export function escapeGatewayRisk(state, color) {
+  return planningMetricValue(computeEscapeGatewayRisk, state, color);
+}
+function computeEscapeGatewayRisk(state, color) {
   const opponent = opponentOf(color);
   const path = pathFor(color);
   const head = headPoint(color);
@@ -1134,6 +1184,9 @@ function blockingPrimeTiming(state, color) {
 // strength of a blockade from its durability, which the old attack heuristic
 // treated as the same thing.
 export function primeSustainability(state, color) {
+  return planningMetricValue(computePrimeSustainability, state, color);
+}
+function computePrimeSustainability(state, color) {
   const timing = blockingPrimeTiming(state, color);
   if (!timing) return 1;
   const scale = 42 + Math.min(6, timing.length) * 7 + Math.min(5, timing.trapped) * 4;
@@ -1150,6 +1203,9 @@ export function primeSustainability(state, color) {
 // more waiting time.  It is intentionally zero when there is no active
 // four-point blockade, so normal racing positions are unaffected.
 export function primeCrunchRisk(state, color) {
+  return planningMetricValue(computePrimeCrunchRisk, state, color);
+}
+function computePrimeCrunchRisk(state, color) {
   const timing = blockingPrimeTiming(state, color);
   if (!timing) return 0;
   const runStrength = Math.max(0.25, Math.min(1, (Math.min(6, timing.length) - 3) / 3));

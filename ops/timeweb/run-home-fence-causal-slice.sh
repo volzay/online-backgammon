@@ -5,8 +5,8 @@ set -euo pipefail
 previous=/opt/online-backgammon-deep-lesson-dispatch-v1/run-deep-lesson-causal-slice.sh
 slot=$(( $(/usr/bin/date -u +%s) / 600 % 41 ))
 if (( slot != 3 && slot != 13 && slot != 23 && slot != 33 ));then exec /usr/bin/bash "$previous";fi
-application=/opt/online-backgammon-home-fence-ff395b41-r1
-state=/var/lib/online-backgammon-home-fence-causal-ff395b41
+application=/opt/online-backgammon-home-fence-2cf2a287-r1
+state=/var/lib/online-backgammon-home-fence-causal-2cf2a287
 if [[ -e "$state/pause-admission" ]];then exec /usr/bin/bash "$previous";fi
 if result=$(
  cd "$application" || exit 1
