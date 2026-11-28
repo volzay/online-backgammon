@@ -117,7 +117,8 @@ function boardModelCompatibility(entries = readPolicySourceEntries()) {
   const contactDefensePolicy = '06611894f7abdfe158a431d564f05bf47772ff05b1a684f26bacb775b711578a';
   const legalRepliesPolicy = '9417fd02f1f6957e878c0376aa00dbf91d2c6e3065269d27a3b2846b52e3ff13';
   const deepLessonPolicy = '4f657d76f2d0e13d6ed2c09b123a52747140d76227a6703f7cb08cd03d4d8b98';
-  const legalReplyGuard = id === legalRepliesPolicy || id === deepLessonPolicy;
+  const homeFencePolicy = 'ff395b4193f2a9b63741cf6ae44d320cc844576d7f26c8f873905c54898dc6b3';
+  const legalReplyGuard = id === legalRepliesPolicy || id === deepLessonPolicy || id === homeFencePolicy;
   const defensiveTransferPolicy = 'd8cfc3442dd5c9e81a8f13bfe34052a86aa6df4bbf3fe9b7e3aca780161dece9';
   if (!legalReplyGuard && id !== defensiveTransferPolicy && id !== BOARD_MODEL_TRANSFER_POLICY && id !== BOARD_MODEL_HEAD_ESCAPE_POLICY && id !== contactDefensePolicy) return null;
   return { schema:'long-board-model-transfer-compat-v1', policyImplementationId:id,
@@ -142,9 +143,12 @@ function boardModelCompatibility(entries = readPolicySourceEntries()) {
     ...(legalReplyGuard ? { defensiveTransferPlayingPolicyImplementationId:defensiveTransferPolicy,
       defensiveTransferBundleSha256:'f570c3051b8e6e469d5c66030573597f04aa218aa4a8613028fb538a5161a6cd',
       legalReplyGuard:'mandatory-legal-primary-and-continuation-replies-v1' } : {}),
-    ...(id === deepLessonPolicy ? { legalRepliesPlayingPolicyImplementationId:legalRepliesPolicy,
+    ...(id === deepLessonPolicy || id === homeFencePolicy ? { legalRepliesPlayingPolicyImplementationId:legalRepliesPolicy,
       legalRepliesBundleSha256:'e5e8e9d8e0fa11912c186e1e40864f78381cdcfaea26504264ff467757b04920',
       modelLessonDeepGuard:'bounded-recovery-continuation-v1' } : {}),
+    ...(id === homeFencePolicy ? { deepLessonPlayingPolicyImplementationId:deepLessonPolicy,
+      deepLessonBundleSha256:'727523ba3ee8f966efe1dd63138d5831671f38e1e3d5b8f41336bfa82fb6150d',
+      homeFenceGuard:'rear-army-support-and-reserved-fence-replies-v1' } : {}),
     scope:'model-advice-only-with-fresh-dice-comparison', terminalEvidenceAlias:false };
 }
 

@@ -238,14 +238,22 @@ export function contactDefenseProfile(state, color) {
       if (pos >= 6 && pos < 12) enemyApproach += count;
     }
   }
+  const fenceRun = opponentFenceRun(state, color);
   const active = String(state.variant || 'long') === 'long' && !state.winner
-    && offCount(state, color) === 0 && rear > 0 && enemyBehind > 0;
+    && offCount(state, color) === 0 && rear > 0 && (enemyBehind > 0 || fenceRun >= 2);
   // An isolated runner must not abandon the crossing while most of its army
   // is still in the first quarter. A developed rear army can legitimately
   // trade a bridge for home progress.
-  const rearPressure = Math.min(1, Math.max(0, start - 10) / 4);
-  const unsupportedHomeDebt = active && headCheckers(state, color) >= 10
-    ? home * Math.max(0, 2 - bridge) * rearPressure * Math.min(1, enemyBehind / 6)
+  const rearPressure = Math.max(
+    Math.min(1, Math.max(0, start - 10) / 4),
+    fenceRun >= 2 ? Math.min(1, Math.max(0, rear - 5) / 6) : 0,
+  );
+  // Releasing the head does not develop the rest of the army. Keep route
+  // support while a substantial rear group still faces an opponent's fence.
+  const requiredBridge = fenceRun >= 2 ? 3 : 2;
+  const unsupportedHomeDebt = active
+    ? home * Math.max(0, requiredBridge - bridge) * rearPressure
+      * Math.max(Math.min(1, enemyBehind / 6), fenceRun >= 2 ? 1 : 0)
     : 0;
   const headAnchorValue = active && headCheckers(state, color) === 1
     ? Math.min(2, Math.max(0, start - 1) / 4) * Math.min(1, enemyApproach / 2)

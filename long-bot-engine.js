@@ -1,8 +1,8 @@
 /* generated from bot-engine/long/*.ts */
 (function () {
   'use strict';
-  const NARDU_LONG_BOT_POLICY_IMPLEMENTATION_ID = '4f657d76f2d0e13d6ed2c09b123a52747140d76227a6703f7cb08cd03d4d8b98';
-  const NARDU_LONG_BOT_BOARD_MODEL_COMPATIBILITY = Object.freeze({"schema":"long-board-model-transfer-compat-v1","policyImplementationId":"4f657d76f2d0e13d6ed2c09b123a52747140d76227a6703f7cb08cd03d4d8b98","sourcePolicyImplementationId":"2eac358adb59616fd96c7fe84fad43ef252d010906d6f6d7c69ac46c92c207b2","sourceBundleSha256":"91228846724b92af4ca25ecbf9f16fb05257f6605c83150bcfc46832faa61fd8","sourceRulesSha256":"6561996b3d148e0a10a972347474c7be4332a891437e3d6565d36020f7520623","previousPlayingPolicyImplementationId":"7a263bcd3a44b7248b1b369e18dd552f1a5053e4f0772561f13c9a95e56abfa7","previousBundleSha256":"eaef5de3e3125b41d6fc8b9b229416a70d94986ad327039c646a74cd44bd1389","immediatePredecessorPlayingPolicyImplementationId":"db212e88d758f309b3ac3027c857acc55e8a415d1cdf4da3b5d753eea82be10b","immediatePredecessorBundleSha256":"1a1b19b954230e7b21c7a1a5b3c829937e6922e04690d51a02a3010cdd99a7e9","headEscapeGuard":"preserve-release-when-gateway-worsens-v1","headEscapePlayingPolicyImplementationId":"1df51161ea08533712a1f392adc76a7116b4f20bf0e566c1ca244a9d46295f0a","headEscapeBundleSha256":"dc1402ccf10a0faf97e601335cd081d1b190ec3636f13b35b39f0d0ffb8da3f1","contactDefenseGuard":"preserve-bridges-and-last-head-anchor-v1","contactDefensePlayingPolicyImplementationId":"06611894f7abdfe158a431d564f05bf47772ff05b1a684f26bacb775b711578a","contactDefenseBundleSha256":"01f998d2ce337a25af782ec7090bd7301905286d0c60daa41b95387c2b3c753b","defensiveTransferGuard":"match-source-board-defense-context-v1","defensiveTransferPlayingPolicyImplementationId":"d8cfc3442dd5c9e81a8f13bfe34052a86aa6df4bbf3fe9b7e3aca780161dece9","defensiveTransferBundleSha256":"f570c3051b8e6e469d5c66030573597f04aa218aa4a8613028fb538a5161a6cd","legalReplyGuard":"mandatory-legal-primary-and-continuation-replies-v1","legalRepliesPlayingPolicyImplementationId":"9417fd02f1f6957e878c0376aa00dbf91d2c6e3065269d27a3b2846b52e3ff13","legalRepliesBundleSha256":"e5e8e9d8e0fa11912c186e1e40864f78381cdcfaea26504264ff467757b04920","modelLessonDeepGuard":"bounded-recovery-continuation-v1","scope":"model-advice-only-with-fresh-dice-comparison","terminalEvidenceAlias":false});
+  const NARDU_LONG_BOT_POLICY_IMPLEMENTATION_ID = 'ff395b4193f2a9b63741cf6ae44d320cc844576d7f26c8f873905c54898dc6b3';
+  const NARDU_LONG_BOT_BOARD_MODEL_COMPATIBILITY = Object.freeze({"schema":"long-board-model-transfer-compat-v1","policyImplementationId":"ff395b4193f2a9b63741cf6ae44d320cc844576d7f26c8f873905c54898dc6b3","sourcePolicyImplementationId":"2eac358adb59616fd96c7fe84fad43ef252d010906d6f6d7c69ac46c92c207b2","sourceBundleSha256":"91228846724b92af4ca25ecbf9f16fb05257f6605c83150bcfc46832faa61fd8","sourceRulesSha256":"6561996b3d148e0a10a972347474c7be4332a891437e3d6565d36020f7520623","previousPlayingPolicyImplementationId":"7a263bcd3a44b7248b1b369e18dd552f1a5053e4f0772561f13c9a95e56abfa7","previousBundleSha256":"eaef5de3e3125b41d6fc8b9b229416a70d94986ad327039c646a74cd44bd1389","immediatePredecessorPlayingPolicyImplementationId":"db212e88d758f309b3ac3027c857acc55e8a415d1cdf4da3b5d753eea82be10b","immediatePredecessorBundleSha256":"1a1b19b954230e7b21c7a1a5b3c829937e6922e04690d51a02a3010cdd99a7e9","headEscapeGuard":"preserve-release-when-gateway-worsens-v1","headEscapePlayingPolicyImplementationId":"1df51161ea08533712a1f392adc76a7116b4f20bf0e566c1ca244a9d46295f0a","headEscapeBundleSha256":"dc1402ccf10a0faf97e601335cd081d1b190ec3636f13b35b39f0d0ffb8da3f1","contactDefenseGuard":"preserve-bridges-and-last-head-anchor-v1","contactDefensePlayingPolicyImplementationId":"06611894f7abdfe158a431d564f05bf47772ff05b1a684f26bacb775b711578a","contactDefenseBundleSha256":"01f998d2ce337a25af782ec7090bd7301905286d0c60daa41b95387c2b3c753b","defensiveTransferGuard":"match-source-board-defense-context-v1","defensiveTransferPlayingPolicyImplementationId":"d8cfc3442dd5c9e81a8f13bfe34052a86aa6df4bbf3fe9b7e3aca780161dece9","defensiveTransferBundleSha256":"f570c3051b8e6e469d5c66030573597f04aa218aa4a8613028fb538a5161a6cd","legalReplyGuard":"mandatory-legal-primary-and-continuation-replies-v1","legalRepliesPlayingPolicyImplementationId":"9417fd02f1f6957e878c0376aa00dbf91d2c6e3065269d27a3b2846b52e3ff13","legalRepliesBundleSha256":"e5e8e9d8e0fa11912c186e1e40864f78381cdcfaea26504264ff467757b04920","modelLessonDeepGuard":"bounded-recovery-continuation-v1","deepLessonPlayingPolicyImplementationId":"4f657d76f2d0e13d6ed2c09b123a52747140d76227a6703f7cb08cd03d4d8b98","deepLessonBundleSha256":"727523ba3ee8f966efe1dd63138d5831671f38e1e3d5b8f41336bfa82fb6150d","homeFenceGuard":"rear-army-support-and-reserved-fence-replies-v1","scope":"model-advice-only-with-fresh-dice-comparison","terminalEvidenceAlias":false});
 
 /* bot-engine/long/metrics.ts */
 
@@ -244,14 +244,22 @@ function contactDefenseProfile(state, color) {
       if (pos >= 6 && pos < 12) enemyApproach += count;
     }
   }
+  const fenceRun = opponentFenceRun(state, color);
   const active = String(state.variant || 'long') === 'long' && !state.winner
-    && offCount(state, color) === 0 && rear > 0 && enemyBehind > 0;
+    && offCount(state, color) === 0 && rear > 0 && (enemyBehind > 0 || fenceRun >= 2);
   // An isolated runner must not abandon the crossing while most of its army
   // is still in the first quarter. A developed rear army can legitimately
   // trade a bridge for home progress.
-  const rearPressure = Math.min(1, Math.max(0, start - 10) / 4);
-  const unsupportedHomeDebt = active && headCheckers(state, color) >= 10
-    ? home * Math.max(0, 2 - bridge) * rearPressure * Math.min(1, enemyBehind / 6)
+  const rearPressure = Math.max(
+    Math.min(1, Math.max(0, start - 10) / 4),
+    fenceRun >= 2 ? Math.min(1, Math.max(0, rear - 5) / 6) : 0,
+  );
+  // Releasing the head does not develop the rest of the army. Keep route
+  // support while a substantial rear group still faces an opponent's fence.
+  const requiredBridge = fenceRun >= 2 ? 3 : 2;
+  const unsupportedHomeDebt = active
+    ? home * Math.max(0, requiredBridge - bridge) * rearPressure
+      * Math.max(Math.min(1, enemyBehind / 6), fenceRun >= 2 ? 1 : 0)
     : 0;
   const headAnchorValue = active && headCheckers(state, color) === 1
     ? Math.min(2, Math.max(0, start - 1) / 4) * Math.min(1, enemyApproach / 2)
@@ -1247,7 +1255,7 @@ function mergeWeights(weights = {}) {
   return { ...DEFAULT_LONG_BOT_WEIGHTS, ...(weights || {}) };
 }
 
-function evaluateState(state, color, weights = DEFAULT_LONG_BOT_WEIGHTS) {
+function evaluateState(state, color, weights = DEFAULT_LONG_BOT_WEIGHTS, contactDefense = false) {
   const opponent = opponentOf(color);
   if (state?.winner) {
     const resultMultiplier = state.resultType === 'koks'
@@ -1295,6 +1303,9 @@ function evaluateState(state, color, weights = DEFAULT_LONG_BOT_WEIGHTS) {
     + entryZoneOutsideCount(state, opponent) * weights.homeEntry * lateEntryPressure(state, opponent) * 0.34
     - ownTrapRisk * weights.trapRisk
     - ownFenceClosureRisk * weights.trapRisk * 1.45
+    - (contactDefense ? (opponentFenceRun(state, color) >= 2
+      ? prospectiveFenceExtensionRisk(state, color) * weights.trapRisk : 0)
+      + contactDefenseProfile(state, color).unsupportedHomeDebt * weights.escapeGatewayRisk * 24 : 0)
     + opponentTrapReward * weights.trapRisk * 0.055
     - escapeGatewayRisk(state, color) * weights.escapeGatewayRisk
     + escapeGatewayRisk(state, opponent) * weights.escapeGatewayRisk * 0.12
@@ -1306,8 +1317,7 @@ function evaluateState(state, color, weights = DEFAULT_LONG_BOT_WEIGHTS) {
 function contactDefenseValue(state, color, weights) {
   if (state.winner) return 0;
   const defense = contactDefenseProfile(state, color);
-  return -defense.unsupportedHomeDebt * weights.escapeGatewayRisk * 24
-    + defense.headAnchorValue * weights.escapeGatewayRisk * 48;
+  return defense.headAnchorValue * weights.escapeGatewayRisk * 48;
 }
 
 function sequenceStats(before, after, color, sequence = [], includeQuarterLayout = true) {
@@ -1452,10 +1462,9 @@ function scoreSequence(before, after, color, sequence = [], weights = DEFAULT_LO
     : outside >= 7 && !matureEntryPhase
       ? 0.48
       : 1;
-  let score = evaluateState(after, color, weights) - evaluateState(before, color, weights);
-  // The live root evaluates its own defensive plan. Keep the established
-  // adversarial reply sampler intact so dangerous attacking replies remain
-  // in its bounded search even if a defensive opponent would choose otherwise.
+  let score = evaluateState(after, color, weights, contactDefense) - evaluateState(before, color, weights, contactDefense);
+  // The live policy carries defensive costs through root and search leaves.
+  // Legacy callers retain their evaluator when contactDefense is false.
   if (contactDefense) {
     score += contactDefenseValue(after, color, weights) - contactDefenseValue(before, color, weights);
     if (stats.unsupportedHomeDebtDelta >= 0 && stats.fenceClosureDelta >= 0
@@ -1553,7 +1562,12 @@ function adaptiveTurnsRemaining(state, color) {
   const delay = Math.log1p(opponentTrapRisk(state, color) / 80) * 0.8
     + Math.log1p(fenceClosureRisk(state, color) / 60) * 0.45
     + Math.log1p(escapeGatewayRisk(state, color) / 12) * 0.7
-    + primeCrunchRisk(state, color) * 1.5;
+    + primeCrunchRisk(state, color) * 1.5
+    // A fence is dangerous before its final point is filled. A lone home
+    // runner cannot improve our race estimate while its rear army is exposed.
+    + Math.log1p((opponentFenceRun(state, color) >= 2
+      ? prospectiveFenceExtensionRisk(state, color) : 0) / 80) * 0.8
+    + Math.log1p(contactDefenseProfile(state, color).unsupportedHomeDebt) * 0.7;
   return Math.max(racing, release, bearOff) + delay;
 }
 
@@ -1696,7 +1710,9 @@ function analyzeOpponentReplies(
   const accumulators = tacticalCandidates.map(candidate => ({
     candidate,
     mandatoryLegalReplies,
-    expandedReplyCoverage: primeCrunchRisk(candidate.after, color) >= 0.45,
+    fenceReplyCoverage: mandatoryLegalReplies && hasFenceReplyThreat(candidate.after, color),
+    expandedReplyCoverage: primeCrunchRisk(candidate.after, color) >= 0.45
+      || (mandatoryLegalReplies && hasFenceReplyThreat(candidate.after, color)),
     expectedImpact: 0,
     weight: 0,
     worstImpact: 0,
@@ -1744,9 +1760,10 @@ function analyzeOpponentReplies(
         accumulator.expandedReplyCoverage
           ? (expandedDouble ? MAX_DOUBLE_REPLY_SEQUENCES : MAX_REPLY_SEQUENCES)
           : counterplayReplies ? 4 : 2,
-        { preferLeading: !accumulator.expandedReplyCoverage || expandedDouble },
+        { preferLeading: !accumulator.expandedReplyCoverage || expandedDouble,
+          fenceDefender: accumulator.fenceReplyCoverage ? color : null, weights },
       );
-      const beforeValue = evaluateState(replyState, color, weights);
+      const beforeValue = evaluateState(replyState, color, weights, mandatoryLegalReplies);
       // A pass is a possible reply only when no legal sequence exists. In
       // balanced/protect mode, starting at beforeValue silently kept the
       // unmoved board whenever every forced reply improved our static score.
@@ -1756,8 +1773,8 @@ function analyzeOpponentReplies(
       let worstEquity = Infinity;
 
       for (const { sequence: reply, after: replyAfter } of replySequences) {
-        const opponentGain = scoreSequence(replyState, replyAfter, opponent, reply, weights);
-        const ownValue = evaluateState(replyAfter, color, weights);
+        const opponentGain = scoreSequence(replyState, replyAfter, opponent, reply, weights, mandatoryLegalReplies);
+        const ownValue = evaluateState(replyAfter, color, weights, mandatoryLegalReplies);
         const replyValue = ownValue - Math.max(0, opponentGain) * 0.08;
         const replyEquity = counterplayReplies
           ? assessLongBotSituation(replyAfter, color, color).equity
@@ -1791,8 +1808,8 @@ function analyzeOpponentReplies(
           outsideHomeCount(replyState, opponent) - outsideHomeCount(worstState, opponent),
         ),
         ...(situation ? {
-          selfEvaluation: evaluateState(worstState, color, weights),
-          opponentEvaluation: evaluateState(worstState, opponent, weights),
+          selfEvaluation: evaluateState(worstState, color, weights, mandatoryLegalReplies),
+          opponentEvaluation: evaluateState(worstState, opponent, weights, mandatoryLegalReplies),
           equity: assessLongBotSituation(worstState, color, color).equity,
         } : {}),
       });
@@ -1839,6 +1856,7 @@ function analyzeOpponentReplies(
       rolls: accumulator.rolls,
       distributionWeight: accumulator.weight,
       distributionComplete: true,
+      fenceReplyCoverage: accumulator.fenceReplyCoverage,
       adjustment: tacticalAdjustment,
       plies: 2,
       blockedProbability: accumulator.blockedWeight / accumulator.weight,
@@ -1853,8 +1871,8 @@ function analyzeOpponentReplies(
       const outcomes = accumulator.equityOutcomes;
       Object.assign(accumulator.candidate.tactical, {
         decisionModel: situation.model,
-        selfEvaluation: evaluateState(accumulator.candidate.after, color, weights),
-        opponentEvaluation: evaluateState(accumulator.candidate.after, opponent, weights),
+        selfEvaluation: evaluateState(accumulator.candidate.after, color, weights, mandatoryLegalReplies),
+        opponentEvaluation: evaluateState(accumulator.candidate.after, opponent, weights, mandatoryLegalReplies),
         expectedSelfEvaluation: accumulator.selfEvaluation / accumulator.weight,
         expectedOpponentEvaluation: accumulator.opponentEvaluation / accumulator.weight,
         expectedEquity: outcomes.reduce((sum, item) => sum + item.value * item.weight, 0)
@@ -2021,6 +2039,7 @@ function analyzeRecoveryReplies(adapter, color, accumulators, weights, budget, e
           color,
           sequence,
           weights,
+          accumulator.mandatoryLegalReplies,
         );
         const residualFenceRisk = fenceClosureRisk(recoveryAfter, color)
           + opponentTrapRisk(recoveryAfter, color);
@@ -2258,9 +2277,12 @@ function analyzeContinuationReplies(
           roll.dice,
           expandDoubles,
         );
-        const beforeValue = evaluateState(replyState, color, weights);
+        const beforeValue = evaluateState(replyState, color, weights, accumulator.mandatoryLegalReplies);
+        const reserveFenceReply = accumulator.mandatoryLegalReplies
+          && hasFenceReplyThreat(replyState, color);
+        const expandedDouble = expandDoubles && roll.dice[0] === roll.dice[1];
         const legalReplies = adapter.legalSequences(replyState, opponent, {
-          limit: expandDoubles ? 4 : 0,
+          limit: reserveFenceReply ? (expandedDouble ? 24 : 0) : expandDoubles ? 4 : 0,
         });
         const replies = sampledSequenceResults(
           adapter,
@@ -2268,11 +2290,12 @@ function analyzeContinuationReplies(
           opponent,
           legalReplies,
           MAX_CONTINUATION_SEQUENCES,
+          { fenceDefender: reserveFenceReply ? color : null, weights },
         );
         let worstValue = accumulator.mandatoryLegalReplies && replies.length ? Infinity : beforeValue;
         for (const { sequence: reply, after: replyAfter } of replies) {
-          const opponentGain = scoreSequence(replyState, replyAfter, opponent, reply, weights);
-          const ownValue = evaluateState(replyAfter, color, weights);
+          const opponentGain = scoreSequence(replyState, replyAfter, opponent, reply, weights, accumulator.mandatoryLegalReplies);
+          const ownValue = evaluateState(replyAfter, color, weights, accumulator.mandatoryLegalReplies);
           worstValue = Math.min(worstValue, ownValue - Math.max(0, opponentGain) * 0.1);
         }
         const impact = worstValue - beforeValue;
@@ -2903,17 +2926,40 @@ function prepareReplyState(state, color, dice, expandDoubles = false) {
   };
 }
 
+function hasFenceReplyThreat(state, color) {
+  return !homeReady(state, color) && opponentFenceRun(state, color) >= 2
+    && (latentFenceExposure(state, color) >= 24
+      || prospectiveFenceExtensionRisk(state, color) >= 60
+      || opponentTrapRisk(state, color) >= 120);
+}
+
 function sampledSequenceResults(adapter, state, color, sequences, limit, options = {}) {
   const legal = (Array.isArray(sequences) ? sequences : []).filter(sequence => sequence?.length);
   if (!legal.length) return [];
   const normalizedLimit = Math.max(1, Number(limit) || 1);
   const preferredIndexes = [];
   const queuedIndexes = new Set();
+  const afterCache = new Map();
+  const afterAt = index => {
+    if (!afterCache.has(index)) afterCache.set(index, adapter.applySequence(state, legal[index], color));
+    return afterCache.get(index);
+  };
   const queue = (index) => {
     if (index < 0 || index >= legal.length || queuedIndexes.has(index)) return;
     queuedIndexes.add(index);
     preferredIndexes.push(index);
   };
+  if (options.fenceDefender && options.weights) {
+    let worstIndex = 0;
+    let worstDanger = -Infinity;
+    legal.forEach((sequence, index) => {
+      const after = afterAt(index), defender = options.fenceDefender;
+      const danger = (opponentTrapRisk(after, defender) + fenceClosureRisk(after, defender) * 1.45)
+        * options.weights.trapRisk + escapeGatewayRisk(after, defender) * options.weights.escapeGatewayRisk;
+      if (danger > worstDanger) { worstDanger = danger; worstIndex = index; }
+    });
+    queue(worstIndex);
+  }
   if (options.preferLeading) {
     for (let index = 0; index < normalizedLimit; index += 1) queue(index);
   } else {
@@ -2939,7 +2985,7 @@ function sampledSequenceResults(adapter, state, color, sequences, limit, options
   for (const index of preferredIndexes) {
     if (sampled.length >= normalizedLimit) break;
     const sequence = legal[index];
-    const after = adapter.applySequence(state, sequence, color);
+    const after = afterAt(index);
     const key = positionKey(after);
     if (seenPositions.has(key)) continue;
     seenPositions.add(key);
@@ -3967,7 +4013,9 @@ function isAdaptiveStructuralAlternative(state, color, candidate, baseline) {
   // A speculative plan must not bury the last head checker or turn a large
   // route stack into an immobile tower. Ordinary development can still be
   // traded for a blocking/escape plan after the reply comparison.
-  return Number(features.maxRouteTowerAfter || 0) <= Math.max(5, Number(base.maxRouteTowerAfter || 0))
+  return (Number(features.homeEntryMoves || 0) <= Number(base.homeEntryMoves || 0)
+      || Number(features.unsupportedHomeDebtAfter || 0) <= Number(base.unsupportedHomeDebtAfter || 0))
+    && Number(features.maxRouteTowerAfter || 0) <= Math.max(5, Number(base.maxRouteTowerAfter || 0))
     && (headCheckers(state, color) > 2
       || Number(features.headGain || 0) >= Number(base.headGain || 0)
       || contactDefenseProfile(candidate.after, color).headAnchorValue
@@ -6218,6 +6266,9 @@ function prioritizeDevelopingFenceEscape(state, color, ranked) {
   const escapeFloor = selectedUtility + Math.max(1, (maxEscapeUtility - selectedUtility) * 0.72);
   const escaping = frontier.filter(candidate => (
     candidate !== selected
+    && (Number(candidate.features.homeEntryMoves || 0) <= Number(selected.features.homeEntryMoves || 0)
+      || Number(candidate.features.unsupportedHomeDebtAfter || 0)
+        <= Number(selected.features.unsupportedHomeDebtAfter || 0))
     && !isDeepFenceSafetyRegression(candidate, selected)
     && (
       (
@@ -8125,6 +8176,8 @@ const BOARD_MODEL_COMPATIBILITY = typeof NARDU_LONG_BOT_BOARD_MODEL_COMPATIBILIT
 function acceptsBoardModelPolicyImplementationId(value) {
   return /^[0-9a-f]{64}$/.test(POLICY_IMPLEMENTATION_ID)
     && (value === POLICY_IMPLEMENTATION_ID || value === BOARD_MODEL_COMPATIBILITY?.sourcePolicyImplementationId
+      || (value === '4f657d76f2d0e13d6ed2c09b123a52747140d76227a6703f7cb08cd03d4d8b98'
+        && BOARD_MODEL_COMPATIBILITY?.deepLessonPlayingPolicyImplementationId === value)
       || (value === '7a263bcd3a44b7248b1b369e18dd552f1a5053e4f0772561f13c9a95e56abfa7'
         && BOARD_MODEL_COMPATIBILITY?.previousPlayingPolicyImplementationId === value)
       || (value === 'db212e88d758f309b3ac3027c857acc55e8a415d1cdf4da3b5d753eea82be10b'
