@@ -72,7 +72,7 @@ export function createBrowserLongBotEngine(game, options = {}) {
     // transition contract unless they explicitly request the fast path.
     generatedSequenceFastPath: options.historyFreePlanning === true,
   });
-  const engine = createLongBotEngine(adapter, options);
+  const engine = createLongBotEngine(adapter, { ...options, cachePlanningMetrics:options.historyFreePlanning === true });
   const experienceStorage = Object.prototype.hasOwnProperty.call(options, 'experienceStorage')
     ? options.experienceStorage
     : safeSessionStorage();

@@ -10,6 +10,7 @@ import {
   normalizeExperiencePatterns,
 } from './analysis.ts';
 import {
+  withPlanningMetricCache,
   blockingPrimeRun,
   blockingPrimeScore,
   colorAt,
@@ -70,6 +71,12 @@ export function createLongBotEngine(adapter, options = {}) {
   let experience = new Map();
 
   function rank(state, color = state.turn, runtimeOptions = {}) {
+    return options.cachePlanningMetrics === true
+      ? withPlanningMetricCache(() => rankWithMetrics(state, color, runtimeOptions))
+      : rankWithMetrics(state, color, runtimeOptions);
+  }
+
+  function rankWithMetrics(state, color, runtimeOptions) {
     if (!color) return [];
     const weights = mergeWeights({ ...defaultWeights, ...(runtimeOptions.weights || {}) });
     const maxCandidates = Number(runtimeOptions.maxCandidates) || defaultMaxCandidates;

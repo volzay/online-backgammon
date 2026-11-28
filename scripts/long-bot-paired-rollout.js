@@ -208,6 +208,13 @@ const HOME_FENCE_NATIVE_CACHE_POLICY = Object.freeze({
   gameBytesDigest: '6561996b3d148e0a10a972347474c7be4332a891437e3d6565d36020f7520623',
   runtimeBytesDigest: '4e11e72fab2809d6a1037e226c6b0a0d3e53f7ddfb27bf6690aeddee8870783e',
 });
+// Scoped metric reuse comparisons have their own immutable cache identity. Older
+// policy cohorts and terminal evidence keep their original namespaces.
+const METRIC_REUSE_NATIVE_CACHE_POLICY = Object.freeze({
+  policyImplementationId: '2cf2a28743ea7c8cbfaa111418fe04bef5604ad98aa419ac2eb6292a36cad888',
+  gameBytesDigest: '6561996b3d148e0a10a972347474c7be4332a891437e3d6565d36020f7520623',
+  runtimeBytesDigest: 'e557b7a4c5c3d7a9707ba84c88ebc5b7f92f00de90ce82d8a4b384f1c8b60cff',
+});
 const AUDITED_NATIVE_CACHE_POLICIES = Object.freeze([
   AUDITED_NATIVE_CACHE_POLICY,
   HISTORY_FREE_NATIVE_CACHE_POLICY,
@@ -234,6 +241,7 @@ const AUDITED_NATIVE_CACHE_POLICIES = Object.freeze([
   LEGAL_REPLY_NATIVE_CACHE_POLICY,
   DEEP_LESSON_NATIVE_CACHE_POLICY,
   HOME_FENCE_NATIVE_CACHE_POLICY,
+  METRIC_REUSE_NATIVE_CACHE_POLICY,
 ]);
 const DEFAULT_ROLLOUT_LIMITS = Object.freeze({
   samples: 32,
@@ -951,6 +959,7 @@ module.exports = {
   LEGAL_REPLY_NATIVE_CACHE_POLICY,
   DEEP_LESSON_NATIVE_CACHE_POLICY,
   HOME_FENCE_NATIVE_CACHE_POLICY,
+  METRIC_REUSE_NATIVE_CACHE_POLICY,
   DEFAULT_ROLLOUT_LIMITS,
   NATIVE_CACHE_VERSION,
   SCORE_SEMANTICS,
