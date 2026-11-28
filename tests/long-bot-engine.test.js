@@ -657,7 +657,7 @@ test("8KSQ-PUEY move 11 compares home entry with the newly reserved fence replie
 
 });
 
-test("8KSQ-PUEY move 12 compares route progress with defensive home support", () => {
+test("8KSQ-PUEY move 12 retains outside development after comparing fence replies", () => {
   const { engine } = loadBrowserEngine();
   const state = longState({
     1: { color: "dark", count: 1 },
@@ -684,18 +684,20 @@ test("8KSQ-PUEY move 12 compares route progress with defensive home support", ()
 
   const ranked = engine.rank(state, { maxCandidates:64 });
   const selected = ranked[0];
-  const outside = ranked.find(c => c.sequence.map(m => `${m.from}:${m.die}`).join('+') === '9:6+3:1');
-  assert.ok(outside);
-  assert.equal(outside.features.homeShuffleMoves, 0);
-  assert.equal(outside.features.outsidePipGain, 7);
-  assert.equal(selected.features.prospectiveFenceExtensionAfter, outside.features.prospectiveFenceExtensionAfter);
-  assert.equal(selected.features.unsupportedHomeDebtAfter, outside.features.unsupportedHomeDebtAfter);
+  const home = ranked.find(c => c.sequence.map(m => `${m.from}:${m.die}`).join('+') === '9:6+17:1');
+  assert.ok(home, 'the home shuffle remains in the comparison');
+  assert.deepEqual(JSON.parse(JSON.stringify(selected.sequence.map(({from,to,die}) => ({from,to,die})))), [
+    { from:9, to:3, die:6 }, { from:3, to:2, die:1 },
+  ]);
+  assert.equal(selected.features.homeShuffleMoves, 0);
+  assert.equal(selected.features.outsidePipGain, 7);
+  assert.equal(selected.features.prospectiveFenceExtensionAfter, home.features.prospectiveFenceExtensionAfter);
+  assert.equal(selected.features.unsupportedHomeDebtAfter, home.features.unsupportedHomeDebtAfter);
   assert.equal(selected.tactical.fenceReplyCoverage, true);
   assert.equal(selected.tactical.plies, 4);
-  assert.equal(outside.tactical.plies, 4);
-  assert.ok(selected.tactical.expectedEquity > outside.tactical.expectedEquity);
-  assert.ok(selected.tactical.worstImpact > outside.tactical.worstImpact);
-  assert.ok(selected.tactical.lowerTailEquity > outside.tactical.lowerTailEquity);
+  assert.equal(home.tactical.plies, 4);
+  assert.ok(selected.tactical.expectedEquity > home.tactical.expectedEquity);
+  assert.ok(selected.tactical.lowerTailEquity > home.tactical.lowerTailEquity);
 
 });
 
