@@ -1,15 +1,19 @@
 import { evaluateState, scoreSequence } from './evaluator.ts';
 import {
+  contactDefenseProfile,
   fenceClosureRisk,
   escapeGatewayRisk,
   headCheckers,
   homeReady,
+  latentFenceExposure,
   offCount,
   opponentOf,
+  opponentFenceRun,
   opponentTrapRisk,
   outsideHomeCount,
   pipsFor,
   primeCrunchRisk,
+  prospectiveFenceExtensionRisk,
   quarterPositionProfile,
 } from './metrics.ts';
 
@@ -36,7 +40,12 @@ function adaptiveTurnsRemaining(state, color) {
   const delay = Math.log1p(opponentTrapRisk(state, color) / 80) * 0.8
     + Math.log1p(fenceClosureRisk(state, color) / 60) * 0.45
     + Math.log1p(escapeGatewayRisk(state, color) / 12) * 0.7
-    + primeCrunchRisk(state, color) * 1.5;
+    + primeCrunchRisk(state, color) * 1.5
+    // A fence is dangerous before its final point is filled. A lone home
+    // runner cannot improve our race estimate while its rear army is exposed.
+    + Math.log1p((opponentFenceRun(state, color) >= 2
+      ? prospectiveFenceExtensionRisk(state, color) : 0) / 80) * 0.8
+    + Math.log1p(contactDefenseProfile(state, color).unsupportedHomeDebt) * 0.7;
   return Math.max(racing, release, bearOff) + delay;
 }
 
@@ -179,7 +188,9 @@ export function analyzeOpponentReplies(
   const accumulators = tacticalCandidates.map(candidate => ({
     candidate,
     mandatoryLegalReplies,
-    expandedReplyCoverage: primeCrunchRisk(candidate.after, color) >= 0.45,
+    fenceReplyCoverage: mandatoryLegalReplies && hasFenceReplyThreat(candidate.after, color),
+    expandedReplyCoverage: primeCrunchRisk(candidate.after, color) >= 0.45
+      || (mandatoryLegalReplies && hasFenceReplyThreat(candidate.after, color)),
     expectedImpact: 0,
     weight: 0,
     worstImpact: 0,
@@ -227,9 +238,10 @@ export function analyzeOpponentReplies(
         accumulator.expandedReplyCoverage
           ? (expandedDouble ? MAX_DOUBLE_REPLY_SEQUENCES : MAX_REPLY_SEQUENCES)
           : counterplayReplies ? 4 : 2,
-        { preferLeading: !accumulator.expandedReplyCoverage || expandedDouble },
+        { preferLeading: !accumulator.expandedReplyCoverage || expandedDouble,
+          fenceDefender: accumulator.fenceReplyCoverage ? color : null, weights },
       );
-      const beforeValue = evaluateState(replyState, color, weights);
+      const beforeValue = evaluateState(replyState, color, weights, mandatoryLegalReplies);
       // A pass is a possible reply only when no legal sequence exists. In
       // balanced/protect mode, starting at beforeValue silently kept the
       // unmoved board whenever every forced reply improved our static score.
@@ -239,8 +251,8 @@ export function analyzeOpponentReplies(
       let worstEquity = Infinity;
 
       for (const { sequence: reply, after: replyAfter } of replySequences) {
-        const opponentGain = scoreSequence(replyState, replyAfter, opponent, reply, weights);
-        const ownValue = evaluateState(replyAfter, color, weights);
+        const opponentGain = scoreSequence(replyState, replyAfter, opponent, reply, weights, mandatoryLegalReplies);
+        const ownValue = evaluateState(replyAfter, color, weights, mandatoryLegalReplies);
         const replyValue = ownValue - Math.max(0, opponentGain) * 0.08;
         const replyEquity = counterplayReplies
           ? assessLongBotSituation(replyAfter, color, color).equity
@@ -274,8 +286,8 @@ export function analyzeOpponentReplies(
           outsideHomeCount(replyState, opponent) - outsideHomeCount(worstState, opponent),
         ),
         ...(situation ? {
-          selfEvaluation: evaluateState(worstState, color, weights),
-          opponentEvaluation: evaluateState(worstState, opponent, weights),
+          selfEvaluation: evaluateState(worstState, color, weights, mandatoryLegalReplies),
+          opponentEvaluation: evaluateState(worstState, opponent, weights, mandatoryLegalReplies),
           equity: assessLongBotSituation(worstState, color, color).equity,
         } : {}),
       });
@@ -322,6 +334,7 @@ export function analyzeOpponentReplies(
       rolls: accumulator.rolls,
       distributionWeight: accumulator.weight,
       distributionComplete: true,
+      fenceReplyCoverage: accumulator.fenceReplyCoverage,
       adjustment: tacticalAdjustment,
       plies: 2,
       blockedProbability: accumulator.blockedWeight / accumulator.weight,
@@ -336,8 +349,8 @@ export function analyzeOpponentReplies(
       const outcomes = accumulator.equityOutcomes;
       Object.assign(accumulator.candidate.tactical, {
         decisionModel: situation.model,
-        selfEvaluation: evaluateState(accumulator.candidate.after, color, weights),
-        opponentEvaluation: evaluateState(accumulator.candidate.after, opponent, weights),
+        selfEvaluation: evaluateState(accumulator.candidate.after, color, weights, mandatoryLegalReplies),
+        opponentEvaluation: evaluateState(accumulator.candidate.after, opponent, weights, mandatoryLegalReplies),
         expectedSelfEvaluation: accumulator.selfEvaluation / accumulator.weight,
         expectedOpponentEvaluation: accumulator.opponentEvaluation / accumulator.weight,
         expectedEquity: outcomes.reduce((sum, item) => sum + item.value * item.weight, 0)
@@ -504,6 +517,7 @@ function analyzeRecoveryReplies(adapter, color, accumulators, weights, budget, e
           color,
           sequence,
           weights,
+          accumulator.mandatoryLegalReplies,
         );
         const residualFenceRisk = fenceClosureRisk(recoveryAfter, color)
           + opponentTrapRisk(recoveryAfter, color);
@@ -741,9 +755,12 @@ function analyzeContinuationReplies(
           roll.dice,
           expandDoubles,
         );
-        const beforeValue = evaluateState(replyState, color, weights);
+        const beforeValue = evaluateState(replyState, color, weights, accumulator.mandatoryLegalReplies);
+        const reserveFenceReply = accumulator.mandatoryLegalReplies
+          && hasFenceReplyThreat(replyState, color);
+        const expandedDouble = expandDoubles && roll.dice[0] === roll.dice[1];
         const legalReplies = adapter.legalSequences(replyState, opponent, {
-          limit: expandDoubles ? 4 : 0,
+          limit: reserveFenceReply ? (expandedDouble ? 24 : 0) : expandDoubles ? 4 : 0,
         });
         const replies = sampledSequenceResults(
           adapter,
@@ -751,11 +768,12 @@ function analyzeContinuationReplies(
           opponent,
           legalReplies,
           MAX_CONTINUATION_SEQUENCES,
+          { fenceDefender: reserveFenceReply ? color : null, weights },
         );
         let worstValue = accumulator.mandatoryLegalReplies && replies.length ? Infinity : beforeValue;
         for (const { sequence: reply, after: replyAfter } of replies) {
-          const opponentGain = scoreSequence(replyState, replyAfter, opponent, reply, weights);
-          const ownValue = evaluateState(replyAfter, color, weights);
+          const opponentGain = scoreSequence(replyState, replyAfter, opponent, reply, weights, accumulator.mandatoryLegalReplies);
+          const ownValue = evaluateState(replyAfter, color, weights, accumulator.mandatoryLegalReplies);
           worstValue = Math.min(worstValue, ownValue - Math.max(0, opponentGain) * 0.1);
         }
         const impact = worstValue - beforeValue;
@@ -1386,17 +1404,40 @@ function prepareReplyState(state, color, dice, expandDoubles = false) {
   };
 }
 
-function sampledSequenceResults(adapter, state, color, sequences, limit, options = {}) {
+export function hasFenceReplyThreat(state, color) {
+  return !homeReady(state, color) && opponentFenceRun(state, color) >= 2
+    && (latentFenceExposure(state, color) >= 24
+      || prospectiveFenceExtensionRisk(state, color) >= 60
+      || opponentTrapRisk(state, color) >= 120);
+}
+
+export function sampledSequenceResults(adapter, state, color, sequences, limit, options = {}) {
   const legal = (Array.isArray(sequences) ? sequences : []).filter(sequence => sequence?.length);
   if (!legal.length) return [];
   const normalizedLimit = Math.max(1, Number(limit) || 1);
   const preferredIndexes = [];
   const queuedIndexes = new Set();
+  const afterCache = new Map();
+  const afterAt = index => {
+    if (!afterCache.has(index)) afterCache.set(index, adapter.applySequence(state, legal[index], color));
+    return afterCache.get(index);
+  };
   const queue = (index) => {
     if (index < 0 || index >= legal.length || queuedIndexes.has(index)) return;
     queuedIndexes.add(index);
     preferredIndexes.push(index);
   };
+  if (options.fenceDefender && options.weights) {
+    let worstIndex = 0;
+    let worstDanger = -Infinity;
+    legal.forEach((sequence, index) => {
+      const after = afterAt(index), defender = options.fenceDefender;
+      const danger = (opponentTrapRisk(after, defender) + fenceClosureRisk(after, defender) * 1.45)
+        * options.weights.trapRisk + escapeGatewayRisk(after, defender) * options.weights.escapeGatewayRisk;
+      if (danger > worstDanger) { worstDanger = danger; worstIndex = index; }
+    });
+    queue(worstIndex);
+  }
   if (options.preferLeading) {
     for (let index = 0; index < normalizedLimit; index += 1) queue(index);
   } else {
@@ -1422,7 +1463,7 @@ function sampledSequenceResults(adapter, state, color, sequences, limit, options
   for (const index of preferredIndexes) {
     if (sampled.length >= normalizedLimit) break;
     const sequence = legal[index];
-    const after = adapter.applySequence(state, sequence, color);
+    const after = afterAt(index);
     const key = positionKey(after);
     if (seenPositions.has(key)) continue;
     seenPositions.add(key);

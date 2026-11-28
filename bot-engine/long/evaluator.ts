@@ -38,6 +38,7 @@ import {
   primeCrunchRisk,
   primeSustainability,
   prospectiveFenceInterruptionBreak,
+  prospectiveFenceExtensionRisk,
   quarterPositionProfile,
   routeCompletionPressure,
   routeTowerRisk,
@@ -71,7 +72,7 @@ export function mergeWeights(weights = {}) {
   return { ...DEFAULT_LONG_BOT_WEIGHTS, ...(weights || {}) };
 }
 
-export function evaluateState(state, color, weights = DEFAULT_LONG_BOT_WEIGHTS) {
+export function evaluateState(state, color, weights = DEFAULT_LONG_BOT_WEIGHTS, contactDefense = false) {
   const opponent = opponentOf(color);
   if (state?.winner) {
     const resultMultiplier = state.resultType === 'koks'
@@ -119,6 +120,9 @@ export function evaluateState(state, color, weights = DEFAULT_LONG_BOT_WEIGHTS) 
     + entryZoneOutsideCount(state, opponent) * weights.homeEntry * lateEntryPressure(state, opponent) * 0.34
     - ownTrapRisk * weights.trapRisk
     - ownFenceClosureRisk * weights.trapRisk * 1.45
+    - (contactDefense ? (opponentFenceRun(state, color) >= 2
+      ? prospectiveFenceExtensionRisk(state, color) * weights.trapRisk : 0)
+      + contactDefenseProfile(state, color).unsupportedHomeDebt * weights.escapeGatewayRisk * 24 : 0)
     + opponentTrapReward * weights.trapRisk * 0.055
     - escapeGatewayRisk(state, color) * weights.escapeGatewayRisk
     + escapeGatewayRisk(state, opponent) * weights.escapeGatewayRisk * 0.12
@@ -130,8 +134,7 @@ export function evaluateState(state, color, weights = DEFAULT_LONG_BOT_WEIGHTS) 
 function contactDefenseValue(state, color, weights) {
   if (state.winner) return 0;
   const defense = contactDefenseProfile(state, color);
-  return -defense.unsupportedHomeDebt * weights.escapeGatewayRisk * 24
-    + defense.headAnchorValue * weights.escapeGatewayRisk * 48;
+  return defense.headAnchorValue * weights.escapeGatewayRisk * 48;
 }
 
 export function sequenceStats(before, after, color, sequence = [], includeQuarterLayout = true) {
@@ -276,10 +279,9 @@ export function scoreSequence(before, after, color, sequence = [], weights = DEF
     : outside >= 7 && !matureEntryPhase
       ? 0.48
       : 1;
-  let score = evaluateState(after, color, weights) - evaluateState(before, color, weights);
-  // The live root evaluates its own defensive plan. Keep the established
-  // adversarial reply sampler intact so dangerous attacking replies remain
-  // in its bounded search even if a defensive opponent would choose otherwise.
+  let score = evaluateState(after, color, weights, contactDefense) - evaluateState(before, color, weights, contactDefense);
+  // The live policy carries defensive costs through root and search leaves.
+  // Legacy callers retain their evaluator when contactDefense is false.
   if (contactDefense) {
     score += contactDefenseValue(after, color, weights) - contactDefenseValue(before, color, weights);
     if (stats.unsupportedHomeDebtDelta >= 0 && stats.fenceClosureDelta >= 0

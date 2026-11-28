@@ -30,6 +30,7 @@ window.NarduNeuralBot = (function () {
   const TEACHER_DEFENSIVE_TRANSFER_POLICY_IMPLEMENTATION_ID = 'd8cfc3442dd5c9e81a8f13bfe34052a86aa6df4bbf3fe9b7e3aca780161dece9';
   const TEACHER_LEGAL_REPLY_POLICY_IMPLEMENTATION_ID = '9417fd02f1f6957e878c0376aa00dbf91d2c6e3065269d27a3b2846b52e3ff13';
   const TEACHER_DEEP_LESSON_POLICY_IMPLEMENTATION_ID = '4f657d76f2d0e13d6ed2c09b123a52747140d76227a6703f7cb08cd03d4d8b98';
+  const TEACHER_HOME_FENCE_POLICY_IMPLEMENTATION_ID = 'ff395b4193f2a9b63741cf6ae44d320cc844576d7f26c8f873905c54898dc6b3';
   const TEACHER_LIVE_TRANSFER_POLICY_IMPLEMENTATION_ID = '7a263bcd3a44b7248b1b369e18dd552f1a5053e4f0772561f13c9a95e56abfa7';
   const TEACHER_BOARD_MODEL_POLICY_IMPLEMENTATION_ID = '2eac358adb59616fd96c7fe84fad43ef252d010906d6f6d7c69ac46c92c207b2';
   const POLICY_OPTIONS = Object.freeze({ maxCandidates: 32, replyTopCandidates: 2,
@@ -166,7 +167,8 @@ window.NarduNeuralBot = (function () {
           && engine.policyImplementationId !== TEACHER_CONTACT_DEFENSE_POLICY_IMPLEMENTATION_ID
           && engine.policyImplementationId !== TEACHER_DEFENSIVE_TRANSFER_POLICY_IMPLEMENTATION_ID
           && engine.policyImplementationId !== TEACHER_LEGAL_REPLY_POLICY_IMPLEMENTATION_ID
-          && engine.policyImplementationId !== TEACHER_DEEP_LESSON_POLICY_IMPLEMENTATION_ID)
+          && engine.policyImplementationId !== TEACHER_DEEP_LESSON_POLICY_IMPLEMENTATION_ID
+          && engine.policyImplementationId !== TEACHER_HOME_FENCE_POLICY_IMPLEMENTATION_ID)
       || typeof engine.consumeLastDecision !== 'function'
       || typeof teacher?.plan !== 'function'
       || typeof publicBot?.plan !== 'function') {

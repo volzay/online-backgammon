@@ -26,7 +26,7 @@ function position(color='white',anchors=[2,6,8],head=12){
 }
 const ranked=(engine,s,profile='v25')=>plain(engine.rank(plain(s),{...options,strategyProfile:profile}));
 const behavior=(rows,quarterAware=false)=>rows.map(c=>{
- const result={sequence:c.sequence,score:c.score,baseScore:c.baseScore,features:{...c.features},tactical:c.tactical,experience:{...c.experience},experienceAdjustment:c.experienceAdjustment};
+ const result={sequence:c.sequence,score:c.score,baseScore:c.baseScore,features:{...c.features},tactical:c.tactical?{...c.tactical}:c.tactical,experience:{...c.experience},experienceAdjustment:c.experienceAdjustment};
  if(quarterAware){
   // The quarter extension adds applicability/audit data, not opening scores.
   // Check that the new data exists before comparing every older semantic field.
@@ -48,6 +48,12 @@ const behavior=(rows,quarterAware=false)=>rows.map(c=>{
   for(const key of ['quarterSchema','quarterContextKey','quarterActionKey','legacyContextKey','quartersBefore','quartersAfter'])delete descriptor[key];
   delete result.features.quartersBefore;
   delete result.features.quartersAfter;
+  // The legacy control never reserves the new fence reply. Its additive
+  // false marker does not change any old score, choice or measurement.
+  if(result.tactical&&Object.hasOwn(result.tactical,'fenceReplyCoverage')){
+   assert.equal(result.tactical.fenceReplyCoverage,false);
+   delete result.tactical.fenceReplyCoverage;
+  }
   // Current defense telemetry is additive. Keep every legacy score, choice
   // and tactical measurement in this frozen control comparison.
   for(const key of Object.keys(result.features)){

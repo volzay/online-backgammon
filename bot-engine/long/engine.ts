@@ -1046,7 +1046,9 @@ function isAdaptiveStructuralAlternative(state, color, candidate, baseline) {
   // A speculative plan must not bury the last head checker or turn a large
   // route stack into an immobile tower. Ordinary development can still be
   // traded for a blocking/escape plan after the reply comparison.
-  return Number(features.maxRouteTowerAfter || 0) <= Math.max(5, Number(base.maxRouteTowerAfter || 0))
+  return (Number(features.homeEntryMoves || 0) <= Number(base.homeEntryMoves || 0)
+      || Number(features.unsupportedHomeDebtAfter || 0) <= Number(base.unsupportedHomeDebtAfter || 0))
+    && Number(features.maxRouteTowerAfter || 0) <= Math.max(5, Number(base.maxRouteTowerAfter || 0))
     && (headCheckers(state, color) > 2
       || Number(features.headGain || 0) >= Number(base.headGain || 0)
       || contactDefenseProfile(candidate.after, color).headAnchorValue
@@ -3297,6 +3299,9 @@ function prioritizeDevelopingFenceEscape(state, color, ranked) {
   const escapeFloor = selectedUtility + Math.max(1, (maxEscapeUtility - selectedUtility) * 0.72);
   const escaping = frontier.filter(candidate => (
     candidate !== selected
+    && (Number(candidate.features.homeEntryMoves || 0) <= Number(selected.features.homeEntryMoves || 0)
+      || Number(candidate.features.unsupportedHomeDebtAfter || 0)
+        <= Number(selected.features.unsupportedHomeDebtAfter || 0))
     && !isDeepFenceSafetyRegression(candidate, selected)
     && (
       (

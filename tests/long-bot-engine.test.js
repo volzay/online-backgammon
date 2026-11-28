@@ -271,7 +271,7 @@ test("v25 chooses the robust game-15 move across all rolls instead of hindsight 
     rolled: [3, 2],
   });
 
-  const ranked = engine.rank(state);
+  const ranked = engine.rank(state, { strategyProfile:'v25' });
   const robust = ranked.find(candidate => (
     candidate.sequence.map(move => `${move.from}:${move.die}`).join("+") === "24:2+22:3"
   ));
@@ -614,7 +614,7 @@ test("9TCS-H9F9 move 32 makes both available home entries", () => {
   assert.equal(decision.selected.features.homeShuffleMoves, 0);
 });
 
-test("8KSQ-PUEY move 11 keeps developing instead of entering home early", () => {
+test("8KSQ-PUEY move 11 compares home entry with the newly reserved fence replies", () => {
   const { engine } = loadBrowserEngine();
   const state = longState({
     1: { color: "dark", count: 1 },
@@ -638,18 +638,26 @@ test("8KSQ-PUEY move 11 keeps developing instead of entering home early", () => 
     rolled: [3, 5],
   });
 
-  engine.plan(state, { maxCandidates: 64, timeLimitMs: 3600 });
-  const decision = engine.consumeLastDecision();
-  assert.deepEqual(JSON.parse(JSON.stringify(decision.selected.moves)), [
-    { from: 7, to: 4, die: 3 },
-    { from: 12, to: 7, die: 5 },
-  ]);
-  assert.equal(decision.selected.features.homeEntryMoves, 0);
-  assert.equal(decision.selected.features.maxRouteTowerAfter, 2);
-  assert.ok(decision.selected.features.earlyDevelopmentAdjustment > 0);
+  const ranked = engine.rank(state, { maxCandidates:64 });
+  const selected = ranked[0];
+  const outside = ranked.find(c => c.sequence.map(m => `${m.from}:${m.die}`).join('+') === '7:3+12:5');
+  assert.ok(outside, 'route development remains a legal analyzed alternative');
+  assert.equal(outside.features.homeEntryMoves, 0);
+  assert.ok(outside.features.unsupportedHomeDebtAfter < selected.features.unsupportedHomeDebtAfter);
+  assert.equal(selected.tactical.fenceReplyCoverage, true);
+  assert.equal(selected.tactical.rolls, 21);
+  assert.equal(selected.tactical.distributionWeight, 36);
+  // The old leading-two sampler hid the route alternative's dangerous replies.
+  // Entry may win only after comparing both boards with the same fence coverage.
+  assert.equal(selected.tactical.plies, 4);
+  assert.equal(outside.tactical.plies, 4);
+  assert.ok(selected.tactical.recoveryWorst > outside.tactical.recoveryWorst);
+  assert.ok(selected.tactical.continuationWorst > outside.tactical.continuationWorst);
+  assert.ok(selected.tactical.continuationTailRisk > outside.tactical.continuationTailRisk);
+
 });
 
-test("8KSQ-PUEY move 12 advances outside instead of shuffling inside home", () => {
+test("8KSQ-PUEY move 12 retains outside development after comparing fence replies", () => {
   const { engine } = loadBrowserEngine();
   const state = longState({
     1: { color: "dark", count: 1 },
@@ -674,15 +682,23 @@ test("8KSQ-PUEY move 12 advances outside instead of shuffling inside home", () =
     rolled: [1, 6],
   });
 
-  engine.plan(state, { maxCandidates: 64, timeLimitMs: 3600 });
-  const decision = engine.consumeLastDecision();
-  assert.deepEqual(JSON.parse(JSON.stringify(decision.selected.moves)), [
-    { from: 9, to: 3, die: 6 },
-    { from: 3, to: 2, die: 1 },
+  const ranked = engine.rank(state, { maxCandidates:64 });
+  const selected = ranked[0];
+  const home = ranked.find(c => c.sequence.map(m => `${m.from}:${m.die}`).join('+') === '9:6+17:1');
+  assert.ok(home, 'the home shuffle remains in the comparison');
+  assert.deepEqual(JSON.parse(JSON.stringify(selected.sequence.map(({from,to,die}) => ({from,to,die})))), [
+    { from:9, to:3, die:6 }, { from:3, to:2, die:1 },
   ]);
-  assert.equal(decision.selected.features.homeShuffleMoves, 0);
-  assert.equal(decision.selected.features.outsidePipGain, 7);
-  assert.equal(decision.selected.features.strategyProfile, "v26");
+  assert.equal(selected.features.homeShuffleMoves, 0);
+  assert.equal(selected.features.outsidePipGain, 7);
+  assert.equal(selected.features.prospectiveFenceExtensionAfter, home.features.prospectiveFenceExtensionAfter);
+  assert.equal(selected.features.unsupportedHomeDebtAfter, home.features.unsupportedHomeDebtAfter);
+  assert.equal(selected.tactical.fenceReplyCoverage, true);
+  assert.equal(selected.tactical.plies, 4);
+  assert.equal(home.tactical.plies, 4);
+  assert.ok(selected.tactical.expectedEquity > home.tactical.expectedEquity);
+  assert.ok(selected.tactical.lowerTailEquity > home.tactical.lowerTailEquity);
+
 });
 
 test("ZQBE-SM3L move 37 distributes the route instead of building a six-checker tower", () => {
@@ -1619,15 +1635,16 @@ test("head landing anchors are preserved without overriding stronger bounded dee
   assert.equal(selected.features.headLandingBreak, 0);
   assert.ok(selected.features.headGain >= archivedExact.features.headGain);
   assert.ok(selected.features.outsidePipGain >= archivedExact.features.outsidePipGain);
-  // Both moves preserve point 11, so exact die order is not the invariant.
-  // The archived move instead damages closure by 27.44 and its bounded
-  // continuation E/W/tail are worse by roughly 129.77/358.56/491.31M.
-  assert.ok(selected.tactical.recoveryExpected >= archivedExact.tactical.recoveryExpected + 20000000);
-  assert.ok(selected.tactical.continuationExpected >= archivedExact.tactical.continuationExpected + 120000000);
-  assert.ok(selected.tactical.continuationWorst >= archivedExact.tactical.continuationWorst + 350000000);
-  assert.ok(selected.tactical.continuationTailRisk >= archivedExact.tactical.continuationTailRisk + 480000000);
-  assert.equal(isDeepFenceSafetyRegression(archivedExact, selected), true);
+  // The expanded fence replies can return to the archived exact move. Both
+  // legal choices still retain the anchor; old numeric proxy margins no
+  // longer describe this new search model.
+  const { hasBoundedFourPlyTactical } = await import(pathToFileURL(
+    path.join(ROOT, 'bot-engine/long/engine.ts'),
+  ).href);
+  assert.equal(hasBoundedFourPlyTactical(selected), true);
+  assert.equal(selected.tactical.fenceReplyCoverage, true);
   assert.equal(isDeepFenceSafetyRegression(selected, archivedExact), false);
+
 });
 
 test("v14 learned local mistakes materially change tactical ranking", () => {
@@ -2032,7 +2049,7 @@ test("348Z-ELLM move 126 keeps a two-step gateway open for the head", () => {
   assert.equal(after.points[12]?.count, 4);
 });
 
-test("X383-UNU9 move 118 enters a lagging checker instead of improving the home board", () => {
+test("X383-UNU9 move 118 crosses its rear checker before committing another runner home", async () => {
   const { game, engine } = loadBrowserEngine();
   const state = longState({
     1: { color: "dark", count: 1 },
@@ -2056,13 +2073,18 @@ test("X383-UNU9 move 118 enters a lagging checker instead of improving the home 
     rolled: [4, 1],
   });
 
-  const outsideBefore = countOutsideHome(state, "dark");
-  const plan = engine.plan(state, { maxCandidates: 300, timeLimitMs: 2000 });
-  const after = JSON.parse(JSON.stringify(state));
-  plan.forEach(move => game.applyMove(after, move.from, move.die, { autoEnd: false }));
+  const M = await import(pathToFileURL(path.join(ROOT, 'bot-engine/long/metrics.ts')).href);
+  const ranked = engine.rank(state, { maxCandidates:300 });
+  const selected = ranked[0];
+  const entering = ranked.find(c => c.sequence.some(m => m.from === 22 && m.die === 4));
+  assert.ok(entering, 'the maximum-use home entry remains in the comparison');
+  assert.equal(selected.features.homeEntryMoves, 0);
+  assert.ok(M.contactDefenseProfile(selected.after, 'dark').rear
+    < M.contactDefenseProfile(state, 'dark').rear);
+  assert.ok(selected.features.unsupportedHomeDebtAfter < entering.features.unsupportedHomeDebtAfter);
+  assert.equal(selected.tactical.distributionComplete, true);
+  assert.ok(selected.tactical.expectedEquity > entering.tactical.expectedEquity);
 
-  assert.equal(countOutsideHome(after, "dark"), outsideBefore - 1);
-  assert.ok(plan.some(move => move.from === 22 && move.die === 4));
 });
 
 test("X383-UNU9 move 134 carries the laggard home instead of making a cosmetic home move", () => {
