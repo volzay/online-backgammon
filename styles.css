@@ -892,6 +892,8 @@ body::before {
   justify-content: flex-end;
   gap: 10px;
   flex-shrink: 0;
+  flex-wrap: wrap;
+  min-width: 0;
 }
 
 /* BEAR-OFF — two soft horizontal tracks where checkers land when borne off */
@@ -1045,6 +1047,7 @@ body::before {
 .die[data-face="6"] .pip:nth-child(6) { grid-area: 3 / 3; }
 
 /* Big primary action buttons */
+.action-roll,
 .action-undo,
 .action-bear,
 .action-exit-focus {
@@ -1066,6 +1069,37 @@ body::before {
 .action-bear {
   background: var(--accent);
   color: oklch(0.16 0.035 58);
+}
+.action-roll {
+  height: 44px;
+  padding: 0 16px;
+  font-size: 14px;
+  gap: 8px;
+  border-radius: 11px;
+  background: var(--accent);
+  color: oklch(0.16 0.035 58);
+}
+.action-undo {
+  height: 40px;
+  padding: 0 12px;
+  gap: 8px;
+  font-size: 13px;
+  border-radius: 10px;
+  background: var(--panel-2);
+  color: var(--ink-2);
+  border: 1px solid var(--line-2);
+  box-shadow: none;
+}
+.action-undo .kbd { display: none; }
+.action-roll[hidden] { display: none; }
+.action-roll:hover { transform: translateY(-1px); }
+.action-roll:active { transform: translateY(0); }
+.action-roll:disabled { opacity: 0.45; cursor: not-allowed; transform: none; }
+.action-roll:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
+@media (max-width: 600px) {
+  .action-main { flex-wrap: wrap; }
+  .action-controls { flex: 1 1 100%; max-width: 100%; }
+  .action-roll { height: 40px; padding: 0 12px; font-size: 13px; }
 }
 .action-exit-focus {
   display: none;
@@ -1097,6 +1131,7 @@ body::before {
   display: grid; place-items: center;
 }
 .action-bear .ico { background: oklch(1 0 0 / 0.25); }
+.action-undo .ico { width: 24px; height: 24px; }
 .action-exit-focus .ico { background: oklch(1 0 0 / 0.05); }
 .action-undo .kbd {
   font-family: "JetBrains Mono", monospace;

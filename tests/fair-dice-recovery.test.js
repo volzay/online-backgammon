@@ -79,7 +79,7 @@ function rig(method, { mode = 'bot', persistProof = () => true } = {}) {
   math.random = legacy('legacy-random');
   const context = {
     state, mode, practiceMode: false, remoteCode: 'ABCD-EFGH', playerColor: 'white', opponentName: 'Bot',
-    botAnalysisStartupGeneration: 1, botAnalysisRestorePending: false,
+    botAnalysisStartupGeneration: 1, botAnalysisRestorePending: false, roomSettingsPending: false, spectatorMode: false,
     waitingForLongBotExperience: () => false,
     isRolling: false, isAnimating: false, isChainingMove: false,
     fairDiceError: '', remoteResignation: null, fairDiceInFlight: false, undoStack: [],

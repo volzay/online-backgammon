@@ -420,6 +420,7 @@ function publicRoom(room, includePassword = false, viewerGuestId = "") {
       ? (room.gameState?.analysis?.playerColor === "dark" ? "dark" : "white")
       : "",
     variant: room.variant,
+    rollMode: room.rollMode === "manual" ? "manual" : "auto",
     access: room.access,
     status: room.status,
     allowSpectators: Boolean(room.allowSpectators),
@@ -2663,6 +2664,7 @@ async function handleApi(req, res, url) {
         opponent: "bot",
         botOwnerTokenHash: sha256(ownerToken),
         botDifficulty: state.botDifficulty,
+        rollMode: state.diceRollMode === "manual" ? "manual" : "auto",
         variant: state.variant,
         access: "open",
         password: "",
@@ -2735,6 +2737,7 @@ async function handleApi(req, res, url) {
         hostRatingEligible: hostRegistered,
         opponent: "player",
         variant: body.variant === "short" ? "short" : "long",
+        rollMode: body.rollMode === "manual" ? "manual" : "auto",
         access,
         password,
         status: "waiting",

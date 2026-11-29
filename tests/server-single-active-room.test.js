@@ -192,6 +192,18 @@ test.after(() => {
   if (dataDir) fs.rmSync(dataDir, { recursive: true, force: true });
 });
 
+test("room creation preserves button rolls for the owner, peer and lobby readers", async () => {
+  const owner = await register("ManualDiceOwner");
+  const created = await createHumanRoom(owner, { rollMode: "manual", variant: "short" });
+  assert.equal(created.response.status, 201, created.body.error);
+  assert.equal(created.body.room.rollMode, "manual");
+  const code = created.body.room.code;
+  const room = await request(`/api/rooms/${code}`, session(owner));
+  assert.equal(room.body.room.rollMode, "manual");
+  const lobby = await request("/api/rooms");
+  assert.equal(lobby.body.rooms.find(room => room.code === code).rollMode, "manual");
+});
+
 test("a waiting human room blocks every second-room entry point", async () => {
   const observer = await register("InvariantObserver");
   const unauthenticated = await request("/api/rooms/active");

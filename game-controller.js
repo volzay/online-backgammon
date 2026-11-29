@@ -32,6 +32,9 @@ window.NarduController = (function () {
   let neuralDecisionSerial = 0;
   let fairDiceInFlight = false;
   let autoRollTimer = null;
+  let roomSettingsPending = false;
+  let roomSettingsError = false;
+  let roomDiceRollMode = 'auto';
   let autoEndTimer = null;
   let onRender = null;           /* the existing renderQuad-chain renderer */
   let timers = [];
@@ -196,6 +199,11 @@ window.NarduController = (function () {
       dice_opponent_turn: 'Ход соперника',
       dice_your_first: 'Ваш первый ход',
       dice_auto_roll: 'Кубики бросаются автоматически…',
+      dice_manual_roll: 'Нажмите «Бросить кубики» под доской',
+      roll_dice: 'Бросить кубики',
+      roll_dice_busy: 'Бросаем…',
+      room_settings_failed: 'Не удалось загрузить настройки партии',
+      retry_settings: 'Повторить',
       practice_confirm: 'Подтвердите ход',
       practice_paused: 'Пауза · пробная партия',
       dice_done: 'Ход завершён',
@@ -208,6 +216,7 @@ window.NarduController = (function () {
       turn_your_first_roll: 'Ваш первый ход: бросаем кубики',
       turn_opening_dice_move: 'Ваш первый ход: используйте стартовые кубики',
       turn_your_roll: 'Ваш ход: бросаем кубики',
+      turn_your_manual_roll: 'Ваш ход: нажмите «Бросить кубики»',
       turn_choose_move: 'Ваш ход: выберите шашку',
       turn_use_more_dice: 'На этом броске нужно сделать {count} хода. Например, {moves}.',
       turn_no_moves: 'Доступных ходов нет',
@@ -286,6 +295,11 @@ window.NarduController = (function () {
       dice_opponent_turn: 'Opponent turn',
       dice_your_first: 'Your first move',
       dice_auto_roll: 'Dice roll automatically…',
+      dice_manual_roll: 'Press “Roll dice” below the board',
+      roll_dice: 'Roll dice',
+      roll_dice_busy: 'Rolling…',
+      room_settings_failed: 'Could not load match settings',
+      retry_settings: 'Retry',
       practice_confirm: 'Confirm your turn',
       practice_paused: 'Practice game paused',
       dice_done: 'Move finished',
@@ -298,6 +312,7 @@ window.NarduController = (function () {
       turn_your_first_roll: 'Your first move: rolling dice',
       turn_opening_dice_move: 'Your first move: use the opening dice',
       turn_your_roll: 'Your turn: rolling dice',
+      turn_your_manual_roll: 'Your turn: press “Roll dice”',
       turn_choose_move: 'Your turn: choose a checker',
       turn_use_more_dice: 'You must play {count} moves on this roll. Try {moves}.',
       turn_no_moves: 'No available moves',
@@ -986,6 +1001,12 @@ window.NarduController = (function () {
       : consumeRoomReloadSnapshot({ mode, playerColor, roomCode });
     state = restoredState ? normalizeRestoredState(restoredState, url)
       : window.NarduOpeningTurn.initialize(NarduGame.initialState(variant));
+    if (!restoredState) state.diceRollMode = !practiceMode
+      && (opts.rollMode || url.searchParams.get('rollMode') || storedBotConfig?.rollMode) === 'manual' ? 'manual' : 'auto';
+    roomDiceRollMode = state.diceRollMode === 'manual' ? 'manual' : 'auto';
+    roomSettingsError = false;
+    roomSettingsPending = mode === 'remote' && !freshGame && !waitingForOpponent && !spectatorMode
+      && typeof window.NarduRooms?.getRoom === 'function';
     if (practiceMode) {
       opponentName = tr('bot_easy');
       opponentRating = 900;
@@ -1106,6 +1127,10 @@ window.NarduController = (function () {
       persistRoomSnapshot();
       queueBotAnalysisPublish(900);
     }
+    if (roomSettingsPending) {
+      void loadRoomRollMode(startupGeneration, opts.skipAutoStart === true);
+      return;
+    }
     if (opts.skipAutoStart) return;
     ensureAutoProgressAfterExperience(mode === 'remote' ? 1300 : 650);
   }
@@ -1113,6 +1138,27 @@ window.NarduController = (function () {
   function invalidateBotAnalysisEnsureAttempt() {
     botAnalysisEnsureGeneration += 1;
     botAnalysisEnsurePromise = null;
+  }
+
+  async function loadRoomRollMode(generation = botAnalysisStartupGeneration, skipAutoStart = false) {
+    const code = remoteCode;
+    roomSettingsPending = true;
+    roomSettingsError = false;
+    render();
+    try {
+      const { room } = await window.NarduRooms.getRoom(code);
+      if (!room) throw new Error('Room settings unavailable');
+      if (generation !== botAnalysisStartupGeneration || code !== remoteCode) return;
+      roomDiceRollMode = room.rollMode === 'manual' ? 'manual' : 'auto';
+      state.diceRollMode = roomDiceRollMode;
+      roomSettingsPending = false;
+      render();
+      if (!skipAutoStart) ensureAutoProgressAfterExperience(650);
+    } catch (error) {
+      if (generation !== botAnalysisStartupGeneration || code !== remoteCode) return;
+      roomSettingsError = true;
+      render();
+    }
   }
 
   function retryBotAnalysisStartup() {
@@ -1502,6 +1548,7 @@ window.NarduController = (function () {
       variant,
       botName: opponentName,
       botRating: opponentRating,
+      rollMode: state?.diceRollMode === 'manual' ? 'manual' : 'auto',
       updatedAt: new Date().toISOString(),
     };
     if (window.NarduApp?.persistBotGameConfig) {
@@ -1514,6 +1561,7 @@ window.NarduController = (function () {
     }
     if (!url) return;
     url.searchParams.set('difficulty', botDifficulty);
+    url.searchParams.set('rollMode', config.rollMode);
     url.searchParams.set('opp', opponentName);
     url.searchParams.set('oppR', String(opponentRating));
     if (url.href !== location.href) history.replaceState(null, '', url);
@@ -2745,12 +2793,18 @@ window.NarduController = (function () {
 
   /* ── dice & roll button rendering ─────────── */
   function renderDice() {
+    renderRollButton();
     const row = document.getElementById('dice-row');
     if (!row) return;
     row.innerHTML = '';
 
     if (state.phase === 'over') return;
     if (practiceMode && practiceGuidePaused()) return;
+
+    if (roomSettingsPending) {
+      addDiceMessage(row, tr(roomSettingsError ? 'room_settings_failed' : 'preparing'));
+      return;
+    }
 
     if (botAnalysisRestorePending) {
       addDiceMessage(row, tr(botAnalysisRestoreError ? 'restore_failed' : 'preparing'));
@@ -2764,7 +2818,7 @@ window.NarduController = (function () {
 
     if (state.phase === 'opening' || state.phase === 'opening-result') {
       if (state.phase === 'opening') {
-        addDiceMessage(row, tr('dice_opening_board'));
+        addDiceMessage(row, tr(canManualRoll() ? 'dice_manual_roll' : 'dice_opening_board'));
       } else if (isRolling) {
         addDiceMessage(row, tr('dice_opening_rolling'));
       } else if (state.turn && !isMyTurn()) {
@@ -2776,7 +2830,7 @@ window.NarduController = (function () {
     }
 
     if (state.phase === 'roll' || isRolling) {
-      addDiceMessage(row, isMyTurn() ? tr('dice_auto_roll') : tr('dice_opponent_turn'));
+      addDiceMessage(row, isMyTurn() ? tr(manualRollMode() && !isRolling ? 'dice_manual_roll' : 'dice_auto_roll') : tr('dice_opponent_turn'));
       return;
     }
 
@@ -2921,7 +2975,7 @@ window.NarduController = (function () {
       tone: 'active',
     };
     if (state.phase === 'roll' || isRolling) {
-      return { text: tr('turn_your_roll'), tone: 'active' };
+      return { text: tr(manualRollMode() && !isRolling ? 'turn_your_manual_roll' : 'turn_your_roll'), tone: 'active' };
     }
     if (practiceMode && canConfirmPracticeTurn()) return { text: tr('practice_confirm'), tone: 'active' };
     if (state.phase === 'move' && !NarduGame.hasAnyMoves(state)) {
@@ -3244,7 +3298,7 @@ window.NarduController = (function () {
 
   /* ── helpers ──────────────────────────────── */
   function isMyTurn() {
-    if (spectatorMode || remoteResignation || botAnalysisRestorePending || fairDiceError || (typeof botPlannerError !== 'undefined' && botPlannerError)) return false;
+    if (roomSettingsPending || spectatorMode || remoteResignation || botAnalysisRestorePending || fairDiceError || (typeof botPlannerError !== 'undefined' && botPlannerError)) return false;
     if (mode === 'hotseat') return true;
     return state.turn === playerColor;
   }
@@ -3544,10 +3598,40 @@ window.NarduController = (function () {
   }
 
   /* ── user actions ─────────────────────────── */
+  function manualRollMode() {
+    return !practiceMode && (mode === 'remote' ? roomDiceRollMode : state?.diceRollMode) === 'manual';
+  }
+
+  function canManualRoll() {
+    if (!manualRollMode() || spectatorMode || roomSettingsPending || botAnalysisRestorePending
+      || fairDiceError || remoteResignation || botPlannerError || !state || state.winner
+      || isRolling || isAnimating || isChainingMove || waitingForLongBotExperience()) return false;
+    if (state.phase === 'opening') return mode !== 'remote' || isRemoteHost();
+    return state.phase === 'roll' && isMyTurn();
+  }
+
+  function renderRollButton() {
+    const button = document.getElementById('roll-btn');
+    if (!button) return;
+    const retry = roomSettingsPending && roomSettingsError && !spectatorMode;
+    button.hidden = !retry && (!manualRollMode() || spectatorMode);
+    button.disabled = retry ? false : !canManualRoll();
+    const label = button.querySelector('[data-roll-label]');
+    if (label) label.textContent = tr(retry ? 'retry_settings' : isRolling ? 'roll_dice_busy' : 'roll_dice');
+  }
+
+  function rollFromButton() {
+    if (roomSettingsPending && roomSettingsError) { void loadRoomRollMode(); return; }
+    if (!canManualRoll()) return;
+    if (state.phase === 'opening') void openingRoll();
+    else void autoRoll();
+  }
+
   function scheduleAutoRoll(ms = 200) {
     if (practiceMode && practiceGuidePaused()) return;
     if (botAnalysisRestorePending || state.phase !== 'roll' || state.phase === 'over' || isRolling || autoRollTimer) return;
     if (mode === 'remote' && !isMyTurn()) return;
+    if (roomSettingsPending || (manualRollMode() && (mode !== 'bot' || isMyTurn()))) return;
     autoRollTimer = schedule(() => {
       autoRollTimer = null;
       autoRoll();
@@ -3555,6 +3639,7 @@ window.NarduController = (function () {
   }
 
   function scheduleOpeningRoll(ms = 200) {
+    if (roomSettingsPending || manualRollMode()) return;
     if (botAnalysisRestorePending || waitingForLongBotExperience()
       || state.phase !== 'opening' || state.phase === 'over' || isRolling || autoRollTimer) return;
     if (mode === 'remote' && !isRemoteHost()) return;
@@ -3602,6 +3687,7 @@ window.NarduController = (function () {
   }
 
   function ensureAutoProgress(ms = 200) {
+    if (roomSettingsPending) return;
     if (typeof botPlannerError !== 'undefined' && botPlannerError) return;
     if (fairDiceError || remoteResignation) return;
     if (botAnalysisRestorePending || !state || state.phase === 'waiting' || state.phase === 'over' || state.winner) return;
@@ -3628,6 +3714,7 @@ window.NarduController = (function () {
   }
 
   async function openingRoll() {
+    if (roomSettingsPending) return;
     if (typeof botPlannerError !== 'undefined' && botPlannerError) return;
     if (botAnalysisRestorePending || waitingForLongBotExperience() || state.phase !== 'opening' || isRolling) return;
     if (mode === 'remote' && !isRemoteHost()) return;
@@ -3839,6 +3926,7 @@ window.NarduController = (function () {
   }
 
   async function autoRoll() {
+    if (roomSettingsPending || spectatorMode || (mode === 'remote' && !isMyTurn())) return;
     if (typeof botPlannerError !== 'undefined' && botPlannerError) return;
     if (botAnalysisRestorePending || state.phase !== 'roll' || isRolling) return;
     const rollingTurn = state.turn;
@@ -6294,6 +6382,7 @@ window.NarduController = (function () {
       rematchRestartToken = token;
     }
     const nextMatchScore = normalizedMatchScore(state.matchScore);
+    const nextRollMode = manualRollMode() ? 'manual' : 'auto';
     nextMatchScore.recordedWinner = null;
     clearRoomSnapshots();
     document.getElementById('game-over')?.remove();
@@ -6305,6 +6394,7 @@ window.NarduController = (function () {
         opponent: opponentName,
         opponentRating,
         difficulty: botDifficulty,
+        rollMode: nextRollMode,
         variant,
         playerColor,
         matchScore: nextMatchScore,
@@ -6380,6 +6470,7 @@ window.NarduController = (function () {
   });
 
   document.getElementById('bear-btn')?.addEventListener('click', onBearButtonClick);
+  document.getElementById('roll-btn')?.addEventListener('click', rollFromButton);
   document.getElementById('undo-btn')?.addEventListener('click', undoLastMove);
   document.getElementById('resign-btn')?.addEventListener('click', resignGame);
   document.getElementById('practice-confirm')?.addEventListener('click', confirmPracticeTurn);

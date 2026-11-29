@@ -256,6 +256,14 @@
         </div>
       </div>
 
+      <div class="create-field">
+        <label data-i18n="dice_roll_mode">Бросок кубиков</label>
+        <div class="choice-grid two">
+          <button class="choice-btn active" type="button" data-create-option="rollMode" data-value="auto" aria-pressed="true" data-i18n="dice_roll_auto">Автоматически</button>
+          <button class="choice-btn" type="button" data-create-option="rollMode" data-value="manual" aria-pressed="false" data-i18n="dice_roll_manual">По кнопке</button>
+        </div>
+      </div>
+
       <div class="create-field" data-access-settings>
         <label data-i18n="access">Доступ</label>
         <div class="choice-grid two">
@@ -1215,6 +1223,7 @@
     variant: 'long',
     access: 'open',
     allowSpectators: 'no',
+    rollMode: 'auto',
   };
   const botRatings = { easy: 900, medium: 1200, hard: 1500, 'hard-neuro': 1500 };
   let createRequestPending = false;
@@ -1273,6 +1282,7 @@
       labelFor(opponentLabelKeys, createState.opponent),
       createState.opponent === 'bot' ? labelFor(difficultyLabelKeys, createState.difficulty) : null,
       labelFor(variantLabelKeys, createState.variant),
+      tt(createState.rollMode === 'manual' ? 'dice_roll_manual' : 'dice_roll_auto'),
       showAccessSettings ? labelFor(accessLabelKeys, createState.access) : null,
       showAccessSettings ? tt(createState.allowSpectators === 'yes' ? 'spectators_allowed' : 'spectators_denied') : null,
     ].filter(Boolean);
@@ -1410,6 +1420,7 @@
         opponent: 'bot',
         access: 'open',
         difficulty: createState.difficulty,
+        rollMode: createState.rollMode,
       });
       location.href = 'room.html?' + params.toString();
       return;
@@ -1438,6 +1449,7 @@
         hostRatingEligible: userRatingEligible(),
         variant: createState.variant,
         access: createState.access,
+        rollMode: createState.rollMode,
         allowSpectators: createState.allowSpectators === 'yes',
         password: createState.access === 'closed' ? password : '',
       });

@@ -73,7 +73,7 @@ function rig(method, { mode = 'bot', persistProof = () => true, persistCheckpoin
   math.random = legacy('legacy-random');
   const context = {
     state, mode, practiceMode: false, remoteCode: 'TEST-ROOM', playerColor: 'white', opponentName: 'Bot',
-    botAnalysisStartupGeneration: 1, botAnalysisRestorePending: false,
+    botAnalysisStartupGeneration: 1, botAnalysisRestorePending: false, roomSettingsPending: false, spectatorMode: false,
     waitingForLongBotExperience: () => false,
     isRolling: false, isAnimating: false, isChainingMove: false,
     fairDiceError: '', remoteResignation: null, fairDiceInFlight: false, undoStack: [],
@@ -209,7 +209,7 @@ test('healthy roll and bot scheduling use short fixed pauses independent of arch
     const scheduled = [];
     const context = { state: { phase: 'roll', turn: 'dark', history: Array(historyLength).fill({}) },
       mode: 'bot', practiceMode: false, botAnalysisRestorePending: false, fairDiceError: '', botPlannerError: '', remoteResignation: null,
-      waitingForLongBotExperience: () => false,
+      waitingForLongBotExperience: () => false, roomSettingsPending: false, manualRollMode: () => false,
       isRolling: false, isAnimating: false, isChainingMove: false, autoRollTimer: null,
       isMyTurn: () => false, isRemoteHost: () => true, render() {}, onGameOver() {},
       autoRoll() {}, openingRoll() {}, playBotTurn() {}, maybeScheduleAutoEndTurn() {},

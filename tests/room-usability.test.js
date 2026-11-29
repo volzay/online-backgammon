@@ -93,6 +93,7 @@ function evaluateTurnStatus(state, flags = {}, language = 'ru') {
   const sources = [
     extractFunction(controller, 'function turnName'),
     extractFunction(controller, 'function isMyTurn'),
+    extractFunction(controller, 'function manualRollMode'),
     extractFunction(controller, 'function currentTurnStatus'),
   ].join('\n');
   const evaluate = new Function('state', 'flags', 'lang', 'window', 'tr', 'sideName', 'localizedName', 'opponentName', 'NarduGame', `
@@ -100,7 +101,7 @@ function evaluateTurnStatus(state, flags = {}, language = 'ru') {
       spectatorMode = false, mode = 'remote', playerColor = 'white',
       isRolling = false, botAnalysisRestorePending = false, botAnalysisRestoreError = '',
       fairDiceError = '', fairDiceInFlight = false, remoteResignation = null, remoteResignationFailed = false,
-      botPlannerError = '', practiceMode = false,
+      botPlannerError = '', practiceMode = false, roomSettingsPending = false, roomDiceRollMode = 'auto',
     } = flags;
     ${sources}
     return { status: currentTurnStatus(), isMyTurn: isMyTurn() };
