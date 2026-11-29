@@ -5,8 +5,8 @@ set -euo pipefail
 previous=/opt/online-backgammon-home-fence-dispatch-v1/run-home-fence-causal-slice.sh
 slot=$(( $(/usr/bin/date -u +%s) / 600 % 43 ))
 if (( slot != 4 && slot != 14 && slot != 24 && slot != 34 ));then exec /usr/bin/bash "$previous";fi
-application=/opt/online-backgammon-race-balance-e6d29ccb-r1
-state=/var/lib/online-backgammon-race-balance-causal-e6d29ccb
+application=/opt/online-backgammon-race-balance-1dbe3f84-r1
+state=/var/lib/online-backgammon-race-balance-causal-1dbe3f84
 if [[ -e "$state/pause-admission" ]];then exec /usr/bin/bash "$previous";fi
 if result=$(
  cd "$application" || exit 1

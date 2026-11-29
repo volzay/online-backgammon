@@ -120,7 +120,8 @@ function boardModelCompatibility(entries = readPolicySourceEntries()) {
   const homeFencePolicy = 'ff395b4193f2a9b63741cf6ae44d320cc844576d7f26c8f873905c54898dc6b3';
   const metricReusePolicy = '2cf2a28743ea7c8cbfaa111418fe04bef5604ad98aa419ac2eb6292a36cad888';
   const raceBalancePolicy = 'e6d29ccbe50e39cab1e6a4b79e9d7487f960f8ae2fe10ee2478f3714f4c8423d';
-  const legalReplyGuard = id === legalRepliesPolicy || id === deepLessonPolicy || id === homeFencePolicy || id === metricReusePolicy || id === raceBalancePolicy;
+  const raceBalanceSafetyPolicy = '1dbe3f84b75dce57245c658c81e86775aa27666c473710692ffcd1c10906c1ca';
+  const legalReplyGuard = id === legalRepliesPolicy || id === deepLessonPolicy || id === homeFencePolicy || id === metricReusePolicy || id === raceBalancePolicy || id === raceBalanceSafetyPolicy;
   const defensiveTransferPolicy = 'd8cfc3442dd5c9e81a8f13bfe34052a86aa6df4bbf3fe9b7e3aca780161dece9';
   if (!legalReplyGuard && id !== defensiveTransferPolicy && id !== BOARD_MODEL_TRANSFER_POLICY && id !== BOARD_MODEL_HEAD_ESCAPE_POLICY && id !== contactDefensePolicy) return null;
   return { schema:'long-board-model-transfer-compat-v1', policyImplementationId:id,
@@ -145,13 +146,13 @@ function boardModelCompatibility(entries = readPolicySourceEntries()) {
     ...(legalReplyGuard ? { defensiveTransferPlayingPolicyImplementationId:defensiveTransferPolicy,
       defensiveTransferBundleSha256:'f570c3051b8e6e469d5c66030573597f04aa218aa4a8613028fb538a5161a6cd',
       legalReplyGuard:'mandatory-legal-primary-and-continuation-replies-v1' } : {}),
-    ...(id === deepLessonPolicy || id === homeFencePolicy || id === metricReusePolicy || id === raceBalancePolicy ? { legalRepliesPlayingPolicyImplementationId:legalRepliesPolicy,
+    ...(id === deepLessonPolicy || id === homeFencePolicy || id === metricReusePolicy || id === raceBalancePolicy || id === raceBalanceSafetyPolicy ? { legalRepliesPlayingPolicyImplementationId:legalRepliesPolicy,
       legalRepliesBundleSha256:'e5e8e9d8e0fa11912c186e1e40864f78381cdcfaea26504264ff467757b04920',
       modelLessonDeepGuard:'bounded-recovery-continuation-v1' } : {}),
-    ...(id === homeFencePolicy || id === metricReusePolicy || id === raceBalancePolicy ? { deepLessonPlayingPolicyImplementationId:deepLessonPolicy,
+    ...(id === homeFencePolicy || id === metricReusePolicy || id === raceBalancePolicy || id === raceBalanceSafetyPolicy ? { deepLessonPlayingPolicyImplementationId:deepLessonPolicy,
       deepLessonBundleSha256:'727523ba3ee8f966efe1dd63138d5831671f38e1e3d5b8f41336bfa82fb6150d',
       homeFenceGuard:'rear-army-support-and-reserved-fence-replies-v1' } : {}),
-    ...(id === raceBalancePolicy ? { metricReusePlayingPolicyImplementationId:metricReusePolicy,
+    ...(id === raceBalancePolicy || id === raceBalanceSafetyPolicy ? { metricReusePlayingPolicyImplementationId:metricReusePolicy,
       metricReuseBundleSha256:'e557b7a4c5c3d7a9707ba84c88ebc5b7f92f00de90ce82d8a4b384f1c8b60cff',
       neutralHomeProgressGuard:'complete-noninferior-replies-and-reachable-defense-v1' } : {}),
     scope:'model-advice-only-with-fresh-dice-comparison', terminalEvidenceAlias:false };

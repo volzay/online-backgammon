@@ -31,7 +31,7 @@ on conflict(policy_implementation_id)do update set require_terminal_screen=true;
 do $release$
 declare
  old_policy constant text:='2cf2a28743ea7c8cbfaa111418fe04bef5604ad98aa419ac2eb6292a36cad888';
- new_policy constant text:='e6d29ccbe50e39cab1e6a4b79e9d7487f960f8ae2fe10ee2478f3714f4c8423d';
+ new_policy constant text:='1dbe3f84b75dce57245c658c81e86775aa27666c473710692ffcd1c10906c1ca';
  old_library constant text:='6c25cc1f22c820ea62c4d24730541dc76f7b0ae7b9c442e767c589e9fa639366';
  native_digest text:=current_setting('nardu.race_balance_runtime');
  library_digest text:=current_setting('nardu.race_balance_library');
@@ -43,8 +43,8 @@ declare
 begin
  if native_digest!~'^[0-9a-f]{64}$'or library_digest!~'^[0-9a-f]{64}$'
   or native_digest=library_digest then raise exception 'Distinct server-attested identities required';end if;
- if native_digest<>'671169b58e98b1ece78531f3fdc7980ed1b388c2f7029a8bb13c002ad49a347e'
-  or library_digest<>'3088623bc56b5c36d3477dc054da7de794a637cdacf9b1176dba3ef691e34f9c'
+ if native_digest<>'5164301665232c09767e63fb5f1405314cd340a2fb00d203b71f8128d73147cc'
+  or library_digest<>'5ccba84fae1b2bba24d19c73e5ef172a954fcac85f6cd21258d019115509adc1'
   then raise exception 'Runtime differs from the reviewed immutable source tuple';end if;
  select * into serving from private.long_bot_causal_serving_runtime();
  if serving.explicitly_approved is distinct from true or serving.policy_implementation_id is distinct from old_policy
