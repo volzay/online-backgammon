@@ -54,3 +54,20 @@ test('a single opening animation shows one face on its owner side; duplicate ser
  assert.equal(c.newIndividualOpeningDie(next).request.id,'second');await c.animateIndividualOpeningDie(next.individualDice[1]);
  assert.equal(c.newIndividualOpeningDie(next),null);assert.equal(animations.length,2);
 });
+for(const legacy of [false,true])test(`experience readiness re-enables a waiting human opening button (${legacy?'legacy room':'bot die already saved'})`,async()=>{
+ const {c,button}=rig('bot','white');
+ if(legacy){delete c.state.individualOpening;delete c.state.individualDice;}
+ else c.state.individualDice=[{request:{id:'saved-bot-die',color:'dark'},dice:[3,2]}];
+ let ready;const loading=new Promise(resolve=>ready=resolve);
+ Object.assign(c,{botDifficulty:'hard',variant:'long',botAnalysisStartupGeneration:1,longBotExperienceStartupPending:true,
+  LONG_BOT_EXPERIENCE_STARTUP_WAIT_MS:15000,longBotExperienceSessionKey:()=> 'fixed-room',
+  recordLongBotExperienceLoad:()=>{},loadLongBotExperienceBeforeStart:()=>loading,setTimeout:()=>0,
+  scheduleOpeningRoll:()=>{},render:()=>c.renderRollButton()});
+ c.waitingForLongBotExperience=()=>c.longBotExperienceStartupPending;
+ c.window.NarduLongBotEngine={experienceSnapshot:()=>({frozen:false}),freezeExperience:()=>({fingerprint:'fixed',size:10})};
+ const fn=source.slice(source.indexOf('function ensureAutoProgressAfterExperience('),source.indexOf('async function loadLongBotExperienceBeforeStart('));
+ vm.runInContext(fn,c);c.renderRollButton();assert.equal(button.disabled,true);
+ c.ensureAutoProgressAfterExperience(0);ready();await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(c.longBotExperienceStartupPending,false);
+ assert.equal(button.disabled,false,'the DOM control must unlock even when there is no automatic bot roll left to trigger a render');
+});

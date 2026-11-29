@@ -39,6 +39,23 @@ function room(history = [], version = 7) {
   };
 }
 
+test('manual opening recovery requires the exact validated player version and no outstanding request', async () => {
+  const {store,calls}=harness([response(room()),response({ok:true,upgraded:true,version:8,state:{history:[]}})]);
+  await assert.rejects(store.resumeManualOpening(CODE,7,PLAYER),e=>e.code==='UNVALIDATED_ACTOR');
+  await store.getRoom(CODE,PLAYER);
+  await assert.rejects(store.resumeManualOpening(CODE,7,{...PLAYER}),e=>e.code==='UNVALIDATED_ACTOR');
+  await assert.rejects(store.resumeManualOpening(CODE,6,PLAYER),e=>e.code==='UNVALIDATED_ACTOR');
+  const result=await store.resumeManualOpening(CODE,7,PLAYER);assert.equal(result.version,8);
+  assert.equal(calls[1].url,'https://backend.example/rest/v1/rpc/resume_manual_opening');
+  assert.deepEqual(calls[1].body,{p_room_code:CODE,p_expected_version:7});
+  assert.equal(calls[1].headers.authorization,`Bearer ${SERVICE}`);
+  assert.equal(calls[1].headers['x-guest-proof'],undefined);
+  await assert.rejects(store.resumeManualOpening(CODE,7,PLAYER),e=>e.code==='UNVALIDATED_ACTOR');
+  const pending=harness([response({...room(),pending:{request:{id:ID}}})]);await pending.store.getRoom(CODE,PLAYER);
+  await assert.rejects(pending.store.resumeManualOpening(CODE,7,PLAYER),e=>e.code==='UNVALIDATED_ACTOR');
+  assert.equal(pending.calls.length,1);
+});
+
 test('player getRoom forwards only explicit auth and guest proof using the anon key', async () => {
   const credentials = new Headers({
     Authorization: 'Bearer player.key.test', 'X-Guest-Id': 'guest:sha256:' + HASH,

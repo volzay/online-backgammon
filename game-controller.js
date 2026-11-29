@@ -210,6 +210,8 @@ window.NarduController = (function () {
       opening_wait_other_die: 'Ваш кубик брошен. Ждём кубик соперника',
       opening_roll_own_die: 'Для первого хода бросьте свой кубик',
       opening_tie: 'Выпало поровну. Каждый игрок бросает свой кубик ещё раз',
+      opening_press_own_die: 'Нажмите «Бросить свой кубик» под доской',
+      opening_press_dice: 'Нажмите «Бросить кубики» под доской',
       roll_dice_busy: 'Бросаем…',
       room_settings_failed: 'Не удалось загрузить настройки партии',
       retry_settings: 'Повторить',
@@ -310,6 +312,8 @@ window.NarduController = (function () {
       opening_wait_other_die: 'Your die is rolled. Waiting for the opponent’s die',
       opening_roll_own_die: 'Roll your own die for the first move',
       opening_tie: 'A tie. Each player rolls their own die again',
+      opening_press_own_die: 'Press “Roll my die” below the board',
+      opening_press_dice: 'Press “Roll dice” below the board',
       roll_dice_busy: 'Rolling…',
       room_settings_failed: 'Could not load match settings',
       retry_settings: 'Retry',
@@ -1183,6 +1187,10 @@ window.NarduController = (function () {
           const current=await window.NarduRooms.getGameState(code);
           if(generation!==botAnalysisStartupGeneration||code!==remoteCode)return;
           applyRemoteState(current.state,current.version);
+        }else if(room.gameInitialized&&typeof window.NarduRooms.resumeManualOpening==='function'){
+          const current=await window.NarduRooms.resumeManualOpening(code);
+          if(generation!==botAnalysisStartupGeneration||code!==remoteCode)return;
+          applyRemoteState(current.state,current.version);
         }
       }
       roomSettingsPending = false;
@@ -1341,6 +1349,9 @@ window.NarduController = (function () {
         console.warn('Could not freeze bot experience before resuming', error?.message || error);
       } finally {
         longBotExperienceStartupPending = false;
+        // Manual play may have no automatic action left to repaint a button
+        // disabled during experience loading (including a restored bot die).
+        render({ diceTransition: true });
         ensureAutoProgress(delay);
       }
     };
@@ -1908,8 +1919,13 @@ window.NarduController = (function () {
   async function restoreBotAnalysisState(url, roomCode, startupGeneration = botAnalysisStartupGeneration) {
     if (!canPublishBotAnalysis()) return null;
     try {
-      const data = await readBotAnalysisState(roomCode, startupGeneration);
+      let data = await readBotAnalysisState(roomCode, startupGeneration);
       if (startupGeneration !== botAnalysisStartupGeneration || roomCode !== remoteCode) return null;
+      if(data?.state?.phase==='opening'&&data.state.diceRollMode==='manual'&&!data.state.individualOpening
+        &&window.NARDU_ENV?.fairDiceUrl&&typeof window.NarduRooms?.resumeManualOpening==='function'){
+        data=await window.NarduRooms.resumeManualOpening(roomCode);
+        if(startupGeneration!==botAnalysisStartupGeneration||roomCode!==remoteCode)return null;
+      }
       if (!data?.state || !isBotAnalysisState(data.state)) {
         throw new Error('Bot room state was not confirmed.');
       }
@@ -3021,7 +3037,15 @@ window.NarduController = (function () {
         tone: 'complete',
       };
     }
-    if (state.phase === 'opening') return { text: tr('turn_opening'), tone: 'waiting' };
+    if (state.phase === 'opening') {
+      if(manualRollMode()&&!spectatorMode&&!isRolling){
+        const individual=window.NarduIndividualOpening?.uses(state);
+        return {text:tr(individual
+          ?window.NarduIndividualOpening.canRoll(state,playerColor)?'opening_press_own_die':'opening_wait_other_die'
+          :'opening_press_dice'),tone:individual&&window.NarduIndividualOpening.canRoll(state,playerColor)?'active':'waiting'};
+      }
+      return { text: tr('turn_opening'), tone: 'waiting' };
+    }
 
     const activeName = state.turn === 'white' || state.turn === 'dark'
       ? turnName(state.turn)

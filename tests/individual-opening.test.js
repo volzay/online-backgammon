@@ -36,6 +36,12 @@ class Store{
  async commitState(code,next,version,h){assert(this.validated.has(h));assert.equal(version,this.version);this.state=clone(next);this.version++;
   if(this.pending){this.pending.consumed=true;this.pending=null;}return {ok:true,version:this.version};}
  async resetFairGame(){throw Error('unused');}async listPending(){return [];}
+ async resumeManualOpening(code,version,h){
+  assert(this.validated.has(h));assert.equal(version,this.version);
+  if(this.records.size)return {ok:true,upgraded:false,state:clone(this.state),version:this.version};
+  I.initialize(this.state);this.version++;
+  return {ok:true,upgraded:true,state:clone(this.state),version:this.version};
+ }
 }
 function setup(t,variant='long',bot=false,owner='white'){
  const store=new Store(variant,bot,owner),service=createFairDiceService({store,signingKey:KEY,fetchImpl:()=>{throw Error('Beacon not permitted');}});
@@ -136,4 +142,27 @@ test('multiple ties can be parsed and cryptographically checked without truncati
  const v=require('../game-verifier');assert.deepEqual(v.parseFairProof(json),proof);
  assert((await Fair.verifyProof(v.parseFairProof(json),{publicKey:PUB})).commitmentVerified);
  assert.equal(proof.request.nonce,22);assert.equal(proof.rerolls,10);
+});
+
+for(const variant of ['long','short'])for(const owner of ['white','dark'])test(`${variant} ${owner}: an unstarted old manual bot room resumes without generating either die`,async t=>{
+ const h=setup(t,variant,true,owner);delete h.store.state.individualOpening;delete h.store.state.individualDice;
+ const before=clone(h.store.state),version=h.store.version,r=await h.call('opening-mode',{code:CODE},owner);
+ assert.equal(r.status,200);assert.equal(r.data.upgraded,true);assert.equal(h.store.records.size,0);
+ const expected=clone(before);I.initialize(expected);assert.deepEqual(h.store.state,expected);assert.equal(h.store.version,version+1);
+ assert.equal((await h.call('opening-mode',{code:CODE},owner)).data.upgraded,false);assert.equal(h.store.version,version+1);
+ const bot=owner==='white'?'dark':'white';await h.roll(bot,2,owner);assert(I.canRoll(h.store.state,owner));
+ await h.roll(owner,5,owner);assert.equal(h.store.state.turn,owner);assert.deepEqual(h.store.state.rolled,owner==='white'?[5,2]:[2,5]);
+});
+test('resuming cannot discard an existing reservation, partial opening, finished game or guest-owned seat',async t=>{
+ const h=setup(t);delete h.store.state.individualOpening;delete h.store.state.individualDice;
+ const old=clone(h.store.state),version=h.store.version;
+ const guest=await h.call('opening-mode',{code:CODE},'dark');assert.equal(guest.data.upgraded,false);assert.deepEqual(h.store.state,old);
+ h.store.pending={request:{color:'white'},consumed:false};
+ assert.equal((await h.call('opening-mode',{code:CODE})).data.upgraded,false);assert.equal(h.store.version,version);h.store.pending=null;
+ h.store.records.set('previous-cancelled-receipt',{cancelled:true});
+ assert.equal((await h.call('opening-mode',{code:CODE})).data.upgraded,false);assert.deepEqual(h.store.state,old);
+ h.store.state.phase='over';h.store.state.winner='white';
+ assert.equal((await h.call('opening-mode',{code:CODE})).data.upgraded,false);assert.equal(h.store.version,version);
+ const partial=setup(t);await partial.roll('dark',4);const saved=clone(partial.store.state);
+ assert.equal((await partial.call('opening-mode',{code:CODE})).data.upgraded,false);assert.deepEqual(partial.store.state,saved);assert.equal(partial.store.records.size,1);
 });
