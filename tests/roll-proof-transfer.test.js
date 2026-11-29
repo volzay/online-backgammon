@@ -68,6 +68,30 @@ test('completed system JSON crosses only its random in-memory channel and retain
   assert.equal(h.timers.size, 0);
   assert.deepEqual(h.packets.map(packet => packet.type), ['ready', 'payload', 'ack']);
 });
+test('all individual opening receipts survive the tab handoff after multiple ties', async () => {
+  const Individual = require('../individual-opening'), key = '11'.repeat(32), seed = '22'.repeat(32), sources = [];
+  for (let i = 1; i <= 22; i++) {
+    const request = { ...input().proof.request, id: '11111111-1111-4111-8111-' + String(i).padStart(12,'0'),
+      nonce:i, color:i % 2 ? 'white' : 'dark' };
+    request.commitment = Fair.systemCommitment(request, seed);
+    // Fixed test vectors: earlier pairs tie, the last pair differs.
+    const wanted = i === 22 ? 2 : 4;
+    let clientSeed;
+    for (let n = 0; n < 1000; n++) {
+      clientSeed = n.toString(16).padStart(64,'0');
+      if (Fair.deriveSystemDice(request, seed, clientSeed).dice[0] === wanted) break;
+    }
+    sources.push(Fair.createSystemProof(Fair.signReservation(request, key), seed, clientSeed));
+  }
+  const proof = Individual.aggregate(sources), original = { proof, hash:proof.sha256, preimage:proof.sha256Input,
+    expectedDice:proof.dice, context:{label:'opening',color:'none',nonce:22} };
+  assert(JSON.stringify(original).length > 32768);
+  const h = harness(), sent = h.api.publish(original), received = await h.api.receive(sent.token);
+  assert.deepEqual(plain(received), original);
+  const result = await Fair.verifyProof(received.proof, {publicKey:Fair.receiptPublicKey(key),context:received.context});
+  assert(result.reservationVerified && result.commitmentVerified);
+  assert.equal(h.channels.size,0);
+});
 test('two roll tabs cannot receive each other’s proof', async () => {
   const h = harness();
   const first = input();

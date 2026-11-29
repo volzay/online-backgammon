@@ -28,7 +28,7 @@
       const preimage = input.preimage === undefined ? '' : ` data-verify-input="${escape(input.preimage)}"`;
       const signed = Object.prototype.hasOwnProperty.call(item, 'fairDiceProof');
       const encodedProof = signed ? JSON.stringify(item.fairDiceProof) : '';
-      if (signed && (typeof encodedProof !== 'string' || encodedProof.length > root.NarduVerify.MAX_TEXT)) return '';
+      if (signed && (typeof encodedProof !== 'string' || encodedProof.length > (item.fairDiceProof?.kind==='individual-opening-v1'?root.NarduVerify.MAX_INDIVIDUAL_PROOF:root.NarduVerify.MAX_TEXT))) return '';
       const fair = signed ? ` data-verify-fair-proof="${escape(encodedProof)}"` : '';
       const expectedContext = {};
       if (signed) {
@@ -43,9 +43,12 @@
       const fairContext = signed ? ` data-verify-fair-context="${escape(encodedContext)}"` : '';
       const copy = (value, kind, label = lang === 'en' ? 'Copy' : 'Скопировать') => `<button type="button" data-copy-roll-${kind} data-copy-value="${escape(value)}">${label}</button>`;
       const system = item.fairDiceProof?.protocol === 'system-csprng-v1';
+      const individual = item.fairDiceProof?.kind === 'individual-opening-v1';
       const drand = ['drand', 'drand-quicknet-v1'].includes(item.fairDiceProof?.protocol);
       const source = signed && item.fairDiceProof && typeof item.fairDiceProof === 'object'
-        ? system ? `<p>${lang === 'en' ? 'Recorded protocol' : 'Сохранённый протокол'}: server CSPRNG · commit/reveal · HMAC-SHA256</p><p>${lang === 'en' ? 'Signed commitment' : 'Подписанное обязательство'}:</p><pre>${escape(item.fairDiceProof.request?.commitment || '')}</pre><p>Server seed:</p><pre>${escape(item.fairDiceProof.commitReveal?.serverSeed || '')}</pre><p>Client seed:</p><pre>${escape(item.fairDiceProof.commitReveal?.clientSeed || '')}</pre>`
+        ? individual ? `<p>${lang==='en'?'Individual opening dice: each die has its own signed source.':'Отдельные стартовые кубики: у каждого свой подписанный источник.'}</p>`
+          +(item.fairDiceProof.sourceRolls||[]).map(p=>`<p>${escape(p.request?.color)} · ${lang==='en'?'die':'кубик'} ${escape(p.dice?.[0])}</p><pre>${escape(JSON.stringify(p,null,2))}</pre>`).join('')
+        : system ? `<p>${lang === 'en' ? 'Recorded protocol' : 'Сохранённый протокол'}: server CSPRNG · commit/reveal · HMAC-SHA256</p><p>${lang === 'en' ? 'Signed commitment' : 'Подписанное обязательство'}:</p><pre>${escape(item.fairDiceProof.request?.commitment || '')}</pre><p>Server seed:</p><pre>${escape(item.fairDiceProof.commitReveal?.serverSeed || '')}</pre><p>Client seed:</p><pre>${escape(item.fairDiceProof.commitReveal?.clientSeed || '')}</pre>`
           : drand ? `<p>${lang === 'en' ? 'Recorded source' : 'Сохранённый источник'}: drand quicknet · ${lang === 'en' ? 'round' : 'раунд'} ${escape(item.fairDiceProof.beacon?.round ?? '')}</p><p>${lang === 'en' ? 'Chain' : 'Цепочка'}: <code>${escape(item.fairDiceProof.chainHash || '')}</code></p><p>${lang === 'en' ? 'Source signature' : 'Подпись источника'}:</p><pre>${escape(item.fairDiceProof.beacon?.signature || '')}</pre>`
             : `<p>${lang === 'en' ? 'Recorded protocol (unverified)' : 'Сохранённый протокол (не проверен)'}: ${escape(item.fairDiceProof.protocol || '')}</p>` : '';
       const details = input.preimage !== undefined || signed ? `<details class="roll-proof-details"><summary>${lang === 'en' ? 'Source and complete data' : 'Источник и полные данные'}</summary>${source}${input.preimage === undefined ? '' : `<p>${lang === 'en' ? 'Complete SHA-256 input' : 'Исходная строка SHA-256 (целиком)'}</p><pre>${escape(input.preimage)}</pre>${copy(input.preimage, 'input')}`}${signed ? `<details><summary>${lang === 'en' ? 'Roll JSON proof' : 'JSON-доказательство броска'}</summary><pre>${escape(encodedProof)}</pre><p>${lang === 'en' ? 'Full verification receives this JSON automatically. Use Copy JSON next to the roll to keep your own copy.' : 'Полная проверка получает этот JSON автоматически. Для своей копии нажмите «Скопировать JSON» рядом с броском.'}</p></details>` : ''}<p class="roll-proof-limits">${lang === 'en' ? 'Verification checks recorded data and signatures, not externally observed reservation timing, intentions or checker-move legality.' : 'Проверяются записанные данные и подписи, но не внешнее время резервирования, намерения участников или законность перемещения шашек.'}</p></details>` : '';
@@ -81,6 +84,9 @@
     if (result.status === 'mismatch') return lang === 'en' ? `Mismatch detected.${dice ? ` Calculated dice: ${dice}.` : ''}` : `Обнаружено несовпадение.${dice ? ` Рассчитанные кости: ${dice}.` : ''}`;
     if (!result.dice.length) return lang === 'en' ? 'Insufficient data to verify this roll.' : 'Недостаточно данных для проверки этого броска.';
     if (result.protocol === 'system-csprng-v1') {
+      if(result.individualOpening&&result.status==='verified')return lang==='en'
+        ?`Each player's opening die is verified against its own signed commitment. Opening pair: ${dice}.`
+        :`Стартовый кубик каждого игрока проверен по его отдельному подписанному обязательству. Пара первого хода: ${dice}.`;
       if (result.status === 'verified' && result.commitmentVerified && result.reservationVerified && result.diceStatus === 'verified') {
         return lang === 'en' ? `Roll signature and calculation verified. The revealed seed matches the signed commitment and HMAC-SHA256 gives dice ${dice}. Players and bots use the same server cryptographic protocol.`
           : `Подпись и расчёт броска подтверждены. Раскрытый seed соответствует подписанному обязательству, HMAC-SHA256 даёт кости ${dice}. Игроки и боты используют один серверный криптографический протокол.`;
@@ -242,7 +248,11 @@
     if (copy) {
       event.preventDefault();
       const value = copy.dataset.copyValue;
-      if (typeof value !== 'string' || value.length > root.NarduVerify.MAX_TEXT) return;
+      if (typeof value !== 'string') return;
+      if(value.length>root.NarduVerify.MAX_TEXT){
+        if(!copy.hasAttribute('data-copy-roll-proof'))return;
+        try{if(root.NarduVerify.parseFairProof(value).kind!=='individual-opening-v1')return;}catch{return;}
+      }
       const copied = () => { if (copy.isConnected !== false) copy.textContent = language() === 'en' ? 'Copied' : 'Скопировано'; };
       const unavailable = () => { if (copy.isConnected !== false) copy.textContent = language() === 'en' ? 'Copy the displayed value manually' : 'Скопируйте показанное значение вручную'; };
       if (typeof root.navigator?.clipboard?.writeText !== 'function') unavailable();

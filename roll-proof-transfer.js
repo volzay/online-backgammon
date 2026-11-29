@@ -4,6 +4,7 @@
   const PREFIX = 'nardu/roll-proof/v1/';
   const TOKEN = /^[0-9a-f]{48}$/;
   const MAX_PACKET = 32768;
+  const MAX_INDIVIDUAL_PACKET = 1048576;
   const publishers = new Set();
   const fail = () => Object.assign(new Error('Roll data transfer unavailable.'), { code: 'ROLL_TRANSFER_UNAVAILABLE' });
   function supported() {
@@ -15,11 +16,11 @@
       || Object.keys(value).some(key => !['hash', 'expectedDice', 'preimage', 'proof', 'context'].includes(key))) throw fail();
     const result = { hash: api.normalizeHash(value.hash), expectedDice: api.normalizeDice(value.expectedDice) };
     if (!result.expectedDice) throw fail();
+    if (Object.prototype.hasOwnProperty.call(value, 'proof')) result.proof = api.parseFairProof(value.proof);
     if (value.preimage !== undefined) {
-      if (typeof value.preimage !== 'string' || value.preimage.length > 4096) throw fail();
+      if (typeof value.preimage !== 'string' || value.preimage.length > (result.proof?.kind==='individual-opening-v1'?api.MAX_TEXT:4096)) throw fail();
       result.preimage = value.preimage;
     }
-    if (Object.prototype.hasOwnProperty.call(value, 'proof')) result.proof = api.parseFairProof(value.proof);
     if (value.context !== undefined) {
       const allowed = ['id', 'roomCode', 'gameId', 'variant', 'label', 'color', 'commitment', 'positionHash', 'createdAt', 'nonce'];
       if (!value.context || typeof value.context !== 'object' || Array.isArray(value.context)
@@ -31,7 +32,7 @@
       }
     }
     const encoded = JSON.stringify(result);
-    if (encoded.length > MAX_PACKET) throw fail();
+    if (encoded.length > (result.proof?.kind==='individual-opening-v1'?MAX_INDIVIDUAL_PACKET:MAX_PACKET)) throw fail();
     return encoded;
   }
   function publish(input) {
@@ -85,7 +86,7 @@
         const message = event.data;
         if (finished || !message || typeof message !== 'object' || Array.isArray(message) || message.type !== 'payload') return;
         try {
-          if (Object.keys(message).length !== 2 || typeof message.value !== 'string' || message.value.length > MAX_PACKET) throw fail();
+          if (Object.keys(message).length !== 2 || typeof message.value !== 'string' || message.value.length > MAX_INDIVIDUAL_PACKET) throw fail();
           const value = JSON.parse(payload(JSON.parse(message.value)));
           channel.postMessage({ type: 'ack' });
           end(null, value);

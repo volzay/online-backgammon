@@ -657,6 +657,8 @@
         : "",
       variant: row.variant === "short" ? "short" : "long",
       rollMode: (row.dice_roll_mode ?? row.rollMode) === "manual" ? "manual" : "auto",
+      gameInitialized: Boolean(row.game_state || row.gameState),
+      individualOpeningMode: row.game_state?.individualOpening || row.gameState?.individualOpening || null,
       access: row.access === "closed" ? "closed" : "open",
       status: row.status || "waiting",
       allowSpectators: Boolean(row.allow_spectators ?? row.allowSpectators),

@@ -6,6 +6,7 @@
 })(typeof window !== 'undefined' ? window : globalThis, function (root) {
   'use strict';
   const MAX_TEXT = 16384;
+  const MAX_INDIVIDUAL_PROOF = 524288;
   function invalid(code, message) {
     const error = new Error(message);
     error.code = code;
@@ -111,10 +112,12 @@
   }
   function parseFairProof(value) {
     try {
-      const encoded = typeof value === 'string' ? text(value, 'Доказательство броска') : JSON.stringify(value);
-      if (typeof encoded !== 'string' || encoded.length > MAX_TEXT) throw invalid('INVALID_INPUT', 'Доказательство броска превышает допустимую длину.');
+      const encoded = typeof value === 'string' ? text(value, 'Доказательство броска',MAX_INDIVIDUAL_PROOF) : JSON.stringify(value);
+      if (typeof encoded !== 'string' || encoded.length > MAX_INDIVIDUAL_PROOF) throw invalid('INVALID_INPUT', 'Доказательство броска превышает допустимую длину.');
       const proof = JSON.parse(encoded);
       if (!proof || typeof proof !== 'object' || Array.isArray(proof)) throw invalid('INVALID_INPUT', 'Для доказательства броска нужен JSON-объект.');
+      if(encoded.length>MAX_TEXT&&!(proof.kind==='individual-opening-v1'&&Array.isArray(proof.sourceRolls)
+        &&proof.sourceRolls.length<=128))throw invalid('INVALID_INPUT','Доказательство броска превышает допустимую длину.');
       return proof;
     } catch (error) {
       if (error.code === 'INVALID_INPUT') throw error;
@@ -161,9 +164,10 @@
     const mismatch = hashStatus === 'mismatch' || diceStatus === 'mismatch' || inputStatus === 'mismatch';
     const status = mismatch ? 'mismatch' : (sourceVerified || commitmentVerified) && reservationVerified && diceStatus === 'verified' ? 'verified' : 'incomplete';
     return { status, protocol: checked.protocol || snapshot.protocol, hash: actualHash, dice: actualDice, input, proof: snapshot, sourceBytes: [],
+      ...(checked.individualOpening ? { individualOpening:true,individualSources:checked.sourceRolls } : {}),
       hashStatus, diceStatus, inputStatus, sourceVerified, reservationVerified, receiptKeyAvailable: hasPinnedKey,
       ...(systemProtocol ? { commitmentVerified, independentSourceVerified: false, entropyVerified: false, priorPublicationVerified: false } : {}),
-      warning: systemProtocol ? reservationVerified && commitmentVerified
+      warning: checked.individualOpening ? 'Проверены отдельные подписанные источники стартовых кубиков обоих игроков.' : systemProtocol ? reservationVerified && commitmentVerified
         ? 'Подпись сервера, обязательство SHA-256 и расчёт HMAC-SHA256 подтверждены. Игроки и боты используют одну серверную схему; эта проверка не является независимым доказательством источника случайности.'
         : 'Для серверной схемы подпись или обязательство не подтверждены настроенным ключом.'
         : !sourceVerified ? 'Подпись независимого источника не подтверждена.'
@@ -260,7 +264,10 @@
     };
     const nonces = signedRolls.map(item => item.fairDiceProof?.request?.nonce);
     const knownSequence = signedRolls.length === rolls.length && nonces.every(nonce => Number.isSafeInteger(nonce) && nonce >= 1);
-    const sequenceValid = !knownSequence || nonces.every((nonce, index) => nonce === nonces.length - index);
+    const openingSources=signedRolls.at(-1)?.fairDiceProof;
+    const openingOffset=openingSources?.kind==='individual-opening-v1'&&Array.isArray(openingSources.sourceRolls)
+      ? openingSources.sourceRolls.length-1:0;
+    const sequenceValid = !knownSequence || nonces.every((nonce, index) => nonce === nonces.length - index + openingOffset);
     const results = [];
     const counts = { rolls: rolls.length, verified: 0, incomplete: 0, mismatch: 0, diceVerified: 0, hashVerified: 0 };
     for (const item of rolls) {
@@ -295,6 +302,6 @@
       } : {}) };
     return { status, historyLength, counts, results, ...(sourceCounts.signed ? { sourceCounts } : {}) };
   }
-  return Object.freeze({ MAX_TEXT, normalizeHash, normalizeDice, sha256Hex, diceFromHash,
+  return Object.freeze({ MAX_TEXT, MAX_INDIVIDUAL_PROOF, normalizeHash, normalizeDice, sha256Hex, diceFromHash,
     verifyPortalRoll, parseFairProof, verifyFairRoll, verifySeed, verifyHmacRoll, portalRollFromHistory, verificationUrl, verifyGameRolls });
 });
