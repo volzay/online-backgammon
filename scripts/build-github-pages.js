@@ -49,6 +49,7 @@ const STATIC_FILES = [
   "rooms-client.js",
   "game-invitations.js",
   "game.js",
+  "opening-turn.js",
   "game-controller.js",
   "fair-dice.js",
   "fair-dice-crypto.js",

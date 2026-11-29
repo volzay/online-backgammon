@@ -33,7 +33,7 @@ test("initial positions contain 15 checkers per side", () => {
   }
 });
 
-test("the opening roll chooses the first player but not the first-move dice", () => {
+test("legacy opening primitive preserves separate first dice for archived rounds", () => {
   const game = loadGame();
   const state = game.initialState("long");
 

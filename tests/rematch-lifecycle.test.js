@@ -114,6 +114,7 @@ function controllerContext() {
     history: { replaceState() {} },
   };
   vm.createContext(context);
+  vm.runInContext(fs.readFileSync(path.join(ROOT, 'opening-turn.js'), 'utf8'), context);
   vm.runInContext(fs.readFileSync(path.join(ROOT, "game.js"), "utf8"), context, { filename: "game.js" });
   context.NarduGame = context.window.NarduGame;
   vm.runInContext(fs.readFileSync(path.join(ROOT, "game-controller.js"), "utf8"), context, {
@@ -292,6 +293,7 @@ function finishedGameContext({
   };
   window.window = window;
   vm.createContext(context);
+  vm.runInContext(fs.readFileSync(path.join(ROOT, 'opening-turn.js'), 'utf8'), context);
   vm.runInContext(fs.readFileSync(path.join(ROOT, "game.js"), "utf8"), context, { filename: "game.js" });
   context.NarduGame = window.NarduGame;
   const source = fs.readFileSync(path.join(ROOT, "game-controller.js"), "utf8")

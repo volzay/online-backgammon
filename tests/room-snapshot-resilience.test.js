@@ -108,6 +108,7 @@ function controllerHarness() {
     NarduRating: { record() { return null; } },
   };
   vm.createContext(context);
+  vm.runInContext(fs.readFileSync(path.join(ROOT, 'opening-turn.js'), 'utf8'), context);
   vm.runInContext(fs.readFileSync(path.join(ROOT, 'game.js'), 'utf8'), context, {
     filename: 'game.js',
   });

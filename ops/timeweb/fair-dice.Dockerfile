@@ -6,7 +6,7 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev --ignore-scripts --no-audit --no-fund \
     && npm cache clean --force
-COPY fair-dice.js game.js ./
+COPY fair-dice.js game.js opening-turn.js ./
 COPY lib/ ./lib/
 COPY scripts/fair-dice-service.js ./scripts/fair-dice-service.js
 USER 10001:10001

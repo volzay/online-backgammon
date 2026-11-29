@@ -77,6 +77,7 @@ function setup(t) {
     NarduBoardEngine: { animateDiceRoll: async () => {}, animateCheckerMove: async () => {} },
     NarduRating: service,
   });
+  vm.runInContext(source('opening-turn.js'), context);
   vm.runInContext(source('game.js'), context);
   context.NarduGame = window.NarduGame;
   vm.runInContext(source('bot.js'), context);
