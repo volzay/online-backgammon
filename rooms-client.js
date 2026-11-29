@@ -1562,6 +1562,10 @@
     }
   }
 
+  async function resumeManualOpening(code){
+    return fairDiceJson('opening-mode',{code:normalizeCode(code)});
+  }
+
   async function requestFairDice(code, { label, color } = {}) {
     const normalizedCode = normalizeCode(code);
     // A successful /state checkpoint returns this one-use authoritative
@@ -2419,6 +2423,7 @@
     fairDiceConfigured,
     fairDicePolicy,
     requestFairDice,
+    resumeManualOpening,
     putGameState,
     finishRoomGame,
     archiveBotTrainingGame,
