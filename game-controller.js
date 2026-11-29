@@ -3707,7 +3707,9 @@ window.NarduController = (function () {
     individualAnimationPending=true;isRolling=true;
     individualAnimationPromise=(async()=>{
       try{
-        const policy=await window.NarduRooms.fairDicePolicy(remoteCode);
+        // A presence update may deliver the first die of a rematch before the
+        // ordinary board poll has refreshed this tab's cached game epoch.
+        const policy=await window.NarduRooms.fairDicePolicy(remoteCode,{refresh:true});
         await window.NarduFairDice.verifyProof(proof,{publicKey:window.NARDU_ENV.fairDicePublicKey,
           context:{roomCode:remoteCode,gameId:policy.gameId,variant,label:'roll',color:proof.request.color}});
         if(generation!==botAnalysisStartupGeneration||startedAt!==state.startedAt)return;

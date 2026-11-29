@@ -41,7 +41,7 @@ test('a single opening animation shows one face on its owner side; duplicate ser
  const state=Individual.initialize(clone(rules.initialState('long'))),proof={request:{id:'own',color:'dark'},dice:[5,2]},animations=[],verified=[];
  state.individualDice=[proof];
  const c=vm.createContext({state,window:{NarduIndividualOpening:Individual,NARDU_ENV:{fairDicePublicKey:'pinned'},
-  NarduRooms:{fairDicePolicy:async()=>({gameId:'epoch'})},NarduFairDice:{verifyProof:async(p,o)=>verified.push(o)}},
+  NarduRooms:{fairDicePolicy:async(code,options)=>({gameId:options?.refresh?'epoch':'previous-round'})},NarduFairDice:{verifyProof:async(p,o)=>{assert.equal(o.context.gameId,'epoch','a new-round die cannot use the cached previous epoch');verified.push(o);}}},
   individualAnimatedIds:new Set(),individualAnimationSerial:0,individualAnimationPending:false,individualAnimationPromise:Promise.resolve(),
   botAnalysisStartupGeneration:1,isRolling:false,remoteCode:'TEST-DACE',variant:'long',mode:'remote',
   NarduSound:{dice(){}},NarduBoardEngine:{animateDiceRoll:async o=>animations.push(o)},document:{getElementById:()=>({})},
