@@ -1,8 +1,8 @@
 /* generated from bot-engine/long/*.ts */
 (function () {
   'use strict';
-  const NARDU_LONG_BOT_POLICY_IMPLEMENTATION_ID = '2cf2a28743ea7c8cbfaa111418fe04bef5604ad98aa419ac2eb6292a36cad888';
-  const NARDU_LONG_BOT_BOARD_MODEL_COMPATIBILITY = Object.freeze({"schema":"long-board-model-transfer-compat-v1","policyImplementationId":"2cf2a28743ea7c8cbfaa111418fe04bef5604ad98aa419ac2eb6292a36cad888","sourcePolicyImplementationId":"2eac358adb59616fd96c7fe84fad43ef252d010906d6f6d7c69ac46c92c207b2","sourceBundleSha256":"91228846724b92af4ca25ecbf9f16fb05257f6605c83150bcfc46832faa61fd8","sourceRulesSha256":"6561996b3d148e0a10a972347474c7be4332a891437e3d6565d36020f7520623","previousPlayingPolicyImplementationId":"7a263bcd3a44b7248b1b369e18dd552f1a5053e4f0772561f13c9a95e56abfa7","previousBundleSha256":"eaef5de3e3125b41d6fc8b9b229416a70d94986ad327039c646a74cd44bd1389","immediatePredecessorPlayingPolicyImplementationId":"db212e88d758f309b3ac3027c857acc55e8a415d1cdf4da3b5d753eea82be10b","immediatePredecessorBundleSha256":"1a1b19b954230e7b21c7a1a5b3c829937e6922e04690d51a02a3010cdd99a7e9","headEscapeGuard":"preserve-release-when-gateway-worsens-v1","headEscapePlayingPolicyImplementationId":"1df51161ea08533712a1f392adc76a7116b4f20bf0e566c1ca244a9d46295f0a","headEscapeBundleSha256":"dc1402ccf10a0faf97e601335cd081d1b190ec3636f13b35b39f0d0ffb8da3f1","contactDefenseGuard":"preserve-bridges-and-last-head-anchor-v1","contactDefensePlayingPolicyImplementationId":"06611894f7abdfe158a431d564f05bf47772ff05b1a684f26bacb775b711578a","contactDefenseBundleSha256":"01f998d2ce337a25af782ec7090bd7301905286d0c60daa41b95387c2b3c753b","defensiveTransferGuard":"match-source-board-defense-context-v1","defensiveTransferPlayingPolicyImplementationId":"d8cfc3442dd5c9e81a8f13bfe34052a86aa6df4bbf3fe9b7e3aca780161dece9","defensiveTransferBundleSha256":"f570c3051b8e6e469d5c66030573597f04aa218aa4a8613028fb538a5161a6cd","legalReplyGuard":"mandatory-legal-primary-and-continuation-replies-v1","legalRepliesPlayingPolicyImplementationId":"9417fd02f1f6957e878c0376aa00dbf91d2c6e3065269d27a3b2846b52e3ff13","legalRepliesBundleSha256":"e5e8e9d8e0fa11912c186e1e40864f78381cdcfaea26504264ff467757b04920","modelLessonDeepGuard":"bounded-recovery-continuation-v1","deepLessonPlayingPolicyImplementationId":"4f657d76f2d0e13d6ed2c09b123a52747140d76227a6703f7cb08cd03d4d8b98","deepLessonBundleSha256":"727523ba3ee8f966efe1dd63138d5831671f38e1e3d5b8f41336bfa82fb6150d","homeFenceGuard":"rear-army-support-and-reserved-fence-replies-v1","scope":"model-advice-only-with-fresh-dice-comparison","terminalEvidenceAlias":false});
+  const NARDU_LONG_BOT_POLICY_IMPLEMENTATION_ID = 'e6d29ccbe50e39cab1e6a4b79e9d7487f960f8ae2fe10ee2478f3714f4c8423d';
+  const NARDU_LONG_BOT_BOARD_MODEL_COMPATIBILITY = Object.freeze({"schema":"long-board-model-transfer-compat-v1","policyImplementationId":"e6d29ccbe50e39cab1e6a4b79e9d7487f960f8ae2fe10ee2478f3714f4c8423d","sourcePolicyImplementationId":"2eac358adb59616fd96c7fe84fad43ef252d010906d6f6d7c69ac46c92c207b2","sourceBundleSha256":"91228846724b92af4ca25ecbf9f16fb05257f6605c83150bcfc46832faa61fd8","sourceRulesSha256":"6561996b3d148e0a10a972347474c7be4332a891437e3d6565d36020f7520623","previousPlayingPolicyImplementationId":"7a263bcd3a44b7248b1b369e18dd552f1a5053e4f0772561f13c9a95e56abfa7","previousBundleSha256":"eaef5de3e3125b41d6fc8b9b229416a70d94986ad327039c646a74cd44bd1389","immediatePredecessorPlayingPolicyImplementationId":"db212e88d758f309b3ac3027c857acc55e8a415d1cdf4da3b5d753eea82be10b","immediatePredecessorBundleSha256":"1a1b19b954230e7b21c7a1a5b3c829937e6922e04690d51a02a3010cdd99a7e9","headEscapeGuard":"preserve-release-when-gateway-worsens-v1","headEscapePlayingPolicyImplementationId":"1df51161ea08533712a1f392adc76a7116b4f20bf0e566c1ca244a9d46295f0a","headEscapeBundleSha256":"dc1402ccf10a0faf97e601335cd081d1b190ec3636f13b35b39f0d0ffb8da3f1","contactDefenseGuard":"preserve-bridges-and-last-head-anchor-v1","contactDefensePlayingPolicyImplementationId":"06611894f7abdfe158a431d564f05bf47772ff05b1a684f26bacb775b711578a","contactDefenseBundleSha256":"01f998d2ce337a25af782ec7090bd7301905286d0c60daa41b95387c2b3c753b","defensiveTransferGuard":"match-source-board-defense-context-v1","defensiveTransferPlayingPolicyImplementationId":"d8cfc3442dd5c9e81a8f13bfe34052a86aa6df4bbf3fe9b7e3aca780161dece9","defensiveTransferBundleSha256":"f570c3051b8e6e469d5c66030573597f04aa218aa4a8613028fb538a5161a6cd","legalReplyGuard":"mandatory-legal-primary-and-continuation-replies-v1","legalRepliesPlayingPolicyImplementationId":"9417fd02f1f6957e878c0376aa00dbf91d2c6e3065269d27a3b2846b52e3ff13","legalRepliesBundleSha256":"e5e8e9d8e0fa11912c186e1e40864f78381cdcfaea26504264ff467757b04920","modelLessonDeepGuard":"bounded-recovery-continuation-v1","deepLessonPlayingPolicyImplementationId":"4f657d76f2d0e13d6ed2c09b123a52747140d76227a6703f7cb08cd03d4d8b98","deepLessonBundleSha256":"727523ba3ee8f966efe1dd63138d5831671f38e1e3d5b8f41336bfa82fb6150d","homeFenceGuard":"rear-army-support-and-reserved-fence-replies-v1","metricReusePlayingPolicyImplementationId":"2cf2a28743ea7c8cbfaa111418fe04bef5604ad98aa419ac2eb6292a36cad888","metricReuseBundleSha256":"e557b7a4c5c3d7a9707ba84c88ebc5b7f92f00de90ce82d8a4b384f1c8b60cff","neutralHomeProgressGuard":"complete-noninferior-replies-and-reachable-defense-v1","scope":"model-advice-only-with-fresh-dice-comparison","terminalEvidenceAlias":false});
 
 /* bot-engine/long/metrics.ts */
 
@@ -252,7 +252,7 @@ function headCheckers(state, color) {
 // and a last-head anchor buy time for our rear army during contact.
 function contactDefenseProfile(state, color) {
   const enemy = opponentOf(color);
-  let rear = 0, start = 0, bridge = 0, home = 0, enemyBehind = 0, enemyApproach = 0;
+  let rear = 0, start = 0, bridge = 0, home = 0, enemyBehind = 0, enemyApproach = 0, enemyBridgeThreat = 0;
   for (const [point, stack] of Object.entries(state.points || {})) {
     const count = Number(stack?.count) || 0;
     if (stack?.color === color) {
@@ -264,6 +264,7 @@ function contactDefenseProfile(state, color) {
     } else if (stack?.color === enemy) {
       const pos = pathPos(enemy, Number(point));
       if (pos >= 0 && pos < 12) enemyBehind += count;
+      if (pos >= 0 && pos < 6) enemyBridgeThreat += count;
       if (pos >= 6 && pos < 12) enemyApproach += count;
     }
   }
@@ -280,7 +281,10 @@ function contactDefenseProfile(state, color) {
   // Releasing the head does not develop the rest of the army. Keep route
   // support while a substantial rear group still faces an opponent's fence.
   const requiredBridge = fenceRun >= 2 ? 3 : 2;
-  const unsupportedHomeDebt = active
+  // Once the enemy has passed its first quarter, it cannot return to our
+  // bridge. Existing rear traps still matter, but require actual escape
+  // gateways rather than keeping unreachable forward anchors occupied.
+  const unsupportedHomeDebt = active && enemyBridgeThreat > 0
     ? home * Math.max(0, requiredBridge - bridge) * rearPressure
       * Math.max(Math.min(1, enemyBehind / 6), fenceRun >= 2 ? 1 : 0)
     : 0;
@@ -1073,6 +1077,27 @@ function opponentMoveBlockScore(state, color) {
   });
 
   return score;
+}
+
+// Fraction of the remaining enemy army held behind the longest active prime.
+// An incomplete fence against one tail checker is not an army-wide blockade.
+function blockingPrimeTargetFraction(state, color) {
+  const opponent = opponentOf(color);
+  let passed = 0, run = 0, trapped = 0, longest = 0, targets = 0;
+  for (const point of pathFor(opponent)) {
+    const stack = stackAt(state, point);
+    if (stack?.color === color) {
+      if (run === 0) trapped = passed;
+      run++;
+      if (trapped > 0 && (run > longest || run === longest && trapped > targets)) {
+        longest = run; targets = trapped;
+      }
+    } else {
+      run = 0;
+      if (stack?.color === opponent) passed += Number(stack.count) || 0;
+    }
+  }
+  return longest >= 3 && passed > 0 ? Math.min(1, targets / passed) : 0;
 }
 
 function blockingPrimeRun(state, color) {
@@ -3117,7 +3142,10 @@ function createLongBotEngine(adapter, options = {}) {
     const useExperience = advancedStrategy
       || !Object.prototype.hasOwnProperty.call(runtimeOptions, 'strategyProfile');
     const sequences = adapter.legalSequences(state, color, {
-      limit: initialSequenceLimit,
+      limit: situation && hasLateRouteProgressContext(state, color) && initialSequenceLimit > 0
+        ? Math.max(initialSequenceLimit, 64) : initialSequenceLimit,
+      // Late contact also needs a broader root sample before reserving safe home
+      // progress; tactical width and reply budgets remain bounded.
       // A 16-wide static sampler discarded the strongest late-race routes in
       // three JSYS-DECV doubles before evaluation began. Enumerate complete
       // outcomes only after the start zone has been cleared; doing this in an
@@ -3179,6 +3207,8 @@ function createLongBotEngine(adapter, options = {}) {
           state,
           color,
           candidate.features,
+          candidate.after,
+          strategyProfile === 'v26',
         );
         candidate.score += candidate.features.advancedStrategyAdjustment;
       }
@@ -3338,6 +3368,10 @@ function createLongBotEngine(adapter, options = {}) {
         state, color, tacticalPool, strategicallyRanked, situation,
         runtimeOptions.maxTacticalCandidates,
       );
+    }
+    if (situation) {
+      tacticalPool = reserveNeutralHomeProgress(state, color, tacticalPool, strategicallyEligible,
+        runtimeOptions.maxTacticalCandidates);
     }
     const advancedTacticallyAdjusted = new Set();
     const applyAdvancedTacticalAdjustment = (candidate) => {
@@ -3511,6 +3545,7 @@ function createLongBotEngine(adapter, options = {}) {
     if (situation) {
       coldRanked = prioritizeAdaptiveCounterplay(state, color, coldRanked, tacticalPool, situation);
     }
+    if (situation) coldRanked = prioritizeNeutralHomeProgress(state, color, coldRanked);
     annotateAvoidableProspectiveFenceInterruptions(state, color, coldRanked);
     annotateAvoidableProspectiveFenceAnchorMisses(state, color, coldRanked);
     const coldSelected = coldRanked[0];
@@ -4050,7 +4085,8 @@ function preservesContactDefense(state, color, candidate, baseline) {
   if (!state || !candidate?.after || !baseline?.after) return false;
   const proposed = contactDefenseProfile(candidate.after, color);
   const control = contactDefenseProfile(baseline.after, color);
-  return proposed.unsupportedHomeDebt <= control.unsupportedHomeDebt + 0.000001
+  return !isNeutralHomeProgress(state, color, baseline, candidate)
+    && proposed.unsupportedHomeDebt <= control.unsupportedHomeDebt + 0.000001
     && proposed.headAnchorValue >= control.headAnchorValue - 0.000001;
 }
 
@@ -4177,7 +4213,7 @@ function isFourPrimeSelfEscape(features) {
   return clearsExposedRear || relievesSelfCrunch;
 }
 
-function advancedStrategyAdjustment(state, color, features) {
+function advancedStrategyAdjustment(state, color, features, after = null, adaptive = false) {
   const opponent = opponentOf(color);
   const raceDebt = pipsFor(state, color) - pipsFor(state, opponent);
   const opponentHead = headCheckers(state, opponent);
@@ -4186,6 +4222,9 @@ function advancedStrategyAdjustment(state, color, features) {
     + Math.max(-0.2, Math.min(1.2, raceDebt / 70))
     + Math.max(0, opponentHead - 3) / 8
     + Math.max(0, ownHead - 5) / 14);
+  const tailAttackScale = adaptive && after && raceDebt > 0
+    && checkersInTrackRange(state, opponent, 0, 5) === 0
+    ? blockingPrimeTargetFraction(after, color) : 1;
   const primeGain = Number(features.primeScoreGain) || 0;
   const blockGain = Number(features.opponentMoveBlockGain) || 0;
   const primeRunBefore = Number(features.primeRunBefore) || 0;
@@ -4266,7 +4305,7 @@ function advancedStrategyAdjustment(state, color, features) {
     : 620000 * preservationPressure * primePreservationScale);
   score += runPowerGain * 260000
     * (runPowerGain >= 0
-      ? constructivePressure
+      ? constructivePressure * tailAttackScale
       : preservationPressure * primePreservationScale);
   if (
     effectivePrimeRunBefore >= 4
@@ -4288,7 +4327,7 @@ function advancedStrategyAdjustment(state, color, features) {
     effectivePrimeRunAfter === 5
     && effectivePrimeRunAfter > effectivePrimeRunBefore
   ) {
-    score += 52000000 * constructivePressure;
+    score += 52000000 * constructivePressure * tailAttackScale;
   }
   if (
     opponentHead >= 5
@@ -5779,6 +5818,50 @@ function isSafeRouteContinuityAlternative(candidate, selected) {
     && tacticalMetricWithin(candidate, selected, 'continuationExpected', 2000000)
     && tacticalMetricWithin(candidate, selected, 'continuationWorst', 15000000)
     && tacticalMetricWithin(candidate, selected, 'continuationTailRisk', 5000000);
+}
+
+function hasLateRouteProgressContext(state, color) {
+  return !homeReady(state, color) && headCheckers(state, color) === 0
+    && outsideHomeCount(state, color) > 0
+    && checkersInTrackRange(state, opponentOf(color), 0, 5) === 0;
+}
+
+function isNeutralHomeProgress(state, color, candidate, baseline) {
+  const f = candidate?.features;
+  const b = baseline?.features;
+  if (!f || !b || !hasLateRouteProgressContext(state, color)
+    || !(f.outsideReduction > b.outsideReduction && f.homeEntryMoves > b.homeEntryMoves)) return false;
+  const increases = ['headGain', 'startZoneReduction', 'resultSafetyAfter', 'pipGain',
+    'primeRunAfter', 'primeScoreAfter', 'opponentMoveBlockAfter', 'trapDelta', 'fenceClosureDelta',
+    'escapeGatewayDelta', 'latentFenceExposureDelta', 'prospectiveFenceExtensionDelta', 'headAnchorValueAfter'];
+  const decreases = ['homeShuffleMoves', 'unsupportedHomeDebtAfter', 'headLandingBreak'];
+  return increases.every(k => Number.isFinite(f[k]) && Number.isFinite(b[k]) && f[k] >= b[k] - 1e-8)
+    && decreases.every(k => Number.isFinite(f[k]) && Number.isFinite(b[k]) && f[k] <= b[k] + 1e-8);
+}
+
+function reserveNeutralHomeProgress(state, color, pool, eligible, limit = MAX_TACTICAL_CANDIDATES) {
+  const baseline = pool[0];
+  if (!baseline || !hasLateRouteProgressContext(state, color)) return pool;
+  const candidates = uniqueCandidatePositions(eligible).filter(c => isNeutralHomeProgress(state, color, c, baseline));
+  candidates.sort((a, b) => b.features.outsideReduction - a.features.outsideReduction || b.score - a.score);
+  const preferred = candidates[0];
+  if (!preferred) return pool;
+  preferred.features.homeEntryTacticalReservation = 1;
+  return [baseline, preferred, ...pool.slice(1).filter(c => c !== preferred)]
+    .slice(0, Math.max(2, Math.min(MAX_TACTICAL_CANDIDATES, Number(limit) || MAX_TACTICAL_CANDIDATES)));
+}
+
+function prioritizeNeutralHomeProgress(state, color, ranked) {
+  const baseline = ranked[0];
+  if (!baseline || !hasAdaptiveReplyEvidence(baseline)) return ranked;
+  const better = ranked.filter(c => c !== baseline && isNeutralHomeProgress(state, color, c, baseline)
+    && hasAdaptiveReplyEvidence(c) && c.tactical.plies === baseline.tactical.plies
+    && c.tactical.expectedEquity >= baseline.tactical.expectedEquity - 1e-9
+    && c.tactical.lowerTailEquity >= baseline.tactical.lowerTailEquity - 1e-9
+    && c.tactical.worstEquity >= baseline.tactical.worstEquity - 1e-9
+    && !isDeepFenceSafetyRegression(c, baseline));
+  better.sort((a, b) => b.features.outsideReduction - a.features.outsideReduction || b.score - a.score);
+  return better.length ? promoteCandidate(ranked, better[0], 'neutralHomeProgressAdjustment') : ranked;
 }
 
 function hasHomeEntryPriorityContext(state, color, selected) {
@@ -8238,6 +8321,8 @@ const BOARD_MODEL_COMPATIBILITY = typeof NARDU_LONG_BOT_BOARD_MODEL_COMPATIBILIT
 function acceptsBoardModelPolicyImplementationId(value) {
   return /^[0-9a-f]{64}$/.test(POLICY_IMPLEMENTATION_ID)
     && (value === POLICY_IMPLEMENTATION_ID || value === BOARD_MODEL_COMPATIBILITY?.sourcePolicyImplementationId
+      || (value === '2cf2a28743ea7c8cbfaa111418fe04bef5604ad98aa419ac2eb6292a36cad888'
+        && BOARD_MODEL_COMPATIBILITY?.metricReusePlayingPolicyImplementationId === value)
       || (value === '4f657d76f2d0e13d6ed2c09b123a52747140d76227a6703f7cb08cd03d4d8b98'
         && BOARD_MODEL_COMPATIBILITY?.deepLessonPlayingPolicyImplementationId === value)
       || (value === '7a263bcd3a44b7248b1b369e18dd552f1a5053e4f0772561f13c9a95e56abfa7'

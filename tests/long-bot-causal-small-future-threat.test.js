@@ -286,6 +286,10 @@ const BOARD_MODEL_LEARNING_NATIVE_CACHE_POLICY = Object.freeze({
   const metricReuseReference = '  METRIC_REUSE_NATIVE_CACHE_POLICY,\n';
   assert.equal(paired.split(metricReuseRegistration).length - 1, 1);
   assert.equal(paired.split(metricReuseReference).length - 1, 2);
+  const raceBalanceRegistration = "// Race and contact balance comparisons use their own immutable cache identity.\n// Historical terminal evidence remains bound to its original policy.\nconst RACE_BALANCE_NATIVE_CACHE_POLICY = Object.freeze({\n  policyImplementationId: 'e6d29ccbe50e39cab1e6a4b79e9d7487f960f8ae2fe10ee2478f3714f4c8423d',\n  gameBytesDigest: '6561996b3d148e0a10a972347474c7be4332a891437e3d6565d36020f7520623',\n  runtimeBytesDigest: 'fc0e0f0665fc28325bf1b42de924bfe305becc1a2e0edca7bc0848a688795466',\n});\n";
+  const raceBalanceReference = '  RACE_BALANCE_NATIVE_CACHE_POLICY,\n';
+  assert.equal(paired.split(raceBalanceRegistration).length - 1, 1);
+  assert.equal(paired.split(raceBalanceReference).length - 1, 2);
   const processCacheRegistration = "// Retain only validated native cold caches across resumable slices. The\n// namespace, exact VM object and the existing drift guards all must match.\n// Rules, policy decisions, fixed dice streams and terminal contracts stay\n// unchanged; the same deterministic work need not be repeated after a slice.\nfunction createProcessNativeCacheProvider(createCache, maxScopes = 2) {\n  if (typeof createCache !== 'function' || !Number.isInteger(maxScopes)\n    || maxScopes < 1 || maxScopes > 2) throw new Error('Invalid native cache scope bound');\n  const scopes = new Map();\n  return function processNativeCache(runtime, limits, attestation = {}) {\n    const fresh = createCache(runtime, limits, attestation);\n    const key = fresh.observation().namespaceFingerprint;\n    if (!key || !fresh.enabled()) return fresh;\n    const previous = scopes.get(key);\n    if (previous?.runtime === runtime && previous.cache.enabled()) {\n      scopes.delete(key); scopes.set(key, previous);\n      return previous.cache;\n    }\n    scopes.delete(key); scopes.set(key, { runtime, cache: fresh });\n    while (scopes.size > maxScopes) scopes.delete(scopes.keys().next().value);\n    return fresh;\n  };\n}\nconst processNativeColdCohortCache = createProcessNativeCacheProvider(createNativeColdCohortCache);\n\n";
   assert.equal(paired.split(processCacheRegistration).length - 1, 1);
   const originalPaired = paired.replace(quarterRegistration, '').replaceAll(quarterReference, '')
@@ -300,6 +304,7 @@ const BOARD_MODEL_LEARNING_NATIVE_CACHE_POLICY = Object.freeze({
     .replace(deepLessonRegistration, '').replaceAll(deepLessonReference, '')
     .replace(homeFenceRegistration, '').replaceAll(homeFenceReference, '')
     .replace(metricReuseRegistration, '').replaceAll(metricReuseReference, '')
+    .replace(raceBalanceRegistration, '').replaceAll(raceBalanceReference, '')
     .replace(processCacheRegistration, '')
     .replace('const nativeCache = bypass ? null : processNativeColdCohortCache(', 'const nativeCache = bypass ? null : createNativeColdCohortCache(')
     .replace('  createProcessNativeCacheProvider,\n', '');

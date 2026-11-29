@@ -12,6 +12,8 @@ import {
 import {
   withPlanningMetricCache,
   blockingPrimeRun,
+  blockingPrimeTargetFraction,
+  checkersInTrackRange,
   blockingPrimeScore,
   colorAt,
   contactDefenseProfile,
@@ -95,7 +97,10 @@ export function createLongBotEngine(adapter, options = {}) {
     const useExperience = advancedStrategy
       || !Object.prototype.hasOwnProperty.call(runtimeOptions, 'strategyProfile');
     const sequences = adapter.legalSequences(state, color, {
-      limit: initialSequenceLimit,
+      limit: situation && hasLateRouteProgressContext(state, color) && initialSequenceLimit > 0
+        ? Math.max(initialSequenceLimit, 64) : initialSequenceLimit,
+      // Late contact also needs a broader root sample before reserving safe home
+      // progress; tactical width and reply budgets remain bounded.
       // A 16-wide static sampler discarded the strongest late-race routes in
       // three JSYS-DECV doubles before evaluation began. Enumerate complete
       // outcomes only after the start zone has been cleared; doing this in an
@@ -157,6 +162,8 @@ export function createLongBotEngine(adapter, options = {}) {
           state,
           color,
           candidate.features,
+          candidate.after,
+          strategyProfile === 'v26',
         );
         candidate.score += candidate.features.advancedStrategyAdjustment;
       }
@@ -316,6 +323,10 @@ export function createLongBotEngine(adapter, options = {}) {
         state, color, tacticalPool, strategicallyRanked, situation,
         runtimeOptions.maxTacticalCandidates,
       );
+    }
+    if (situation) {
+      tacticalPool = reserveNeutralHomeProgress(state, color, tacticalPool, strategicallyEligible,
+        runtimeOptions.maxTacticalCandidates);
     }
     const advancedTacticallyAdjusted = new Set();
     const applyAdvancedTacticalAdjustment = (candidate) => {
@@ -489,6 +500,7 @@ export function createLongBotEngine(adapter, options = {}) {
     if (situation) {
       coldRanked = prioritizeAdaptiveCounterplay(state, color, coldRanked, tacticalPool, situation);
     }
+    if (situation) coldRanked = prioritizeNeutralHomeProgress(state, color, coldRanked);
     annotateAvoidableProspectiveFenceInterruptions(state, color, coldRanked);
     annotateAvoidableProspectiveFenceAnchorMisses(state, color, coldRanked);
     const coldSelected = coldRanked[0];
@@ -1028,7 +1040,8 @@ export function preservesContactDefense(state, color, candidate, baseline) {
   if (!state || !candidate?.after || !baseline?.after) return false;
   const proposed = contactDefenseProfile(candidate.after, color);
   const control = contactDefenseProfile(baseline.after, color);
-  return proposed.unsupportedHomeDebt <= control.unsupportedHomeDebt + 0.000001
+  return !isNeutralHomeProgress(state, color, baseline, candidate)
+    && proposed.unsupportedHomeDebt <= control.unsupportedHomeDebt + 0.000001
     && proposed.headAnchorValue >= control.headAnchorValue - 0.000001;
 }
 
@@ -1155,7 +1168,7 @@ function isFourPrimeSelfEscape(features) {
   return clearsExposedRear || relievesSelfCrunch;
 }
 
-function advancedStrategyAdjustment(state, color, features) {
+function advancedStrategyAdjustment(state, color, features, after = null, adaptive = false) {
   const opponent = opponentOf(color);
   const raceDebt = pipsFor(state, color) - pipsFor(state, opponent);
   const opponentHead = headCheckers(state, opponent);
@@ -1164,6 +1177,9 @@ function advancedStrategyAdjustment(state, color, features) {
     + Math.max(-0.2, Math.min(1.2, raceDebt / 70))
     + Math.max(0, opponentHead - 3) / 8
     + Math.max(0, ownHead - 5) / 14);
+  const tailAttackScale = adaptive && after && raceDebt > 0
+    && checkersInTrackRange(state, opponent, 0, 5) === 0
+    ? blockingPrimeTargetFraction(after, color) : 1;
   const primeGain = Number(features.primeScoreGain) || 0;
   const blockGain = Number(features.opponentMoveBlockGain) || 0;
   const primeRunBefore = Number(features.primeRunBefore) || 0;
@@ -1244,7 +1260,7 @@ function advancedStrategyAdjustment(state, color, features) {
     : 620000 * preservationPressure * primePreservationScale);
   score += runPowerGain * 260000
     * (runPowerGain >= 0
-      ? constructivePressure
+      ? constructivePressure * tailAttackScale
       : preservationPressure * primePreservationScale);
   if (
     effectivePrimeRunBefore >= 4
@@ -1266,7 +1282,7 @@ function advancedStrategyAdjustment(state, color, features) {
     effectivePrimeRunAfter === 5
     && effectivePrimeRunAfter > effectivePrimeRunBefore
   ) {
-    score += 52000000 * constructivePressure;
+    score += 52000000 * constructivePressure * tailAttackScale;
   }
   if (
     opponentHead >= 5
@@ -2757,6 +2773,50 @@ function isSafeRouteContinuityAlternative(candidate, selected) {
     && tacticalMetricWithin(candidate, selected, 'continuationExpected', 2000000)
     && tacticalMetricWithin(candidate, selected, 'continuationWorst', 15000000)
     && tacticalMetricWithin(candidate, selected, 'continuationTailRisk', 5000000);
+}
+
+function hasLateRouteProgressContext(state, color) {
+  return !homeReady(state, color) && headCheckers(state, color) === 0
+    && outsideHomeCount(state, color) > 0
+    && checkersInTrackRange(state, opponentOf(color), 0, 5) === 0;
+}
+
+export function isNeutralHomeProgress(state, color, candidate, baseline) {
+  const f = candidate?.features;
+  const b = baseline?.features;
+  if (!f || !b || !hasLateRouteProgressContext(state, color)
+    || !(f.outsideReduction > b.outsideReduction && f.homeEntryMoves > b.homeEntryMoves)) return false;
+  const increases = ['headGain', 'startZoneReduction', 'resultSafetyAfter', 'pipGain',
+    'primeRunAfter', 'primeScoreAfter', 'opponentMoveBlockAfter', 'trapDelta', 'fenceClosureDelta',
+    'escapeGatewayDelta', 'latentFenceExposureDelta', 'prospectiveFenceExtensionDelta', 'headAnchorValueAfter'];
+  const decreases = ['homeShuffleMoves', 'unsupportedHomeDebtAfter', 'headLandingBreak'];
+  return increases.every(k => Number.isFinite(f[k]) && Number.isFinite(b[k]) && f[k] >= b[k] - 1e-8)
+    && decreases.every(k => Number.isFinite(f[k]) && Number.isFinite(b[k]) && f[k] <= b[k] + 1e-8);
+}
+
+export function reserveNeutralHomeProgress(state, color, pool, eligible, limit = MAX_TACTICAL_CANDIDATES) {
+  const baseline = pool[0];
+  if (!baseline || !hasLateRouteProgressContext(state, color)) return pool;
+  const candidates = uniqueCandidatePositions(eligible).filter(c => isNeutralHomeProgress(state, color, c, baseline));
+  candidates.sort((a, b) => b.features.outsideReduction - a.features.outsideReduction || b.score - a.score);
+  const preferred = candidates[0];
+  if (!preferred) return pool;
+  preferred.features.homeEntryTacticalReservation = 1;
+  return [baseline, preferred, ...pool.slice(1).filter(c => c !== preferred)]
+    .slice(0, Math.max(2, Math.min(MAX_TACTICAL_CANDIDATES, Number(limit) || MAX_TACTICAL_CANDIDATES)));
+}
+
+export function prioritizeNeutralHomeProgress(state, color, ranked) {
+  const baseline = ranked[0];
+  if (!baseline || !hasAdaptiveReplyEvidence(baseline)) return ranked;
+  const better = ranked.filter(c => c !== baseline && isNeutralHomeProgress(state, color, c, baseline)
+    && hasAdaptiveReplyEvidence(c) && c.tactical.plies === baseline.tactical.plies
+    && c.tactical.expectedEquity >= baseline.tactical.expectedEquity - 1e-9
+    && c.tactical.lowerTailEquity >= baseline.tactical.lowerTailEquity - 1e-9
+    && c.tactical.worstEquity >= baseline.tactical.worstEquity - 1e-9
+    && !isDeepFenceSafetyRegression(c, baseline));
+  better.sort((a, b) => b.features.outsideReduction - a.features.outsideReduction || b.score - a.score);
+  return better.length ? promoteCandidate(ranked, better[0], 'neutralHomeProgressAdjustment') : ranked;
 }
 
 function hasHomeEntryPriorityContext(state, color, selected) {

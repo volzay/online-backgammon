@@ -246,7 +246,7 @@ export function headCheckers(state, color) {
 // and a last-head anchor buy time for our rear army during contact.
 export function contactDefenseProfile(state, color) {
   const enemy = opponentOf(color);
-  let rear = 0, start = 0, bridge = 0, home = 0, enemyBehind = 0, enemyApproach = 0;
+  let rear = 0, start = 0, bridge = 0, home = 0, enemyBehind = 0, enemyApproach = 0, enemyBridgeThreat = 0;
   for (const [point, stack] of Object.entries(state.points || {})) {
     const count = Number(stack?.count) || 0;
     if (stack?.color === color) {
@@ -258,6 +258,7 @@ export function contactDefenseProfile(state, color) {
     } else if (stack?.color === enemy) {
       const pos = pathPos(enemy, Number(point));
       if (pos >= 0 && pos < 12) enemyBehind += count;
+      if (pos >= 0 && pos < 6) enemyBridgeThreat += count;
       if (pos >= 6 && pos < 12) enemyApproach += count;
     }
   }
@@ -274,7 +275,10 @@ export function contactDefenseProfile(state, color) {
   // Releasing the head does not develop the rest of the army. Keep route
   // support while a substantial rear group still faces an opponent's fence.
   const requiredBridge = fenceRun >= 2 ? 3 : 2;
-  const unsupportedHomeDebt = active
+  // Once the enemy has passed its first quarter, it cannot return to our
+  // bridge. Existing rear traps still matter, but require actual escape
+  // gateways rather than keeping unreachable forward anchors occupied.
+  const unsupportedHomeDebt = active && enemyBridgeThreat > 0
     ? home * Math.max(0, requiredBridge - bridge) * rearPressure
       * Math.max(Math.min(1, enemyBehind / 6), fenceRun >= 2 ? 1 : 0)
     : 0;
@@ -1067,6 +1071,27 @@ export function opponentMoveBlockScore(state, color) {
   });
 
   return score;
+}
+
+// Fraction of the remaining enemy army held behind the longest active prime.
+// An incomplete fence against one tail checker is not an army-wide blockade.
+export function blockingPrimeTargetFraction(state, color) {
+  const opponent = opponentOf(color);
+  let passed = 0, run = 0, trapped = 0, longest = 0, targets = 0;
+  for (const point of pathFor(opponent)) {
+    const stack = stackAt(state, point);
+    if (stack?.color === color) {
+      if (run === 0) trapped = passed;
+      run++;
+      if (trapped > 0 && (run > longest || run === longest && trapped > targets)) {
+        longest = run; targets = trapped;
+      }
+    } else {
+      run = 0;
+      if (stack?.color === opponent) passed += Number(stack.count) || 0;
+    }
+  }
+  return longest >= 3 && passed > 0 ? Math.min(1, targets / passed) : 0;
 }
 
 export function blockingPrimeRun(state, color) {
