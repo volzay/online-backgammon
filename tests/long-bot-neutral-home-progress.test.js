@@ -22,7 +22,7 @@ function candidate(entry = 0) {
     'primeRunAfter', 'primeScoreAfter', 'opponentMoveBlockAfter', 'trapDelta',
     'fenceClosureDelta', 'escapeGatewayDelta', 'latentFenceExposureDelta',
     'prospectiveFenceExtensionDelta', 'headAnchorValueAfter', 'homeShuffleMoves',
-    'unsupportedHomeDebtAfter', 'headLandingBreak'].map(k => [k, 0]));
+    'unsupportedHomeDebtAfter', 'headLandingBreak', 'laggardDebtDelta', 'maxRouteTowerAfter'].map(k => [k, 0]));
   Object.assign(features, { outsideReduction:entry, homeEntryMoves:entry,
     pipGain:4, outsidePipGain:4 - entry });
   const tactical = { decisionModel:'heuristic-turn-equity-v1', distributionComplete:true,
@@ -61,10 +61,13 @@ for (const mirrored of [false, true]) {
       const b = candidate(), c = candidate(1); c.tactical[field] = value;
       assert.equal(E.prioritizeNeutralHomeProgress(state, color, [b, c])[0], b, field);
     }
-    for (const field of ['primeRunAfter', 'opponentMoveBlockAfter', 'escapeGatewayDelta', 'pipGain']) {
+    for (const field of ['primeRunAfter', 'opponentMoveBlockAfter', 'escapeGatewayDelta', 'pipGain', 'laggardDebtDelta']) {
       const b = candidate(), c = candidate(1); c.features[field] = b.features[field] - 1;
       assert.equal(E.isNeutralHomeProgress(state, color, c, b), false, field);
     }
+    const crowded = candidate(1); crowded.features.maxRouteTowerAfter = 7;
+    const distributed = candidate(); distributed.features.maxRouteTowerAfter = 6;
+    assert.equal(E.isNeutralHomeProgress(state, color, crowded, distributed), false);
     const b = candidate(), c = candidate(1); b.after = state; c.after = state;
     assert.equal(E.preservesContactDefense(state, color, b, c), false,
       'model advice cannot undo structurally safe home progress');

@@ -2786,10 +2786,10 @@ export function isNeutralHomeProgress(state, color, candidate, baseline) {
   const b = baseline?.features;
   if (!f || !b || !hasLateRouteProgressContext(state, color)
     || !(f.outsideReduction > b.outsideReduction && f.homeEntryMoves > b.homeEntryMoves)) return false;
-  const increases = ['headGain', 'startZoneReduction', 'resultSafetyAfter', 'pipGain',
+  const increases = ['headGain', 'startZoneReduction', 'resultSafetyAfter', 'pipGain', 'laggardDebtDelta',
     'primeRunAfter', 'primeScoreAfter', 'opponentMoveBlockAfter', 'trapDelta', 'fenceClosureDelta',
     'escapeGatewayDelta', 'latentFenceExposureDelta', 'prospectiveFenceExtensionDelta', 'headAnchorValueAfter'];
-  const decreases = ['homeShuffleMoves', 'unsupportedHomeDebtAfter', 'headLandingBreak'];
+  const decreases = ['homeShuffleMoves', 'unsupportedHomeDebtAfter', 'headLandingBreak', 'maxRouteTowerAfter'];
   return increases.every(k => Number.isFinite(f[k]) && Number.isFinite(b[k]) && f[k] >= b[k] - 1e-8)
     && decreases.every(k => Number.isFinite(f[k]) && Number.isFinite(b[k]) && f[k] <= b[k] + 1e-8);
 }
