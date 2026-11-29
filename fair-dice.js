@@ -1,7 +1,7 @@
 (function (root, factory) {
-  if (typeof module === 'object' && module.exports) module.exports = factory(require('./lib/fair-dice-crypto-entry.mjs'));
-  else root.NarduFairDice = factory(root.NarduFairDiceCrypto);
-})(typeof globalThis !== 'undefined' ? globalThis : this, function (crypto) {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('./lib/fair-dice-crypto-entry.mjs'),require('./individual-opening'));
+  else root.NarduFairDice = factory(root.NarduFairDiceCrypto,root.NarduIndividualOpening);
+})(typeof globalThis !== 'undefined' ? globalThis : this, function (crypto,Individual) {
   'use strict';
   const PROTOCOL = 'drand-quicknet-v1';
   const SYSTEM_PROTOCOL = 'system-csprng-v1';
@@ -70,6 +70,13 @@
   function systemRequestHash(request) { ready(); return crypto.hash(canonicalSystemRequest(request)); }
   function verifyReservation(receipt, publicKey, context = {}) {
     ready();
+    if(Individual&&receipt?.kind===Individual.KIND){
+      Individual.sameAggregate(receipt);
+      for(const [key,value]of Object.entries(context))if(value!==undefined)assert(receipt.request[key]===value,'FAIR_PROOF_CONTEXT','Opening belongs to another context.');
+      let verified=true;
+      for(const raw of receipt.sourceRolls)verified=verifyReservation(raw,publicKey,raw.request)&&verified;
+      return verified;
+    }
     const calculated = requestHash(receipt?.request);
     assert(calculated === receipt.requestHash, 'FAIR_RESERVATION_MISMATCH', 'Roll reservation hash does not match.');
     assert(/^[0-9a-f]{128}$/.test(receipt.receiptSignature || ''), 'FAIR_RECEIPT_INVALID', 'Invalid coordinator receipt.');
@@ -177,6 +184,14 @@
     return true;
   }
   async function verifyProof(proof, options = {}) {
+    if(Individual&&proof?.kind===Individual.KIND){
+      assert(options.clientSeed===undefined&&options.commitment===undefined,'FAIR_CONTEXT_MISMATCH','Verify a player contribution against its individual source.');
+      const reservationVerified=verifyReservation(proof,options.publicKey,options.context||{});
+      for(const raw of proof.sourceRolls)await verifyProof(raw,{publicKey:options.publicKey,context:raw.request});
+      return {dice:proof.dice,hash:proof.sha256,input:proof.sha256Input,rerolls:proof.rerolls,
+        protocol:SYSTEM_PROTOCOL,request:proof.request,reservationVerified,commitmentVerified:true,
+        sourceVerified:false,individualOpening:true,sourceRolls:proof.sourceRolls.length};
+    }
     if (proof?.protocol === SYSTEM_PROTOCOL) return verifySystemProof(proof, options);
     const { publicKey, context = {} } = options;
     assert(proof?.protocol === PROTOCOL && proof.chainHash === CHAIN.hash, 'FAIR_PROTOCOL_INVALID', 'Unknown dice protocol or beacon chain.');

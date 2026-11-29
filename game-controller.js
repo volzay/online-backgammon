@@ -35,6 +35,11 @@ window.NarduController = (function () {
   let roomSettingsPending = false;
   let roomSettingsError = false;
   let roomDiceRollMode = 'auto';
+  let individualAnimatedIds = new Set();
+  let individualAnimationSerial = 0;
+  let individualRollIntent = null;
+  let individualAnimationPromise = Promise.resolve();
+  let individualAnimationPending = false;
   let autoEndTimer = null;
   let onRender = null;           /* the existing renderQuad-chain renderer */
   let timers = [];
@@ -201,6 +206,10 @@ window.NarduController = (function () {
       dice_auto_roll: 'Кубики бросаются автоматически…',
       dice_manual_roll: 'Нажмите «Бросить кубики» под доской',
       roll_dice: 'Бросить кубики',
+      roll_own_die: 'Бросить свой кубик',
+      opening_wait_other_die: 'Ваш кубик брошен. Ждём кубик соперника',
+      opening_roll_own_die: 'Для первого хода бросьте свой кубик',
+      opening_tie: 'Выпало поровну. Каждый игрок бросает свой кубик ещё раз',
       roll_dice_busy: 'Бросаем…',
       room_settings_failed: 'Не удалось загрузить настройки партии',
       retry_settings: 'Повторить',
@@ -297,6 +306,10 @@ window.NarduController = (function () {
       dice_auto_roll: 'Dice roll automatically…',
       dice_manual_roll: 'Press “Roll dice” below the board',
       roll_dice: 'Roll dice',
+      roll_own_die: 'Roll my die',
+      opening_wait_other_die: 'Your die is rolled. Waiting for the opponent’s die',
+      opening_roll_own_die: 'Roll your own die for the first move',
+      opening_tie: 'A tie. Each player rolls their own die again',
       roll_dice_busy: 'Rolling…',
       room_settings_failed: 'Could not load match settings',
       retry_settings: 'Retry',
@@ -1004,6 +1017,15 @@ window.NarduController = (function () {
     if (!restoredState) state.diceRollMode = !practiceMode
       && (opts.rollMode || url.searchParams.get('rollMode') || storedBotConfig?.rollMode) === 'manual' ? 'manual' : 'auto';
     roomDiceRollMode = state.diceRollMode === 'manual' ? 'manual' : 'auto';
+    individualAnimatedIds = new Set((window.NarduIndividualOpening?.sources(state)||[]).map(p=>p.request.id));
+    individualAnimationSerial += 1;
+    individualRollIntent = null;
+    individualAnimationPending = false;
+    individualAnimationPromise = Promise.resolve();
+    if(!restoredState&&state.diceRollMode==='manual'&&(mode==='bot'||(mode==='remote'&&freshGame))&&window.NARDU_ENV?.fairDiceUrl){
+      if(!window.NarduIndividualOpening)throw new Error('Reload the page to load individual opening dice.');
+      window.NarduIndividualOpening.initialize(state);
+    }
     roomSettingsError = false;
     roomSettingsPending = mode === 'remote' && !freshGame && !waitingForOpponent && !spectatorMode
       && typeof window.NarduRooms?.getRoom === 'function';
@@ -1151,6 +1173,18 @@ window.NarduController = (function () {
       if (generation !== botAnalysisStartupGeneration || code !== remoteCode) return;
       roomDiceRollMode = room.rollMode === 'manual' ? 'manual' : 'auto';
       state.diceRollMode = roomDiceRollMode;
+      if(roomDiceRollMode==='manual'&&window.NARDU_ENV?.fairDiceUrl){
+        if(!window.NarduIndividualOpening)throw new Error('Individual opening dice unavailable');
+        if(!room.gameInitialized&&state.phase==='opening'&&!state.history.length){
+          window.NarduIndividualOpening.initialize(state);
+          if(isRemoteHost())await publishRemoteState();
+          if(generation!==botAnalysisStartupGeneration||code!==remoteCode)return;
+        }else if(room.individualOpeningMode===window.NarduIndividualOpening.MODE){
+          const current=await window.NarduRooms.getGameState(code);
+          if(generation!==botAnalysisStartupGeneration||code!==remoteCode)return;
+          applyRemoteState(current.state,current.version);
+        }
+      }
       roomSettingsPending = false;
       render();
       if (!skipAutoStart) ensureAutoProgressAfterExperience(650);
@@ -2302,6 +2336,16 @@ window.NarduController = (function () {
 
   async function verifyRestoredFairDiceState(current, policy, roomCode) {
     const saved = current?.state;
+    if(saved?.phase==='opening'&&window.NarduIndividualOpening?.uses(saved)
+      &&saved.roomCode===roomCode&&saved.variant===state.variant&&policy.protocol==='system-csprng-v1'
+      &&window.NarduIndividualOpening.sources(saved).length){
+      try{
+        window.NarduIndividualOpening.assertSources(saved.individualDice);
+        for(const raw of saved.individualDice)await window.NarduFairDice.verifyProof(raw,{publicKey:window.NARDU_ENV.fairDicePublicKey,
+          context:{roomCode,gameId:policy.gameId,variant:saved.variant,label:'roll',color:raw.request.color}});
+        return true;
+      }catch{return false;}
+    }
     if (!saved || !Number.isSafeInteger(current.version) || current.version < 0
       || saved.roomCode !== roomCode || saved.variant !== state.variant
       || !['move', 'opening-result'].includes(saved.phase)
@@ -2481,6 +2525,7 @@ window.NarduController = (function () {
     isApplyingRemote = true;
     remoteVersion = version;
     let previousStateForAnimation = state;
+    const individualDie = nextState?.individualOpening ? newIndividualOpeningDie(nextState) : null;
     if (state?.phase === 'opening-result' && state.startedAt === nextState.startedAt
       && window.NarduOpeningTurn?.isOpeningTurn(nextState)) {
       previousStateForAnimation = cloneStateForRestore(state);
@@ -2532,7 +2577,9 @@ window.NarduController = (function () {
     }
     pending = null;
     playIncomingMoveSounds(incomingMoveSounds);
-    if (animateIncomingOpeningRoll) {
+    if (individualDie) {
+      void animateIndividualOpeningDie(individualDie);
+    } else if (animateIncomingOpeningRoll) {
       isRolling = true;
       render();
       animateRemoteIncomingOpeningRoll();
@@ -2691,6 +2738,7 @@ window.NarduController = (function () {
   }
 
   function shouldAnimateIncomingRemoteOpeningRoll(nextState) {
+    if(window.NarduIndividualOpening?.uses(nextState))return false;
     if (mode !== 'remote' || !nextState || nextState.phase !== 'opening-result') return false;
     if (!nextState.openingRoll?.host || !nextState.openingRoll?.guest) return false;
     if (!nextState.rollToken || remoteAnimatedRollTokens.has(nextState.rollToken)) return false;
@@ -2817,6 +2865,11 @@ window.NarduController = (function () {
     }
 
     if (state.phase === 'opening' || state.phase === 'opening-result') {
+      if(state.phase==='opening'&&window.NarduIndividualOpening?.uses(state)){
+        const p=window.NarduIndividualOpening.sources(state);
+        addDiceMessage(row,tr(p.length&&p.length%2===0?'opening_tie':window.NarduIndividualOpening.canRoll(state,playerColor)?'opening_roll_own_die':'opening_wait_other_die'));
+        return;
+      }
       if (state.phase === 'opening') {
         addDiceMessage(row, tr(canManualRoll() ? 'dice_manual_roll' : 'dice_opening_board'));
       } else if (isRolling) {
@@ -2883,6 +2936,20 @@ window.NarduController = (function () {
     // WebGL context for a frame and makes the dice flash or disappear.
     if (isRolling) return;
     layer.classList.remove('head-home-white', 'head-home-dark');
+
+    if(state.phase==='opening'&&window.NarduIndividualOpening?.uses(state)){
+      const p=window.NarduIndividualOpening.sources(state),current=p.length%2?p.slice(-1):p.slice(-2);
+      if(current.length===1){
+        const one=current[0];layer.classList.add('head-home-'+one.request.color);
+        NarduBoardEngine.placeDiceLayer(layer,{color:one.request.color,diceCount:1,token:one.request.id});
+        NarduBoardEngine.renderDice(layer,[one.dice[0]],{board:true,usedMask:[false]});
+      }else if(current.length===2){
+        layer.classList.add('head-home-white','head-home-dark');
+        NarduBoardEngine.renderOpeningDice(layer,{host:{color:'white',die:current.find(p=>p.request.color==='white').dice[0]},
+          guest:{color:'dark',die:current.find(p=>p.request.color==='dark').dice[0]}},{token:current.at(-1).request.id});
+      }else NarduBoardEngine.renderDice(layer,[],{board:true});
+      return;
+    }
 
     if (state.phase === 'over' || state.rolled.length === 0) {
       NarduBoardEngine.renderDice(layer, [], { board: true });
@@ -3606,7 +3673,11 @@ window.NarduController = (function () {
     if (!manualRollMode() || spectatorMode || roomSettingsPending || botAnalysisRestorePending
       || fairDiceError || remoteResignation || botPlannerError || !state || state.winner
       || isRolling || isAnimating || isChainingMove || waitingForLongBotExperience()) return false;
-    if (state.phase === 'opening') return mode !== 'remote' || isRemoteHost();
+    if (state.phase === 'opening') {
+      if(window.NarduIndividualOpening?.uses(state))return !individualRollIntent
+        &&(mode!=='remote'||remoteVersion>0)&&window.NarduIndividualOpening.canRoll(state,playerColor);
+      return mode !== 'remote' || isRemoteHost();
+    }
     return state.phase === 'roll' && isMyTurn();
   }
 
@@ -3617,14 +3688,97 @@ window.NarduController = (function () {
     button.hidden = !retry && (!manualRollMode() || spectatorMode);
     button.disabled = retry ? false : !canManualRoll();
     const label = button.querySelector('[data-roll-label]');
-    if (label) label.textContent = tr(retry ? 'retry_settings' : isRolling ? 'roll_dice_busy' : 'roll_dice');
+    if (label) label.textContent = tr(retry ? 'retry_settings' : isRolling ? 'roll_dice_busy'
+      : state?.phase==='opening'&&window.NarduIndividualOpening?.uses(state)?'roll_own_die':'roll_dice');
   }
 
   function rollFromButton() {
     if (roomSettingsPending && roomSettingsError) { void loadRoomRollMode(); return; }
     if (!canManualRoll()) return;
-    if (state.phase === 'opening') void openingRoll();
+    if (state.phase === 'opening'&&window.NarduIndividualOpening?.uses(state))void rollIndividualOpeningDie(playerColor);
+    else if (state.phase === 'opening') void openingRoll();
     else void autoRoll();
+  }
+
+  async function animateIndividualOpeningDie(proof) {
+    if(individualAnimatedIds.has(proof.request.id))return individualAnimationPromise;
+    individualAnimatedIds.add(proof.request.id);
+    const generation=botAnalysisStartupGeneration,startedAt=state.startedAt,serial=++individualAnimationSerial;
+    individualAnimationPending=true;isRolling=true;
+    individualAnimationPromise=(async()=>{
+      try{
+        const policy=await window.NarduRooms.fairDicePolicy(remoteCode);
+        await window.NarduFairDice.verifyProof(proof,{publicKey:window.NARDU_ENV.fairDicePublicKey,
+          context:{roomCode:remoteCode,gameId:policy.gameId,variant,label:'roll',color:proof.request.color}});
+        if(generation!==botAnalysisStartupGeneration||startedAt!==state.startedAt)return;
+        NarduSound.dice();
+        await NarduBoardEngine.animateDiceRoll({layer:document.getElementById('board-dice-layer'),faces:[proof.dice[0]],
+          color:proof.request.color,token:proof.request.id,duration:380});
+      }catch(error){if(generation===botAnalysisStartupGeneration)await handleFairDiceFailure(error);}
+      finally{
+        if(generation===botAnalysisStartupGeneration&&startedAt===state.startedAt&&serial===individualAnimationSerial){
+          individualAnimationPending=false;isRolling=false;render();
+          if(mode==='bot')persistRoomSnapshot();ensureAutoProgress(200);
+        }
+      }
+    })();return individualAnimationPromise;
+  }
+
+  function newIndividualOpeningDie(next) {
+    const helper=window.NarduIndividualOpening;
+    if(!helper?.uses(next))return null;
+    const list=helper.sources(next),last=list.findLast(p=>!individualAnimatedIds.has(p.request.id));
+    for(const p of list)if(p!==last)individualAnimatedIds.add(p.request.id);
+    return last||null;
+  }
+
+  async function adoptIndividualOpeningState(current) {
+    if(!current?.state||!Number.isSafeInteger(current.version))throw new Error('Missing authoritative opening state');
+    if(mode==='remote'){
+      if(current.version>remoteVersion)applyRemoteState(current.state,current.version);
+    }else{
+      const last=newIndividualOpeningDie(current.state);
+      state=restoreBotTelemetry(current.state,state);botAnalysisVersion=current.version;attachRuntimeStateFields(remoteCode);
+      undoStack=[];
+      if(last)void animateIndividualOpeningDie(last);else render();
+    }
+  }
+
+  async function rollIndividualOpeningDie(color) {
+    const helper=window.NarduIndividualOpening;
+    if(!helper?.canRoll(state,color)||isRolling||individualRollIntent||botAnalysisRestorePending||roomSettingsPending
+      ||fairDiceError||spectatorMode||waitingForLongBotExperience()||(mode==='remote'&&color!==playerColor))return;
+    const intent={color,generation:botAnalysisStartupGeneration,startedAt:state.startedAt,code:remoteCode};
+    const current=()=>intent.generation===botAnalysisStartupGeneration&&intent.startedAt===state.startedAt&&intent.code===remoteCode;
+    individualRollIntent=intent;isRolling=true;render();let retry=false;
+    try{
+      const fair=await shaDiceRoll({label:'individual-opening',color});
+      if(!current())return;
+      if(!fair.proof)throw new Error('Individual online dice require a signed receipt');
+      const saved=await window.NarduRooms.getGameState(remoteCode);if(!current())return;
+      if(!helper.sources(saved.state).some(p=>p.request.id===fair.proof.request.id))throw new Error('Opening die was not committed');
+      await adoptIndividualOpeningState(saved);
+      await animateIndividualOpeningDie(fair.proof);
+    }catch(error){
+      if(!current())return;
+      if(error?.status===409){
+        try{const saved=await window.NarduRooms.getGameState(remoteCode);if(current())await adoptIndividualOpeningState(saved);}catch{}
+        retry=current()&&helper.canRoll(state,color);
+      }else await handleFairDiceFailure(error);
+    }finally{
+      if(current()&&individualRollIntent===intent){
+        fairDiceInFlight=false;
+        if(!individualAnimationPending)isRolling=false;
+        if(retry){
+          const again=()=>{if(individualRollIntent!==intent||!current())return;
+            if(isRolling||individualAnimationPending){schedule(again,150);return;}
+            individualRollIntent=null;
+            if(helper.canRoll(state,color))void rollIndividualOpeningDie(color);else{render();ensureAutoProgress(200);}
+          };schedule(again,450);
+        }else individualRollIntent=null;
+        render();if(mode==='bot')persistRoomSnapshot();ensureAutoProgress(200);
+      }
+    }
   }
 
   function scheduleAutoRoll(ms = 200) {
@@ -3693,6 +3847,13 @@ window.NarduController = (function () {
     if (botAnalysisRestorePending || !state || state.phase === 'waiting' || state.phase === 'over' || state.winner) return;
     if (isRolling || isAnimating || isChainingMove) return;
     if (state.phase === 'opening') {
+      if(window.NarduIndividualOpening?.uses(state)){
+        const botColor=NarduGame.opponentOf(playerColor);
+        if(mode==='bot'&&window.NarduIndividualOpening.canRoll(state,botColor)&&!autoRollTimer&&!individualRollIntent){
+          autoRollTimer=schedule(()=>{autoRollTimer=null;void rollIndividualOpeningDie(botColor);},ms);
+        }
+        return;
+      }
       scheduleOpeningRoll(ms);
       return;
     }
@@ -3714,6 +3875,7 @@ window.NarduController = (function () {
   }
 
   async function openingRoll() {
+    if(window.NarduIndividualOpening?.uses(state))return;
     if (roomSettingsPending) return;
     if (typeof botPlannerError !== 'undefined' && botPlannerError) return;
     if (botAnalysisRestorePending || waitingForLongBotExperience() || state.phase !== 'opening' || isRolling) return;

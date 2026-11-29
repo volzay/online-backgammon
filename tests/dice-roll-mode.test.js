@@ -7,7 +7,7 @@ const progress=source.slice(source.indexOf('function ensureAutoProgress('),sourc
 function rig({mode='bot',variant='long',rollMode='manual',turn='white'}={}){
  const calls=[],scheduled=[],label={},button={querySelector:()=>label};
  const state=clone(rules.initialState(variant));state.diceRollMode=rollMode;state.phase='roll';state.turn=turn;
- const c=vm.createContext({state,mode,practiceMode:false,roomDiceRollMode:rollMode,playerColor:'white',
+ const c=vm.createContext({state,mode,window:{},practiceMode:false,roomDiceRollMode:rollMode,playerColor:'white',
   roomSettingsPending:false,roomSettingsError:false,botAnalysisRestorePending:false,spectatorMode:false,
   fairDiceError:'',remoteResignation:null,botPlannerError:'',isRolling:false,isAnimating:false,isChainingMove:false,
   autoRollTimer:null,OPENING_RESULT_PAUSE_MS:200,document:{getElementById:()=>button},tr:x=>x,

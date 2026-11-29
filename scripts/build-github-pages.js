@@ -50,6 +50,7 @@ const STATIC_FILES = [
   "game-invitations.js",
   "game.js",
   "opening-turn.js",
+  "individual-opening.js",
   "game-controller.js",
   "fair-dice.js",
   "fair-dice-crypto.js",
