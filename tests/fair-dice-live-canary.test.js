@@ -12,6 +12,7 @@ const { SupabaseFairDiceStore } = require('../lib/fair-dice-supabase-store.js');
 const { createFairDiceService } = require('../lib/fair-dice-service.js');
 const { rules } = require('../lib/fair-dice-rules.js');
 const FairDice = require('../fair-dice.js');
+const Opening = require('../opening-turn.js');
 
 const clone = value => JSON.parse(JSON.stringify(value));
 const KEY = '01'.repeat(32);
@@ -28,9 +29,10 @@ const BEACON = { round: 1000,
 // store, published rules and real pinned BLS crypto without any production or
 // internet requests. The small backend below models the SQL RPC contract only;
 // SQL itself is separately checked by the deployment rollback canary.
-function harness(t, kind = 'bot', botColor = 'dark') {
+function harness(t, kind = 'bot', botColor = 'dark', openingPair = false) {
   let state = Object.assign(clone(rules.initialState('long')), { roomCode: CODE, mode: kind,
     startedAt: 1789689600000, ...(kind === 'bot' ? { analysis: { playerColor: botColor } } : {}) });
+  if (openingPair) Opening.initialize(state);
   let version = 0;
   let gameId = randomUUID();
   let nonce = 0;
@@ -144,9 +146,9 @@ function harness(t, kind = 'bot', botColor = 'dark') {
     current: () => ({ state: clone(state), status, gameId, version }) };
 }
 
-for (const kind of ['bot', 'remote']) {
-  test(`live canary ${kind}: actual service/store/crypto complete proof, tamper, two turns, rematch and own cleanup`, async t => {
-    const h = harness(t, kind);
+for (const kind of ['bot', 'remote']) for (const openingPair of [false, true]) {
+  test(`live canary ${kind} ${openingPair ? 'opening pair' : 'legacy'}: actual service/store/crypto complete proof, tamper, two turns, rematch and own cleanup`, async t => {
+    const h = harness(t, kind, 'dark', openingPair);
     const output = [];
     const result = await runCanary({ serviceUrl: URL, publicKey: h.service.publicKey, fixtures: [h.fixture],
       readRoom: h.readRoom, fetchImpl: h.fetchImpl, pollIntervalMs: 1, timeoutMs: 3000,
@@ -154,13 +156,13 @@ for (const kind of ['bot', 'remote']) {
     assert.equal(result.ok, true);
     const fixture = result.fixtures[0];
     assert.equal(fixture.rematch, true);
-    assert.deepEqual(fixture.rolls.map(roll => roll.nonce), [1, 2, 3, 1]);
+    assert.deepEqual(fixture.rolls.map(roll => roll.nonce), openingPair ? [1, 2, 1] : [1, 2, 3, 1]);
     assert.equal(fixture.rolls.every(roll => roll.sourceVerified && roll.reservationVerified && roll.dice.length === 2), true);
-    assert.equal(fixture.rejected.length, 7);
+    assert.equal(fixture.rejected.length, openingPair ? 6 : 7);
     assert.equal(fixture.undoChecks, 2);
     assert.equal(output.filter(entry => entry.event === 'undo' && entry.proofPreserved).length, 2);
     assert.notEqual(fixture.rolls[0].gameId, fixture.rolls.at(-1).gameId);
-    assert.equal(h.records.size, 4, 'Parallel reservation retries must not allocate additional dice');
+    assert.equal(h.records.size, openingPair ? 3 : 4, 'Parallel reservation retries must not allocate additional dice');
     const ended = h.current();
     assert.equal(ended.status, 'over');
     assert.equal(ended.state.phase, 'over');
@@ -171,7 +173,7 @@ for (const kind of ['bot', 'remote']) {
     const publicOutput = JSON.stringify(output);
     for (const secret of [OWNER['x-guest-proof'], OTHER['x-guest-proof'], 'service.test', 'anon.test']) assert.equal(publicOutput.includes(secret), false);
     assert.equal(h.backendCalls.some(call => call.authorization === 'Bearer unused-client-canary-do-not-authorize'), false);
-    if (kind === 'remote') {
+    if (kind === 'remote' && !openingPair) {
       assert.deepEqual([...h.records.values()].filter(record => record.request.label === 'roll').map(record => record.request.color).sort(), ['dark', 'white']);
     }
   });

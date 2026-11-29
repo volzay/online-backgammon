@@ -46,6 +46,7 @@ function harness() {
     history: { replaceState() {} } };
   window.window = window;
   vm.createContext(context);
+  vm.runInContext(fs.readFileSync(path.join(ROOT, 'opening-turn.js'), 'utf8'), context);
   vm.runInContext(fs.readFileSync(path.join(ROOT, 'game.js'), 'utf8'), context);
   context.NarduGame = window.NarduGame;
   context.NarduSound = window.NarduSound;
@@ -379,3 +380,41 @@ test('the maximum-dice hint excludes occupied destinations, the higher-die rule 
   h.api.setState(short);
   assert.equal(h.api.diceUsageAlternative(24, 21), null);
 });
+
+for (const variant of ['long', 'short']) for (const color of ['white', 'dark']) {
+  test(`${variant} ${color} reload restores first-checker undo from the opening proof`, () => {
+    const h = harness(), Opening = h.window.NarduOpeningTurn;
+    const state = Opening.initialize(h.game.initialState(variant));
+    const pair = color === 'white' ? [6, 1] : [2, 5];
+    h.game.decideOpeningRoll(state, { color:'white', die:pair[0] }, { color:'dark', die:pair[1] });
+    state.history[0].openingMove = true;
+    state.history[0].fairDiceProof = { dice:pair, request:{ id:'opening-only', nonce:1 } };
+    Opening.start(state, h.game);
+    const sequence = h.game.bestMoveSequences(state, color)[0];
+    const expected = acceptedMoves(h, state, [sequence[0]]);
+    assert.deepEqual(clone(h.api.restoreCurrentTurnUndo(state)), expected);
+    assert.equal(state.history.filter(e => e.fairDiceProof).length, 1);
+  });
+}
+
+for (const variant of ['long', 'short']) {
+  test(`${variant} delayed remote first move transfers the opening pair before checker animation`, async () => {
+    const h = harness(), Opening = h.window.NarduOpeningTurn;
+    const state = Opening.initialize(h.game.initialState(variant));
+    h.game.decideOpeningRoll(state, { color:'white', die:2 }, { color:'dark', die:5 });
+    state.history[0].openingMove = true; state.rollToken = 'opening:fixed';
+    h.api.setState(state, 'white', 'remote');
+    h.api.applyRemoteState(clone(state), 1);
+    const moved = clone(state); Opening.start(moved, h.game); moved.rollToken = 'opening-turn:fixed';
+    const move = h.game.bestMoveSequences(moved, 'dark')[0][0];
+    assert(h.game.applyMove(moved, move.from, move.die, { autoEnd:false }));
+    const observed = [];
+    h.context.NarduBoardEngine = { animateCheckerMove:async () => {
+      observed.push({ phase:h.controller.getState().phase, dice:Array.from(h.controller.getState().dice) });
+    } };
+    h.api.applyRemoteState(moved, 2);
+    for (let i=0;i<16;i++) await Promise.resolve();
+    assert.deepEqual(observed, [{ phase:'move', dice:[2,5] }]);
+    assert.deepEqual(clone(h.controller.getState().points), clone(moved.points));
+  });
+}

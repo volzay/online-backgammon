@@ -71,20 +71,18 @@ for (const protocol of ['system-csprng-v1', 'drand-quicknet-v1', undefined]) {
   });
 }
 
-test("the first player makes a separate roll after the opening result", () => {
+test("the first player transfers opening dice without another throw", () => {
   const controller = fs.readFileSync(path.join(ROOT, "game-controller.js"), "utf8");
   const transition = controller.slice(
-    controller.indexOf("function startOpeningTurnRoll()"),
-    controller.indexOf("async function autoRoll()"),
+    controller.indexOf("async function startOpeningTurnRoll()"),
+    controller.indexOf("function canConfirmPracticeTurn()"),
   );
 
-  assert.match(transition, /NarduGame\.startOpeningTurn\(state\)/);
-  assert.match(transition, /opening-complete:/);
-  assert.match(transition, /publishRemoteState\(\)/);
-  assert.match(transition, /ensureAutoProgress\(mode === 'bot' \? NEXT_ROLL_DELAY_MS : 200\)/);
-  assert.doesNotMatch(transition, /animateDiceRoll/);
-  assert.doesNotMatch(transition, /NarduSound\.dice/);
-  assert.doesNotMatch(controller, /opening-turn:/);
-  assert.match(controller, /label: 'turn-roll'/);
-  assert.match(controller, /openingMove,/);
+  assert.match(transition, /NarduOpeningTurn\.start\(state, NarduGame\)/);
+  assert.match(transition, /'opening-turn'/);
+  assert.match(transition, /await publishRemoteState\(\)/);
+  assert.doesNotMatch(transition, /animateDiceRoll|shaDiceRoll|NarduSound\.dice/);
+  const html = fs.readFileSync(path.join(ROOT, 'room.html'), 'utf8');
+  assert.ok(html.indexOf('src="opening-turn.js"') < html.indexOf('src="game-controller.js'));
+
 });

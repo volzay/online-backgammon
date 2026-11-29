@@ -10,6 +10,7 @@ const { loadRuntime, stateFromSnapshot, afterPositionKey, canonicalMoveKey,
   canonicalMoves, applyLegalSequence, stableStringify } = require('./generate-long-bot-shadow-replay');
 const { runtimeClosureFiles, supabaseRpc } = require('./long-bot-causal-worker');
 const { policyImplementationId } = require('./build-long-bot-engine');
+const Opening = require('../opening-turn');
 const ROOT = path.join(__dirname, '..');
 const VERSION = 'long-board-model-review-v1';
 const WEIGHTS = Object.freeze({ opponentHeadFreedom:48000, headLandingExposure:62000,
@@ -17,7 +18,7 @@ const WEIGHTS = Object.freeze({ opponentHeadFreedom:48000, headLandingExposure:6
   trapRisk:62000, escapeGatewayRisk:800000, distribution:780 });
 function sha(value) { return createHash('sha256').update(value).digest('hex'); }
 function identity({ production = false } = {}) {
-  const files = [...runtimeClosureFiles().map(([name]) => name), 'scripts/long-bot-board-model-worker.js'].sort();
+  const files = [...runtimeClosureFiles().map(([name]) => name), 'scripts/long-bot-board-model-worker.js', 'opening-turn.js'].sort();
   const h = createHash('sha256').update(`${VERSION}\0${process.version}\0${process.versions.v8}\0`);
   for (const name of files) {
     const file = path.join(ROOT, name), stat = fs.lstatSync(file);
@@ -46,7 +47,7 @@ function replayFinishedHistory(finalState, botColor, runtime = loadRuntime(), op
       ...(options.includeOpponent ? { actor:start.turn === botColor ? 'bot' : 'opponent' } : {}) });
     game.endTurn(state); start = null; moves = [];
   };
-  for (const event of [...finalState.history].reverse()) {
+  for (const event of [...Opening.forTurnAnalysis(finalState).history].reverse()) {
     if (event.opening) {
       if (opening || start || !['white','dark'].includes(event.winnerColor)) throw Error('Invalid opening ledger');
       opening = true; state.turn = event.winnerColor; continue;

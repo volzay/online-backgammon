@@ -9,6 +9,7 @@ const path = require('node:path');
 const { isDeepStrictEqual } = require('node:util');
 const { randomBytes } = require('node:crypto');
 const FairDice = require('../fair-dice.js');
+const Opening = require('../opening-turn.js');
 const { rules, positionOf, validateTransition } = require('../lib/fair-dice-rules.js');
 const { SupabaseFairDiceStore } = require('../lib/fair-dice-supabase-store.js');
 
@@ -219,6 +220,7 @@ async function runCanary({ serviceUrl, publicKey, fixtures, readRoom, fetchImpl 
           { id: 'dark', color: 'dark', die: issued.dice[1] });
         Object.assign(next.openingRoll, { sha256: issued.sha256, sha256Input: issued.sha256Input,
           rerolls: issued.rerolls, fairDiceProof: clone(issued) });
+        if (Opening.usesOpeningDice(next)) next.history[0].openingMove = true;
         Object.assign(next.history[0], { sha256: issued.sha256, sha256Input: issued.sha256Input,
           rerolls: issued.rerolls, fairDiceProof: clone(issued) });
       } else {
@@ -244,10 +246,10 @@ async function runCanary({ serviceUrl, publicKey, fixtures, readRoom, fetchImpl 
       await refresh();
       const first = await roll('opening', { testPending: true, testTamper: true });
       const ready = clone(room.state);
-      rules.startOpeningTurn(ready);
+      Opening.start(ready, rules);
       await save(ready);
       for (let turn = 0; turn < 2; turn += 1) {
-        await roll('roll', { testTamper: turn === 0 });
+        if (room.state.phase === 'roll') await roll('roll', { testTamper: turn === 0 });
         const actor = actorFor(room.state.turn);
         if (turn === 0) {
           const discarded = clone(room.state);
@@ -296,6 +298,7 @@ async function runCanary({ serviceUrl, publicKey, fixtures, readRoom, fetchImpl 
           required: room.state.fairDice.required, policyVersion: room.state.fairDice.policyVersion } } : {}),
         matchScore: { ...clone(room.state.matchScore), recordedWinner: null },
       });
+      if (Opening.usesOpeningDice(room.state)) Opening.initialize(rematch);
       await save(rematch);
       check(room.gameId !== oldEpoch, 'CANARY_EPOCH_NOT_RESET');
       await rejectedAttempt('old-epoch-proof-result', 'result', { code, requestId: first.request.id });

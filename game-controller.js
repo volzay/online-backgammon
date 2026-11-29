@@ -206,6 +206,7 @@ window.NarduController = (function () {
       turn_waiting: 'Ждём подключения соперника',
       turn_opening: 'Определяем право первого хода',
       turn_your_first_roll: 'Ваш первый ход: бросаем кубики',
+      turn_opening_dice_move: 'Ваш первый ход: используйте стартовые кубики',
       turn_your_roll: 'Ваш ход: бросаем кубики',
       turn_choose_move: 'Ваш ход: выберите шашку',
       turn_use_more_dice: 'На этом броске нужно сделать {count} хода. Например, {moves}.',
@@ -295,6 +296,7 @@ window.NarduController = (function () {
       turn_waiting: 'Waiting for opponent to connect',
       turn_opening: 'Determining who moves first',
       turn_your_first_roll: 'Your first move: rolling dice',
+      turn_opening_dice_move: 'Your first move: use the opening dice',
       turn_your_roll: 'Your turn: rolling dice',
       turn_choose_move: 'Your turn: choose a checker',
       turn_use_more_dice: 'You must play {count} moves on this roll. Try {moves}.',
@@ -982,7 +984,8 @@ window.NarduController = (function () {
     const restoredState = practiceMode || waitingForOpponent || freshGame
       ? null
       : consumeRoomReloadSnapshot({ mode, playerColor, roomCode });
-    state = restoredState ? normalizeRestoredState(restoredState, url) : NarduGame.initialState(variant);
+    state = restoredState ? normalizeRestoredState(restoredState, url)
+      : window.NarduOpeningTurn.initialize(NarduGame.initialState(variant));
     if (practiceMode) {
       opponentName = tr('bot_easy');
       opponentRating = 900;
@@ -2258,7 +2261,8 @@ window.NarduController = (function () {
       || !/^[0-9a-f]{64}$/.test(window.NARDU_ENV?.fairDicePublicKey || '')) return false;
     const event = saved.history?.find(item => item.opening || item.roll);
     const proof = event?.fairDiceProof;
-    const opening = saved.phase === 'opening-result';
+    const openingTurn = window.NarduOpeningTurn?.isOpeningTurn(saved) === true;
+    const opening = saved.phase === 'opening-result' || openingTurn;
     const protocol = policy.protocol || 'drand-quicknet-v1';
     if (!proof || proof.protocol !== protocol || Boolean(event.opening) !== opening
       || !['drand-quicknet-v1', 'system-csprng-v1'].includes(protocol)
@@ -2267,7 +2271,9 @@ window.NarduController = (function () {
     if (opening) {
       if (saved.openingRoll?.fairDiceProof?.request?.id !== proof.request?.id
         || saved.openingRoll?.host?.die !== proof.dice[0]
-        || saved.openingRoll?.guest?.die !== proof.dice[1]) return false;
+        || saved.openingRoll?.guest?.die !== proof.dice[1]
+        || (openingTurn && (saved.turn !== saved.openingRoll.winnerColor
+          || JSON.stringify(saved.rolled) !== JSON.stringify(proof.dice)))) return false;
     } else if (event.color !== saved.turn
       || JSON.stringify(saved.rolled) !== JSON.stringify(expandRollValues(proof.dice))) return false;
     try {
@@ -2426,7 +2432,13 @@ window.NarduController = (function () {
   function applyRemoteState(nextState, version) {
     isApplyingRemote = true;
     remoteVersion = version;
-    const previousStateForAnimation = state;
+    let previousStateForAnimation = state;
+    if (state?.phase === 'opening-result' && state.startedAt === nextState.startedAt
+      && window.NarduOpeningTurn?.isOpeningTurn(nextState)) {
+      previousStateForAnimation = cloneStateForRestore(state);
+      window.NarduOpeningTurn.start(previousStateForAnimation, NarduGame);
+      previousStateForAnimation.rollToken = nextState.rollToken;
+    }
     const animateIncomingOpeningRoll = shouldAnimateIncomingRemoteOpeningRoll(nextState);
     const animateIncomingRoll = shouldAnimateIncomingRemoteRoll(nextState);
     const incomingMoveSounds = collectIncomingRemoteMoveSounds(nextState);
@@ -2617,6 +2629,8 @@ window.NarduController = (function () {
 
   function shouldAnimateIncomingRemoteRoll(nextState) {
     if (mode !== 'remote' || !nextState || nextState.phase !== 'move') return false;
+    // Transferring an already-visible pair is not another throw.
+    if (window.NarduOpeningTurn?.isOpeningTurn(nextState)) return false;
     if (!nextState.rollToken || remoteAnimatedRollTokens.has(nextState.rollToken)) return false;
     if (!Array.isArray(nextState.rolled) || nextState.rolled.length === 0) return false;
     if (nextState.turn === playerColor) return false;
@@ -2902,7 +2916,10 @@ window.NarduController = (function () {
     }
     if (practiceMode && practiceGuidePaused()) return { text: tr('practice_paused'), tone: 'waiting' };
     if (!isMyTurn()) return { text: tr('turn_other', { name: activeName }), tone: 'waiting' };
-    if (state.phase === 'opening-result') return { text: tr('turn_your_first_roll'), tone: 'active' };
+    if (state.phase === 'opening-result') return {
+      text: tr(window.NarduOpeningTurn?.usesOpeningDice(state) ? 'turn_opening_dice_move' : 'turn_your_first_roll'),
+      tone: 'active',
+    };
     if (state.phase === 'roll' || isRolling) {
       return { text: tr('turn_your_roll'), tone: 'active' };
     }
@@ -3649,6 +3666,7 @@ window.NarduController = (function () {
       if (fair.proof) opening.fairDiceProof = fair.proof;
       const openingHistory = state.history?.find(item => item.opening);
       if (openingHistory) {
+        if (window.NarduOpeningTurn?.usesOpeningDice(state)) openingHistory.openingMove = true;
         openingHistory.sha256 = fair.hash;
         openingHistory.sha256Input = fair.input;
         openingHistory.rerolls = fair.rerolls;
@@ -3694,17 +3712,39 @@ window.NarduController = (function () {
     }
   }
 
-  function startOpeningTurnRoll() {
+  async function startOpeningTurnRoll() {
     if (typeof botPlannerError !== 'undefined' && botPlannerError) return;
     if (botAnalysisRestorePending || state.phase !== 'opening-result' || isRolling) return;
-    const started = NarduGame.startOpeningTurn(state);
+    if (mode === 'remote' && !isRemoteHost()) return;
+    const generation = botAnalysisStartupGeneration;
+    const startedAt = state.startedAt;
+    const room = remoteCode;
+    const started = window.NarduOpeningTurn.start(state, NarduGame);
     if (!started) return;
     const openingHash = state.openingRoll?.sha256 || '';
-    state.rollToken = `opening-complete:${openingHash.slice(0, 16) || Date.now()}`;
+    const reuse = window.NarduOpeningTurn.usesOpeningDice(state);
+    state.rollToken = `${reuse ? 'opening-turn' : 'opening-complete'}:${openingHash.slice(0, 16) || Date.now()}`;
     undoStack = [];
-    if (mode === 'remote') publishRemoteState();
-    render();
-    ensureAutoProgress(mode === 'bot' ? NEXT_ROLL_DELAY_MS : 200);
+    isRolling = true;
+    try {
+      if (mode === 'remote' || mode === 'bot') {
+        const saved = await publishRemoteState();
+        if (generation !== botAnalysisStartupGeneration || state.startedAt !== startedAt || remoteCode !== room) return;
+        if ((mode === 'bot' && state.openingRoll?.fairDiceProof && !saved) || fairDiceError) {
+          throw new Error('Could not commit the opening turn.');
+        }
+      }
+    } catch (error) {
+      if (generation !== botAnalysisStartupGeneration || state.startedAt !== startedAt || remoteCode !== room) return;
+      await handleFairDiceFailure(error);
+    } finally {
+      if (generation === botAnalysisStartupGeneration && state.startedAt === startedAt && remoteCode === room) {
+        isRolling = false;
+        render();
+        if (mode === 'bot') persistRoomSnapshot();
+        ensureAutoProgress(mode === 'bot' ? NEXT_ROLL_DELAY_MS : 200);
+      }
+    }
   }
 
   function canConfirmPracticeTurn() {
@@ -4509,9 +4549,12 @@ window.NarduController = (function () {
           || rolled.length === 4 && rolled.every(die => die === rolled[0]))
         || !Array.isArray(source.dice) || !source.dice.every(isDie)) return [];
       const roll = source.history[moves.length];
-      if (!roll || roll.color !== color || roll.roll !== compactRollText(rolled)
+      const opening = window.NarduOpeningTurn?.isOpeningTurn(source) && roll?.opening === true
+        && roll.openingMove === true && roll.winnerColor === color
+        && roll.host === rolled[0] && roll.guest === rolled[1];
+      if (!roll || (!opening && (roll.color !== color || roll.roll !== compactRollText(rolled) || roll.opening))
         || roll.from !== undefined || roll.to !== undefined || roll.die !== undefined
-        || roll.opening || roll.resign || roll.leave || roll.networkLoss || roll.timeout) return [];
+        || roll.resign || roll.leave || roll.networkLoss || roll.timeout) return [];
       if (roll.fairDiceProof && JSON.stringify(roll.fairDiceProof.dice) !== JSON.stringify(rolled.slice(0, 2))) return [];
       const opponent = NarduGame.opponentOf(color);
       const currentEvents = source.history.slice(0, moves.length).reverse();
@@ -5247,7 +5290,8 @@ window.NarduController = (function () {
       || anchor.eventCount <= moves.length || !/^[a-f0-9]{64}$/.test(anchor.rollHash || '')) return false;
     const offset = history.length - anchor.eventCount;
     const roll = history[offset + moves.length];
-    return roll?.color === color && Boolean(roll.roll) && roll.sha256 === anchor.rollHash
+    const first = roll?.opening === true && roll.openingMove === true && roll.winnerColor === color;
+    return ((roll?.color === color && Boolean(roll.roll)) || first) && roll.sha256 === anchor.rollHash
       && moves.every((move, index) => {
         const event = history[offset + moves.length - 1 - index];
         return event?.color === color && event.from === move.from && event.die === move.die
@@ -5482,7 +5526,7 @@ window.NarduController = (function () {
     let expectedBotPositionIds = [];
     if (variant === 'long') {
       const recovery = window.NarduStrongBot?.recoverBotDecisions
-        ? window.NarduStrongBot.recoverBotDecisions(state, botColor)
+        ? window.NarduStrongBot.recoverBotDecisions(window.NarduOpeningTurn.forTurnAnalysis(state), botColor)
         : {
           available: false,
           expectedBotDecisions: 0,
@@ -5558,7 +5602,7 @@ window.NarduController = (function () {
       };
     }
     const opponentDecisions = window.NarduStrongBot?.captureOpponentDecisions
-      ? window.NarduStrongBot.captureOpponentDecisions(state, botColor)
+      ? window.NarduStrongBot.captureOpponentDecisions(window.NarduOpeningTurn.forTurnAnalysis(state), botColor)
       : [];
     opponentDecisions.forEach((decision) => {
       if (decision?.id && !decisions.some(existing => existing?.id === decision.id)) {
@@ -5902,7 +5946,7 @@ window.NarduController = (function () {
         botLearningRecordedKey !== resultKey
       ) {
         botLearningRecordedKey = resultKey;
-        safeStep('Hard bot learning', () => window.NarduStrongBot.learnFromGame(state, NarduGame.opponentOf(playerColor)));
+        safeStep('Hard bot learning', () => window.NarduStrongBot.learnFromGame(window.NarduOpeningTurn.forTurnAnalysis(state), NarduGame.opponentOf(playerColor)));
       }
 
       const didWin = state.winner === playerColor;

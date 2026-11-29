@@ -54,6 +54,7 @@ function harness({ model = true, localStorage = storage(), difficulty = 'hard-ne
       pathname: '/room.html', search: `?mode=bot&game=NEUR-TEST&variant=${variant}&difficulty=${difficulty}`, hostname: 'example.test' },
     history: { replaceState() {} } };
   window.window = window; vm.createContext(context);
+  if (context.window) context.window.NarduOpeningTurn = require('../opening-turn.js');
   for (const file of ['game.js', 'lib/long-bot-neural.js', 'lib/long-bot-neural-v2.js',
     ...(model ? ['vendor/long-neural/model-v2.js'] : []), 'long-neural-bot.js', 'bot.js']) {
     vm.runInContext(read(file), context, { filename: file });

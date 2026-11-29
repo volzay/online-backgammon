@@ -6,6 +6,7 @@ const http = require('node:http');
 const { createHash } = require('node:crypto');
 const FairDice = require('../fair-dice.js');
 const { rules } = require('../lib/fair-dice-rules.js');
+const Opening = require('../opening-turn.js');
 const { createFairDiceService, RELAYS } = require('../lib/fair-dice-service.js');
 
 const CODE = 'SAFE-RQME';
@@ -38,8 +39,8 @@ function fault(code = '42501', status = 403, message = 'private upstream details
   return Object.assign(new Error(message), { code, status });
 }
 
-function initial(mode = 'remote') {
-  return Object.assign(clone(rules.initialState('long')), { mode, roomCode: CODE, startedAt: 1789689600000 });
+function initial(mode = 'remote', variant = 'long') {
+  return Object.assign(clone(rules.initialState(variant)), { mode, roomCode: CODE, startedAt: 1789689600000 });
 }
 
 class MemoryStore {
@@ -68,7 +69,7 @@ class MemoryStore {
     if (!headers.authorization && headers['x-guest-proof'] !== 'guest-proof-valid') throw fault();
     this.validated.add(headers);
     const dark = headers.authorization === 'Bearer dark.test';
-    return { roomCode: code, variant: 'long', version: this.version, state: clone(this.state),
+    return { roomCode: code, variant: this.state?.variant || 'long', version: this.version, state: clone(this.state),
       gameId: this.gameId, fairDiceRequired: this.required, serverPositionHash: this.hash(),
       status: this.status || (this.state?.winner ? 'over' : 'joined'), joinedAt: this.joinedAt, serverNowMs: Date.now(), presence: clone(this.presence),
       actor: { actorColor: this.bot ? this.ownerColor : dark ? 'dark' : 'white', seatColor: dark ? 'dark' : 'white', ownsHost: !dark, bot: this.bot },
@@ -86,7 +87,7 @@ class MemoryStore {
     this.allocations += 1;
     const request = { id: 'ca2a6463-c2ba-4a9b-a0f0-' + String(this.allocations).padStart(12, '0'),
       roomCode: code, gameId: this.gameId, nonce: this.allocations, label, color,
-      variant: 'long', round: 1000, createdAt: new Date(FairDice.roundTime(1000) - 6000).toISOString(),
+      variant: this.state.variant, round: 1000, createdAt: new Date(FairDice.roundTime(1000) - 6000).toISOString(),
       positionHash: intent.positionHash };
     this.pendingId = request.id;
     this.records.set(request.id, { request, proof: null, cancelled: false, consumed: false });
@@ -172,6 +173,7 @@ function openingState(previous, proof) {
     { id: 'dark', color: 'dark', die: proof.dice[1] });
   Object.assign(next.openingRoll, { fairDiceProof: clone(proof), sha256: proof.sha256,
     sha256Input: proof.sha256Input, rerolls: proof.rerolls });
+  if (Opening.usesOpeningDice(next)) next.history[0].openingMove = true;
   Object.assign(next.history[0], { fairDiceProof: clone(proof), sha256: proof.sha256,
     sha256Input: proof.sha256Input, rerolls: proof.rerolls });
   return next;
@@ -723,3 +725,38 @@ test('global admission cap rejects excess concurrent HTTP work before buffering 
   release();
   assert.equal((await first).status, 200);
 });
+
+for (const variant of ['long', 'short']) for (const mode of ['remote', 'bot']) {
+  test(`${mode} ${variant} service consumes opening dice as the first turn and reserves nonce two only for the opponent`, async t => {
+    const store = new MemoryStore(Opening.initialize(initial(mode, variant)));
+    store.bot = mode === 'bot';
+    const h = await harness(t, { store });
+    const proof = await issueOpening(h);
+    const opened = openingState(store.state, proof);
+    assert.equal((await h.request('/state', { code:CODE, state:opened, version:store.version })).status, 200);
+    const ready = clone(store.state); Opening.start(ready, rules);
+    assert.equal((await h.request('/state', { code:CODE, state:ready, version:store.version })).status, 200);
+    assert.equal(store.allocations, 1);
+    const headerFor = color => mode === 'remote' && color === 'dark'
+      ? { headers:{ origin:ORIGIN, authorization:'Bearer dark.test', 'content-type':'application/json' } } : {};
+    const actor = headerFor(ready.turn);
+    assert.equal((await h.request('/reserve', { code:CODE, label:'roll', color:ready.turn }, actor)).status, 422);
+    assert.equal(store.allocations, 1);
+    const moves = rules.bestMoveSequences(clone(ready), ready.turn)[0];
+    assert.equal(moves.length, 2);
+    const moved = clone(ready); assert(rules.applyMove(moved, moves[0].from, moves[0].die, { autoEnd:false }));
+    assert.equal((await h.request('/state', { code:CODE, state:moved, version:store.version }, actor)).status, 200);
+    assert.equal((await h.request('/state', { code:CODE, state:ready, version:store.version }, actor)).status, 200);
+    assert.deepEqual(store.state.history[0].fairDiceProof, proof);
+    assert.deepEqual(store.state.dice, proof.dice);
+    const complete = clone(ready);
+    for (const move of moves) assert(rules.applyMove(complete, move.from, move.die, { autoEnd:false }));
+    rules.endTurn(complete);
+    assert.equal((await h.request('/state', { code:CODE, state:complete, version:store.version }, actor)).status, 200);
+    const next = await h.request('/reserve', { code:CODE, label:'roll', color:complete.turn }, headerFor(complete.turn));
+    assert.equal(next.status, 202);
+    assert.equal(next.data.request.nonce, 2);
+    assert.equal(next.data.request.color, complete.turn);
+    assert.equal(store.allocations, 2);
+  });
+}

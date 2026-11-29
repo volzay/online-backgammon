@@ -10,7 +10,7 @@ const ROOT=path.resolve(__dirname,'..'),VERSION='long-training-library-worker-v1
 function identity({production=false}={}){
  const files=[...C.runtimeClosureFiles().map(([name])=>name),'scripts/long-bot-board-model-worker.js',
   'scripts/long-bot-training-library.js','scripts/long-bot-training-library-worker.js',
-  'scripts/long-bot-model-terminal-screen.js',S.BASELINE_FILE].sort();
+  'scripts/long-bot-model-terminal-screen.js',S.BASELINE_FILE,'opening-turn.js'].sort();
  const h=createHash('sha256').update(`${VERSION}\0${process.version}\0${process.versions.v8}\0`);
  for(const name of files){const file=path.join(ROOT,name),s=fs.lstatSync(file);
   if(production&&(!s.isFile()||s.uid!==0||(s.mode&0o022)||s.nlink!==1||fs.realpathSync(file)!==file))throw Error('Mutable library runtime');
