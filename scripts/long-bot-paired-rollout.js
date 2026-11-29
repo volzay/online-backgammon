@@ -215,6 +215,13 @@ const METRIC_REUSE_NATIVE_CACHE_POLICY = Object.freeze({
   gameBytesDigest: '6561996b3d148e0a10a972347474c7be4332a891437e3d6565d36020f7520623',
   runtimeBytesDigest: 'e557b7a4c5c3d7a9707ba84c88ebc5b7f92f00de90ce82d8a4b384f1c8b60cff',
 });
+// Race and contact balance comparisons use their own immutable cache identity.
+// Historical terminal evidence remains bound to its original policy.
+const RACE_BALANCE_NATIVE_CACHE_POLICY = Object.freeze({
+  policyImplementationId: 'e6d29ccbe50e39cab1e6a4b79e9d7487f960f8ae2fe10ee2478f3714f4c8423d',
+  gameBytesDigest: '6561996b3d148e0a10a972347474c7be4332a891437e3d6565d36020f7520623',
+  runtimeBytesDigest: 'fc0e0f0665fc28325bf1b42de924bfe305becc1a2e0edca7bc0848a688795466',
+});
 const AUDITED_NATIVE_CACHE_POLICIES = Object.freeze([
   AUDITED_NATIVE_CACHE_POLICY,
   HISTORY_FREE_NATIVE_CACHE_POLICY,
@@ -242,6 +249,7 @@ const AUDITED_NATIVE_CACHE_POLICIES = Object.freeze([
   DEEP_LESSON_NATIVE_CACHE_POLICY,
   HOME_FENCE_NATIVE_CACHE_POLICY,
   METRIC_REUSE_NATIVE_CACHE_POLICY,
+  RACE_BALANCE_NATIVE_CACHE_POLICY,
 ]);
 const DEFAULT_ROLLOUT_LIMITS = Object.freeze({
   samples: 32,
@@ -960,6 +968,7 @@ module.exports = {
   DEEP_LESSON_NATIVE_CACHE_POLICY,
   HOME_FENCE_NATIVE_CACHE_POLICY,
   METRIC_REUSE_NATIVE_CACHE_POLICY,
+  RACE_BALANCE_NATIVE_CACHE_POLICY,
   DEFAULT_ROLLOUT_LIMITS,
   NATIVE_CACHE_VERSION,
   SCORE_SEMANTICS,
