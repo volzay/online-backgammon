@@ -47,6 +47,7 @@ function harness({ cleanup } = {}) {
     ['variant', 'long'], ['variant', 'short'],
     ['access', 'open'], ['access', 'closed'],
     ['allowSpectators', 'yes'], ['allowSpectators', 'no'],
+    ['rollMode', 'auto'], ['rollMode', 'manual'],
   ].map(([createOption, value]) => element({ createOption, value }));
   const ids = new Map();
   for (const id of ['create-game-panel', 'create-game-form', 'create-password', 'create-game-summary', 'create-game-error', 'join-code-panel', 'join-code-form', 'join-code', 'join-password', 'join-code-error']) {
@@ -241,5 +242,18 @@ test('ordinary bots still launch with their unchanged identities in short backga
     assert.equal(url.searchParams.get('variant'), 'short');
     assert.equal(url.searchParams.get('oppR'), rating);
     assert.equal(h.selectors.get('[data-neuro-note]').hidden, true);
+  }
+});
+
+test('manual dice selection reaches a new bot game in both variants', async () => {
+  for (const variant of ['long', 'short']) {
+    const h = harness();
+    h.click('opponent', 'bot');
+    h.click('variant', variant);
+    h.click('rollMode', 'manual');
+    await h.create();
+    const url = new URL(h.context.location.href, 'https://portal.example/');
+    assert.equal(url.searchParams.get('rollMode'), 'manual');
+    assert.equal(url.searchParams.get('variant'), variant);
   }
 });

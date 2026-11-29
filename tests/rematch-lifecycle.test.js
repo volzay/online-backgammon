@@ -338,6 +338,18 @@ function finishedGameContext({
   };
 }
 
+for (const mode of ['bot', 'remote']) test(`${mode} rematch keeps the selected manual dice timing`, async () => {
+  const context = controllerContext();
+  const controller = context.window.NarduController;
+  controller.init({ mode, roomCode: 'TEST-RM1', variant: 'long', rollMode: 'manual', freshGame: true, skipAutoStart: true });
+  controller.getState().phase = 'over';
+  controller.getState().winner = 'white';
+  controller.startNextGame({ autoStart: false });
+  await new Promise(resolve => setTimeout(resolve, 260));
+  assert.equal(controller.getState().diceRollMode, 'manual');
+  assert.equal(controller.getState().phase, 'opening');
+});
+
 test("an internal round restart ignores the completed room snapshot and keeps match score", async () => {
   const context = controllerContext();
   const controller = context.window.NarduController;

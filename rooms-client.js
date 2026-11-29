@@ -656,6 +656,7 @@
         ? (row.game_state?.analysis?.playerColor === "dark" ? "dark" : "white")
         : "",
       variant: row.variant === "short" ? "short" : "long",
+      rollMode: (row.dice_roll_mode ?? row.rollMode) === "manual" ? "manual" : "auto",
       access: row.access === "closed" ? "closed" : "open",
       status: row.status || "waiting",
       allowSpectators: Boolean(row.allow_spectators ?? row.allowSpectators),
@@ -781,7 +782,7 @@
   async function getRoomRow(code, { includePassword = false, maybeClosed = false, signal } = {}) {
     throwIfAborted(signal);
     const client = await supabase({ signal });
-    const columns = includePassword ? "*" : "id,code,variant,access,status,host_user_id,guest_user_id,host_guest_id,guest_guest_id,host_name,guest_name,host_rating,guest_rating,host_registered,guest_registered,allow_spectators,spectators,game_state,created_at,joined_at,updated_at";
+    const columns = includePassword ? "*" : "id,code,variant,access,status,host_user_id,guest_user_id,host_guest_id,guest_guest_id,host_name,guest_name,host_rating,guest_rating,host_registered,guest_registered,allow_spectators,spectators,dice_roll_mode,game_state,created_at,joined_at,updated_at";
     let query = client
       .from("rooms")
       .select(columns)
@@ -901,7 +902,7 @@
     const client = await supabase();
     const { data, error } = await client
       .from("rooms")
-      .select("id,code,variant,access,status,host_user_id,guest_user_id,host_guest_id,guest_guest_id,host_name,guest_name,host_rating,guest_rating,host_registered,guest_registered,allow_spectators,spectators,game_state,created_at,joined_at,updated_at")
+      .select("id,code,variant,access,status,host_user_id,guest_user_id,host_guest_id,guest_guest_id,host_name,guest_name,host_rating,guest_rating,host_registered,guest_registered,allow_spectators,spectators,dice_roll_mode,game_state,created_at,joined_at,updated_at")
       .in("status", ["waiting", "joined"])
       .order("created_at", { ascending: false })
       .limit(50);
@@ -953,6 +954,7 @@
       left_players: {},
       allow_spectators: payload.allowSpectators === true,
       spectators: {},
+      dice_roll_mode: payload.rollMode === "manual" ? "manual" : "auto",
     };
 
     let lastError = null;
@@ -1126,6 +1128,7 @@
         left_players: {},
         game_state: state,
         game_version: 0,
+        dice_roll_mode: state.diceRollMode === "manual" ? "manual" : "auto",
       })
       .select("id,game_version")
       .maybeSingle();
