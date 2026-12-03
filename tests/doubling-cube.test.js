@@ -117,3 +117,19 @@ test('a cube game records resignation with batched final bot moves, before or af
   assert.throws(()=>validateTransition(previous,forged,{...options,botOwner:true}));
  }
 });
+
+for(const variant of ['long','short']) for(const turn of ['white','dark'])
+test(`${variant} ${turn}: an automatic human game can pause a partly played opponent turn for the cube`,()=>{
+ const before=ready(variant);before.turn=turn;before.diceRollMode='auto';rules.applyRoll(before,[3,1]);
+ const move=rules.bestMoveSequences(before,turn)[0][0];assert(rules.applyMove(before,move.from,move.die,{autoEnd:false}));
+ const by=turn==='white'?'dark':'white',offered=copy(before);assert(C.canOffer(offered,by));C.apply(offered,'offer',by);
+ assert(validateTransition(before,offered,{actorColor:by,doublingCube:true,diceRollMode:'auto'}));
+ const invalid=copy(offered);rules.endTurn(invalid);
+ assert.throws(()=>validateTransition(offered,invalid,{actorColor:turn}),{code:'fair_position_mismatch'});
+ const taken=copy(offered);C.apply(taken,'take',turn);
+ assert(validateTransition(offered,taken,{actorColor:turn,doublingCube:true,diceRollMode:'auto'}));
+ for(const field of ['points','bar','off','dice','rolled','turnMoves','turn','phase'])assert.deepEqual(copy(taken[field]),copy(before[field]),field);
+ assert.equal(taken.cube.value,2);assert.equal(taken.cube.owner,turn);
+ const bot=copy(before);bot.mode='bot';assert.equal(C.canOffer(bot,by),false);
+ const manual=copy(before);manual.diceRollMode='manual';assert.equal(C.canOffer(manual,by),false);
+});
