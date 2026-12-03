@@ -88,3 +88,17 @@ test('a bot owner cannot force its opponent to drop a playable cube or forge its
  C.apply(lost,'offer','white');assert.equal(C.botAction(lost,'dark',rules),'drop');
  const legalDrop=copy(lost);C.apply(legalDrop,'drop','dark');assert.equal(validateTransition(lost,legalDrop,botOptions),true);
 });
+
+
+test('a human cube offer may follow the bot final moves in the same live checkpoint, without discarding playable dice',()=>{
+ for(const variant of ['long','short']) {
+  const previous=ready(variant);previous.mode='bot';previous.turn='dark';rules.applyRoll(previous,[3,4]);
+  const next=copy(previous),moves=rules.bestMoveSequences(next,'dark')[0];assert(moves.length>=2);
+  for(const move of moves)assert(rules.applyMove(next,move.from,move.die,{autoEnd:false}));
+  rules.endTurn(next);C.apply(next,'offer','white');
+  assert.equal(validateTransition(previous,next,{...options,botOwner:true}),true);
+  const illegal=copy(previous);assert(rules.applyMove(illegal,moves[0].from,moves[0].die,{autoEnd:false}));
+  assert(rules.hasAnyMoves(illegal));illegal.dice=[];illegal.rolled=[];illegal.turn='white';illegal.phase='roll';C.apply(illegal,'offer','white');
+  assert.throws(()=>validateTransition(previous,illegal,{...options,botOwner:true}),{code:'fair_cube_invalid'});
+ }
+});
