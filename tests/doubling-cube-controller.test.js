@@ -40,3 +40,16 @@ test('cube offers are persisted before the recipient bot is scheduled',async()=>
  r.c.ensureAutoProgress();assert.equal(r.timers.length,0);done(true);await action;
  assert.equal(r.c.cubeBusy,false);assert.equal(r.timers.length,1);
 });
+
+
+test('the active player badge never promises an automatic roll when cube choice or manual rolling is required',()=>{
+ const render=source.slice(source.indexOf('function renderTurn()'),source.indexOf('function paintPlayerSideLabels('));
+ for(const cube of [false,true])for(const manual of [false,true]){
+  const span={},banner={style:{},querySelector:()=>span},card={classList:{add(){},remove(){}},querySelector:()=>banner};
+  const state={phase:'roll',turn:'white'};if(cube)Object.assign(state,{cubeMode:Cube.MODE});
+  const context=vm.createContext({state,window:{NarduCube:Cube},playerColor:'white',isRolling:false,pending:null,
+   document:{querySelectorAll:()=>[],querySelector:()=>card},paintPlayerSideLabels(){},paintTurnStatus(){},
+   currentTurnStatus:()=>({tone:'active',text:'roll'}),tr:key=>key,manualRollMode:()=>manual});
+  vm.runInContext(render,context);context.renderTurn();assert.equal(span.textContent,cube||manual?'turn_your':'turn_auto_roll');
+ }
+});

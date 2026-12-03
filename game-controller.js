@@ -3134,7 +3134,7 @@ window.NarduController = (function () {
       if (banner) {
         banner.style.visibility = 'visible';
         banner.querySelector('span:last-child').textContent =
-          state.phase === 'opening-result' ? tr('turn_first') : (state.phase === 'roll' ? tr('turn_auto_roll') : tr('turn_your'));
+          state.phase === 'opening-result' ? tr('turn_first') : (state.phase === 'roll' && !manualRollMode() && !window.NarduCube?.uses(state) ? tr('turn_auto_roll') : tr('turn_your'));
       }
     }
   }
