@@ -93,6 +93,8 @@ window.NarduController = (function () {
   let gameOverSoundKey = null;
   let botLearningRecordedKey = null;
   let rematchRestartToken = null;
+  let rematchActionBusy = false;
+  let rematchActionFailed = false;
   let gameOverActionStarted = null;
   let cubeBusy = false;
   let cubeBotResponseTimer = null;
@@ -280,6 +282,8 @@ window.NarduController = (function () {
       rematch_sent: 'Запрос отправлен. Ждём ответ соперника.',
       rematch_offer: 'Соперник предлагает: Ещё партия?',
       rematch_declined: 'Соперник отказался от новой партии.',
+      rematch_unavailable: 'Соперник уже вышел из комнаты. Повторная игра недоступна.',
+      rematch_check_failed: 'Не удалось проверить повторную игру. Повторите попытку.',
       rematch_starting: 'Начинаем новую партию...',
       rating_pending: 'Ожидаем подтверждения рейтинга…',
       rating_retry: 'Повторить проверку рейтинга',
@@ -391,6 +395,8 @@ window.NarduController = (function () {
       rematch_sent: 'Request sent. Waiting for opponent response.',
       rematch_offer: 'Opponent offers: another game?',
       rematch_declined: 'Opponent declined a new game.',
+      rematch_unavailable: 'Your opponent has left the room. Another game is unavailable.',
+      rematch_check_failed: 'Could not check the rematch. Please try again.',
       rematch_starting: 'Starting a new game...',
       rating_pending: 'Waiting for the confirmed rating…',
       rating_retry: 'Check rating again',
@@ -1137,6 +1143,8 @@ window.NarduController = (function () {
     botLearningRecordedKey = null;
     gameplaySoundBusyUntil = 0;
     rematchRestartToken = null;
+    rematchActionBusy = false;
+    rematchActionFailed = false;
     gameOverActionStarted = null;
     if (remotePollTimer) clearInterval(remotePollTimer);
     remotePollTimer = null;
@@ -2561,8 +2569,8 @@ window.NarduController = (function () {
     try {
       if (window.NarduRooms?.configured?.()) {
         const data = await window.NarduRooms.getGameState(remoteCode);
-        if (!data.state || !Number.isFinite(data.version) || data.version <= remoteVersion) return;
-        applyRemoteState(data.state, data.version);
+        if (data.state && Number.isFinite(data.version) && data.version > remoteVersion) applyRemoteState(data.state, data.version);
+        receiveRemoteRematch(data.rematchControl);
         return;
       }
       const response = await fetch(`/api/rooms/${encodeURIComponent(remoteCode)}/game`, {
@@ -2573,8 +2581,9 @@ window.NarduController = (function () {
         handleRemoteRoomMissing();
         return;
       }
-      if (!response.ok || !data.state || !Number.isFinite(data.version) || data.version <= remoteVersion) return;
-      applyRemoteState(data.state, data.version);
+      if (!response.ok) return;
+      if (data.state && Number.isFinite(data.version) && data.version > remoteVersion) applyRemoteState(data.state, data.version);
+      receiveRemoteRematch(data.rematchControl);
     } catch (err) {
       if (err?.status === 404) handleRemoteRoomMissing();
       /* the next poll will retry */
@@ -2622,6 +2631,10 @@ window.NarduController = (function () {
       matchScore: normalizedMatchScore(nextState.matchScore || previousMatchScore),
     };
     state = remoteState;
+    if (!state.winner && state.startedAt !== previousStartedAt) {
+      document.getElementById('game-over')?.remove();
+      rematchActionFailed = false; rematchActionBusy = false; gameOverActionStarted = null;
+    }
     undoStack = restoreCurrentTurnUndo(remoteState);
     // A watcher is not a participant in the finished game. Leave before any
     // incoming-move animation or player-only result handling can run.
@@ -2630,7 +2643,7 @@ window.NarduController = (function () {
       onGameOver();
       return;
     }
-    if (state.phase === 'over' && state.rematch?.status === 'accepted' && isRemoteHost()) {
+    if (state.phase === 'over' && state.rematch?.status === 'accepted' && isRemoteHost() && !window.NarduRooms?.rematchAction) {
       isApplyingRemote = false;
       startNextGame({ publish: true });
       return;
@@ -3462,7 +3475,16 @@ window.NarduController = (function () {
   function leaveRoomToLobby(closeRoom = true) {
     clearAll();
     if (closeRoom && window.NarduRoom?.leaveToLobby) {
-      window.NarduRoom.leaveToLobby({ immediate: Boolean(state?.winner) });
+      const epoch = state?.startedAt;
+      const retry = () => {
+        if (state?.winner && state.startedAt === epoch) {
+          gameOverActionStarted = null;
+          if (mode === 'remote') startRemoteSync();
+          renderGameOverModal();
+        }
+      };
+      Promise.resolve(window.NarduRoom.leaveToLobby({ immediate: Boolean(state?.winner) }))
+        .then(result => { if (result === false) retry(); }).catch(retry);
       return;
     }
     if (!closeRoom && window.NarduRoom?.closeCurrentRoom) {
@@ -6587,6 +6609,39 @@ window.NarduController = (function () {
     return message ? `<div class="go-note strong">${String(message).replace(/[&<>"']/g, escapeHtml)}</div>` : '';
   }
 
+  function receiveRemoteRematch(control) {
+    if (mode !== 'remote' || !control || control.stale || !state?.winner || state.phase !== 'over'
+      || control.startedAt !== state.startedAt) return false;
+    const next = control.available ? control.rematch || null : { status: 'unavailable' };
+    const changed = JSON.stringify(state.rematch || null) !== JSON.stringify(next);
+    state.rematch = next;
+    rematchActionFailed = false;
+    if (next?.status === 'accepted' && isRemoteHost()) { startNextGame({ publish: true }); return true; }
+    if (changed) renderGameOverModal();
+    return changed;
+  }
+
+  async function performRemoteRematchAction(action) {
+    if (rematchActionBusy) return false;
+    rematchActionBusy = true; rematchActionFailed = false;
+    const epoch = state.startedAt, code = remoteCode;
+    try {
+      const control = await promiseWithTimeout(window.NarduRooms.rematchAction(code, action, {
+        startedAt: epoch, requestId: state.rematch?.id || null,
+      }), 5000, 'Rematch confirmation timed out');
+      if (code !== remoteCode || epoch !== state.startedAt) return false;
+      if (control.stale) { await pollRemoteState({ force: true }); return false; }
+      receiveRemoteRematch(control);
+      return control.available === true;
+    } catch { rematchActionFailed = true; return false; }
+    finally {
+      if (code === remoteCode && epoch === state.startedAt) {
+        rematchActionBusy = false;
+        if (state.phase === 'over' && state.rematch?.status !== 'accepted') renderGameOverModal();
+      }
+    }
+  }
+
   function rematchMarkup() {
     const rematch = state.rematch || null;
     if (mode !== 'remote') {
@@ -6595,6 +6650,10 @@ window.NarduController = (function () {
           <button class="go-btn primary" id="go-again">${tr('rematch_again')}</button>
           <button class="go-btn" id="go-lobby">${tr('lobby')}</button>
         </div>`;
+    }
+    if (rematch?.status === 'unavailable') {
+      return `<div class="go-note">${tr('rematch_unavailable')}</div><div class="go-actions">
+        <button class="go-btn primary" id="go-lobby">${tr('lobby')}</button></div>`;
     }
     if (rematch?.status === 'pending' && rematch.requestedBy === playerColor) {
       return `
@@ -6674,6 +6733,7 @@ window.NarduController = (function () {
         ${gameOverNoticeBlock()}
         ${resultBlock}
         ${ratingBlock}
+        ${rematchActionFailed ? `<div class="go-note">${tr('rematch_check_failed')}</div>` : ''}
         ${rematchMarkup()}
       </div>
     `;
@@ -6719,6 +6779,7 @@ window.NarduController = (function () {
       return;
     }
     if (!(await ensureRemoteFinalStatePublished())) return;
+    if (window.NarduRooms?.rematchAction) { await performRemoteRematchAction('request'); return; }
     state.rematch = {
       id: `${Date.now()}-${Math.random()}`,
       status: 'pending',
@@ -6732,6 +6793,7 @@ window.NarduController = (function () {
   async function acceptRematch() {
     if (mode !== 'remote') return;
     if (!(await ensureRemoteFinalStatePublished())) return;
+    if (window.NarduRooms?.rematchAction) { await performRemoteRematchAction('accept'); return; }
     const id = state.rematch?.id || `${Date.now()}-${Math.random()}`;
     state.rematch = {
       ...(state.rematch || {}),
@@ -6751,6 +6813,10 @@ window.NarduController = (function () {
   async function declineRematch() {
     if (mode === 'remote') {
       if (!(await ensureRemoteFinalStatePublished())) return;
+      if (window.NarduRooms?.rematchAction) {
+        if (await performRemoteRematchAction('decline')) leaveRoomToLobby(true);
+        return;
+      }
       state.rematch = {
         ...(state.rematch || {}),
         status: 'declined',
@@ -6798,7 +6864,20 @@ window.NarduController = (function () {
       });
       state.rematch = null;
       if (publish) {
+        const proposedEpoch = state.startedAt;
         await publishRemoteState();
+        if (window.NarduRooms?.rematchAction && window.NarduRooms?.getGameState) {
+          try {
+            const current = await window.NarduRooms.getGameState(remoteCode);
+            if (current.state && current.state.startedAt !== proposedEpoch) {
+              fairDiceError = '';
+              applyRemoteState(current.state, current.version);
+              receiveRemoteRematch(current.rematchControl);
+              startRemoteSync();
+              return;
+            }
+          } catch { /* The ordinary protected read/retry path remains active. */ }
+        }
         startRemoteSync();
         ensureAutoProgress(650);
       }

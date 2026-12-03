@@ -94,6 +94,7 @@ function createExitHarness(closeBotRoom) {
   const roomUrl = new URL(`https://volzay.github.io/online-backgammon/${location.href}`);
   const networkPanels = [];
   const context = {
+    window: {},
     localStorage,
     location,
     roomUrl,

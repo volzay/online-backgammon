@@ -2026,6 +2026,15 @@ async function handleAdminApi(req, res, url) {
   sendJson(res, 404, { error: "Неизвестный admin API-маршрут." });
 }
 
+function roomRematchControl(room) {
+  const startedAt = Number(room.gameState?.startedAt);
+  const saved = room.rematchControl?.startedAt === startedAt ? room.rematchControl : null;
+  const leftPlayers = { white: Boolean(saved?.leftPlayers?.white || room.leftPlayers?.white),
+    dark: Boolean(saved?.leftPlayers?.dark || room.leftPlayers?.dark) };
+  return { startedAt, available: !leftPlayers.white && !leftPlayers.dark,
+    leftPlayers, rematch: saved?.rematch ?? room.gameState?.rematch ?? null };
+}
+
 async function handleApi(req, res, url) {
   const method = req.method;
   const parts = url.pathname.split("/").filter(Boolean);
@@ -2788,6 +2797,36 @@ async function handleApi(req, res, url) {
       return;
     }
 
+    if (method === "POST" && parts.length === 4 && parts[0] === "api" && parts[1] === "rooms" && parts[3] === "rematch") {
+      const room = rooms.find(item => item.code === parts[2].toUpperCase());
+      if (!room) { sendJson(res, 404, { error: "Комната не найдена." }); return; }
+      const color = requestRoomParticipantColor(req, room), body = await readJsonBody(req);
+      if (!color || isBotAnalysisRoom(room)) { sendJson(res, 403, { error: "Требуется участник комнаты." }); return; }
+      if (!Number.isSafeInteger(body.startedAt) || body.startedAt <= 0
+        || !['status','request','accept','decline','leave'].includes(body.action)) {
+        sendJson(res, 400, { error: "Некорректный запрос повторной игры." }); return;
+      }
+      if (room.gameState?.startedAt !== body.startedAt
+        || (body.action !== 'leave' && (room.gameState?.phase !== 'over' || !room.gameState?.winner))) {
+        sendJson(res, 200, { startedAt: body.startedAt, stale: true, available: false }); return;
+      }
+      const control = roomRematchControl(room);
+      if (body.action === 'leave') { control.leftPlayers[color] = true; control.available = false; }
+      else if (control.available) {
+        if (body.action === 'request' && !['pending','accepted'].includes(control.rematch?.status)) {
+          control.rematch = { id: crypto.randomUUID(), status: 'pending', requestedBy: color, requestedAt: new Date().toISOString() };
+        } else if (['accept','decline'].includes(body.action)) {
+          if (control.rematch?.status !== 'pending' || control.rematch.requestedBy === color || control.rematch.id !== body.requestId) {
+            sendJson(res, 409, { error: "Запрос уже не действителен." }); return;
+          }
+          control.rematch = { ...control.rematch, status: body.action === 'accept' ? 'accepted' : 'declined',
+            [body.action === 'accept' ? 'acceptedBy' : 'declinedBy']: color };
+        }
+      }
+      if (body.action !== 'status') room.rematchControl = control;
+      sendJson(res, 200, control); return;
+    }
+
     if (method === "GET" && parts.length === 4 && parts[0] === "api" && parts[1] === "rooms" && parts[3] === "game") {
       const room = rooms.find(item => item.code === parts[2].toUpperCase());
       if (!room) {
@@ -2799,7 +2838,9 @@ async function handleApi(req, res, url) {
         return;
       }
       updatePresenceStatus(room);
-      sendJson(res, 200, { state: room.gameState || null, version: room.gameVersion || 0 });
+      sendJson(res, 200, { state: room.gameState || null, version: room.gameVersion || 0,
+        ...(room.gameState?.winner && requestRoomParticipantColor(req, room) && !isBotAnalysisRoom(room)
+          ? { rematchControl: roomRematchControl(room) } : {}) });
       return;
     }
 
@@ -2833,6 +2874,12 @@ async function handleApi(req, res, url) {
           version: currentVersion,
         });
         return;
+      }
+      if (room.gameState?.winner && body.state.startedAt !== room.gameState.startedAt && !isBotAnalysisRoom(room)) {
+        const control = roomRematchControl(room);
+        if (!control.available || (room.rematchControl && control.rematch?.status !== 'accepted')) {
+          sendJson(res, 409, { code: 'REMATCH_UNAVAILABLE', error: "Повторная игра недоступна.", version: currentVersion }); return;
+        }
       }
       const stateError = validatePublishedGameState(body.state, room.gameState);
       if (stateError) {
