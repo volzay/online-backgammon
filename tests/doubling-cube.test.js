@@ -102,3 +102,18 @@ test('a human cube offer may follow the bot final moves in the same live checkpo
   assert.throws(()=>validateTransition(previous,illegal,{...options,botOwner:true}),{code:'fair_cube_invalid'});
  }
 });
+
+
+test('a cube game records resignation with batched final bot moves, before or after their lawful turn end',()=>{
+ for(const ended of [false,true])for(const variant of ['long','short']){
+  const previous=ready(variant);previous.mode='bot';previous.turn='dark';previous.cube={...previous.cube,value:2,owner:'dark'};rules.applyRoll(previous,[1,4]);
+  const next=copy(previous),moves=rules.bestMoveSequences(next,'dark')[0];for(const m of moves)assert(rules.applyMove(next,m.from,m.die,{autoEnd:false}));
+  if(ended)rules.endTurn(next);
+  next.history.unshift({resign:true,color:'white',winnerColor:'dark',at:'2026-12-03T07:00:00.000Z'});
+  Object.assign(next,{dice:[],rolled:[],phase:'over',winner:'dark',resultType:null,finishedAt:1700000000100});
+  next.matchScore.dark=2;next.matchScore.recordedWinner='dark';
+  assert.equal(validateTransition(previous,next,{...options,botOwner:true}),true);
+  const forged=copy(next);forged.history[0].color='dark';forged.history[0].winnerColor='white';forged.winner='white';forged.matchScore={white:2,dark:0,target:5,recordedWinner:'white'};
+  assert.throws(()=>validateTransition(previous,forged,{...options,botOwner:true}));
+ }
+});
