@@ -1,0 +1,74 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const C = require('../doubling-cube');
+const O = require('../opening-turn');
+const { rules, validateTransition, validateNewGame, positionHash } = require('../lib/fair-dice-rules');
+const copy = s => JSON.parse(JSON.stringify(s));
+function initial(variant='long') { return C.initialize(Object.assign(O.initialize(copy(rules.initialState(variant))), {roomCode:'TEST-CUBE',mode:'remote',startedAt:1700000000000})); }
+function ready(variant='long') { const s=initial(variant);s.phase='roll';s.turn='white';return s; }
+const options={actorColor:'white',doublingCube:true};
+test('cube setting is opt-in and requires a centered unit cube at initialization',()=>{
+ for(const variant of ['long','short']) {
+  const s=initial(variant);assert.equal(validateTransition(null,s,{...options,allowInitial:true}),true);
+  assert.throws(()=>validateTransition(null,s,{...options,doublingCube:false,allowInitial:true}),{code:'fair_cube_invalid'});
+  s.cube.value=2;s.cube.owner='dark';
+  assert.throws(()=>validateTransition(null,s,{...options,allowInitial:true}),{code:'fair_initial_invalid'});
+ }
+ assert.equal(C.points({...rules.initialState('long'),winner:'white'}),1);
+});
+test('take transfers sole ownership, preserves the board and resumes the offering player',()=>{
+ for(const variant of ['long','short']) {
+  const before=ready(variant), offered=copy(before);C.apply(offered,'offer','white');
+  assert.equal(validateTransition(before,offered,options),true);
+  assert.deepEqual(offered.points,before.points);assert.equal(offered.cube.value,1);
+  assert.throws(()=>C.apply(copy(offered),'take','white'));
+  const taken=copy(offered);C.apply(taken,'take','dark');
+  assert.equal(validateTransition(offered,taken,{...options,actorColor:'dark'}),true);
+  assert.equal(taken.cube.value,2);assert.equal(taken.cube.owner,'dark');assert.equal(taken.turn,'white');
+  assert.equal(C.canOffer(taken,'white'),false);taken.turn='dark';assert.equal(C.canOffer(taken,'dark'),true);
+  C.apply(taken,'offer','dark');C.apply(taken,'take','white');assert.equal(taken.cube.value,4);assert.equal(taken.cube.owner,'white');
+ }
+});
+test('offer is before roll only; pending offers block dice, moves, self-acceptance and forged ownership',()=>{
+ const s=ready();s.phase='move';s.dice=[6,1];assert.equal(C.canOffer(s,'white'),false);
+ const before=ready(),next=copy(before);C.apply(next,'offer','white');
+ assert.throws(()=>validateTransition(before,next,{...options,actorColor:'dark'}),{code:'fair_actor_forbidden'});
+ assert.throws(()=>validateTransition(before,next,{...options,pending:true}),{code:'fair_request_pending'});
+ const forged=copy(next);forged.cube.owner='white';forged.cube.value=2;
+ assert.throws(()=>validateTransition(before,forged,options));
+ const dice=copy(next);dice.phase='move';dice.rolled=[2,3];dice.dice=[2,3];
+ assert.throws(()=>validateTransition(next,dice,options));
+ const self=copy(next);self.cube.pending.to='white';assert.throws(()=>validateTransition(next,self,options));
+ const proof=copy(next);proof.history[0].fairDiceProof={};assert.throws(()=>validateTransition(before,proof,options));
+ assert.notEqual(positionHash(before),positionHash(next));
+});
+test('drop awards the old stake once, without fabricating borne-off checkers',()=>{
+ const before=ready();before.cube.value=2;before.cube.owner='white';C.apply(before,'offer','white');
+ const next=copy(before);C.apply(next,'drop','dark');next.matchScore.white=2;next.matchScore.recordedWinner='white';next.finishedAt=1700000000100;
+ assert.equal(validateTransition(before,next,{...options,actorColor:'dark'}),true);
+ assert.equal(C.points(next),2);assert.equal(next.winner,'white');assert.equal(next.cube.value,2);assert.equal(next.off.white,0);
+ const twice=copy(next);twice.matchScore.white=4;assert.throws(()=>validateTransition(next,twice,options),{code:'fair_match_score_invalid'});
+});
+test('cube scoring applies normal, mars and koks multipliers, with concessions at current stake',()=>{
+ const s=ready();s.cube.value=4;s.cube.owner='white';s.winner='white';
+ for(const [resultType,expected] of [[null,4],['mars',8],['koks',12]]) {s.resultType=resultType;assert.equal(C.points(s),expected);}
+ s.history=[{resign:true}];assert.equal(C.points(s),4);
+});
+test('Crawford lasts one game and is carried into a legal rematch; dead cubes cannot double',()=>{
+ const before=ready();C.apply(before,'offer','white');C.apply(before,'drop','dark');before.phase='over';
+ before.matchScore={white:4,dark:0,target:5,recordedWinner:'white'};before.finishedAt=1700000000010;
+ const next=initial();next.startedAt=before.startedAt+100;next.matchScore={...before.matchScore,recordedWinner:null};C.initialize(next,before);
+ assert.equal(next.cube.crawford,true);assert.equal(validateNewGame(before,next,options),true);
+ const forged=copy(next);forged.cube.crawford=false;assert.throws(()=>validateNewGame(before,forged,options));
+ next.phase='roll';next.turn='dark';assert.equal(C.canOffer(next,'dark'),false);
+ next.phase='over';next.winner='dark';next.finishedAt=next.startedAt+10;next.matchScore.dark=1;next.matchScore.recordedWinner='dark';
+ const after=initial();after.startedAt=next.startedAt+100;after.matchScore={...next.matchScore,recordedWinner:null};C.initialize(after,next);
+ assert.equal(after.cube.crawford,false);assert.equal(after.cube.crawfordUsed,true);assert.equal(validateNewGame(next,after,options),true);
+ after.phase='roll';after.turn='white';assert.equal(C.canOffer(after,'white'),false);after.turn='dark';assert.equal(C.canOffer(after,'dark'),true);
+});
+test('bot answers the recipient offer without changing its checker policy',()=>{
+ const s=ready();C.apply(s,'offer','white');assert.equal(C.botAction(s,'dark',rules),'take');
+ s.points={1:{color:'white',count:15},12:{color:'dark',count:15}};
+ assert.equal(C.botAction(s,'dark',rules),'drop');
+});

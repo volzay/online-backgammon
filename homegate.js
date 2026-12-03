@@ -167,6 +167,7 @@ const adminDict = {
     open_room_prompt: "Откройте комнату, чтобы увидеть историю, чат и состояние партии.",
     admin_closed: "Комната закрыта админом",
     network_loss: "Потеря связи",
+    cube_offer: "предлагает удвоение", cube_take: "принимает куб", cube_drop: "отказывается от куба",
     resigned: "сдались",
     left_game: "покинули игру",
     opening_roll: "Стартовый бросок",
@@ -316,6 +317,7 @@ const adminDict = {
     open_room_prompt: "Open a room to see history, chat, and game state.",
     admin_closed: "Room closed by admin",
     network_loss: "Connection lost",
+    cube_offer: "offers a double", cube_take: "accepts the cube", cube_drop: "drops the cube",
     resigned: "resigned",
     left_game: "left the game",
     opening_roll: "Opening roll",
@@ -974,6 +976,7 @@ function shortHash(value) {
 function historyText(item) {
   if (item.adminClosed) return `${t("admin_closed")}: ${item.reason || "-"}`;
   if (item.networkLoss) return `${t("network_loss")}: ${colorLabel(item.color)}`;
+  if (item.cubeAction) return `${colorLabel(item.color)}: ${t("cube_" + ({offer:"offer",take:"take",drop:"drop"}[item.cubeAction] || "offer"))} · ×${item.value}`;
   if (item.resign) return `${colorLabel(item.color)} ${t("resigned")}`;
   if (item.leave) return `${colorLabel(item.color)} ${t("left_game")}`;
   if (item.opening) return t("opening_roll");

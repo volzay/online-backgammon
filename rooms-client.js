@@ -657,6 +657,7 @@
         : "",
       variant: row.variant === "short" ? "short" : "long",
       rollMode: (row.dice_roll_mode ?? row.rollMode) === "manual" ? "manual" : "auto",
+      doublingCube: row.doubling_cube === true || row.doublingCube === true,
       gameInitialized: Boolean(row.game_state || row.gameState),
       individualOpeningMode: row.game_state?.individualOpening || row.gameState?.individualOpening || null,
       access: row.access === "closed" ? "closed" : "open",
@@ -784,7 +785,7 @@
   async function getRoomRow(code, { includePassword = false, maybeClosed = false, signal } = {}) {
     throwIfAborted(signal);
     const client = await supabase({ signal });
-    const columns = includePassword ? "*" : "id,code,variant,access,status,host_user_id,guest_user_id,host_guest_id,guest_guest_id,host_name,guest_name,host_rating,guest_rating,host_registered,guest_registered,allow_spectators,spectators,dice_roll_mode,game_state,created_at,joined_at,updated_at";
+    const columns = includePassword ? "*" : "id,code,variant,access,status,host_user_id,guest_user_id,host_guest_id,guest_guest_id,host_name,guest_name,host_rating,guest_rating,host_registered,guest_registered,allow_spectators,spectators,dice_roll_mode,doubling_cube,game_state,created_at,joined_at,updated_at";
     let query = client
       .from("rooms")
       .select(columns)
@@ -904,7 +905,7 @@
     const client = await supabase();
     const { data, error } = await client
       .from("rooms")
-      .select("id,code,variant,access,status,host_user_id,guest_user_id,host_guest_id,guest_guest_id,host_name,guest_name,host_rating,guest_rating,host_registered,guest_registered,allow_spectators,spectators,dice_roll_mode,game_state,created_at,joined_at,updated_at")
+      .select("id,code,variant,access,status,host_user_id,guest_user_id,host_guest_id,guest_guest_id,host_name,guest_name,host_rating,guest_rating,host_registered,guest_registered,allow_spectators,spectators,dice_roll_mode,doubling_cube,game_state,created_at,joined_at,updated_at")
       .in("status", ["waiting", "joined"])
       .order("created_at", { ascending: false })
       .limit(50);
@@ -957,6 +958,7 @@
       allow_spectators: payload.allowSpectators === true,
       spectators: {},
       dice_roll_mode: payload.rollMode === "manual" ? "manual" : "auto",
+      doubling_cube: payload.doublingCube === true,
     };
 
     let lastError = null;
@@ -1131,6 +1133,7 @@
         game_state: state,
         game_version: 0,
         dice_roll_mode: state.diceRollMode === "manual" ? "manual" : "auto",
+        doubling_cube: state.cubeMode === "doubling-cube-v1",
       })
       .select("id,game_version")
       .maybeSingle();

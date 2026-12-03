@@ -464,6 +464,7 @@
 <script src="opening-turn.js"></script>
 <script src="fair-dice-crypto.js"></script>
 <script src="individual-opening.js"></script>
+<script src="doubling-cube.js"></script>
 <script src="fair-dice.js"></script>
 <script src="game-verifier.js"></script>
 <script src="roll-proof-transfer.js"></script>
@@ -704,14 +705,15 @@ function fullBoardRender() {
 function renderBar() {
   const bar = document.querySelector('#board > .bar');
   if (!bar) return;
-  bar.innerHTML = '';
+  bar.querySelectorAll('.bar-stack').forEach(stack => stack.remove());
   const entries = state.viewColor === 'dark' ? ['white', 'dark'] : ['dark', 'white'];
   entries.forEach(color => {
     const point = NarduGame.barPoint(color);
     const count = state.bar?.[color] || 0;
     const holder = document.createElement('div');
-    holder.className = `bar-stack ${color}`;
+    holder.className = `bar-stack ${color} ${entries.indexOf(color) ? 'bar-bottom' : 'bar-top'}`;
     holder.dataset.point = point;
+    holder.style.setProperty('--bar-step', `${Math.min(5, Math.max(0, (bar.clientHeight * .22 - 36) / 14))}px`);
     if (state.selected === point) holder.classList.add('selected');
 
     const stack = document.createElement('div');

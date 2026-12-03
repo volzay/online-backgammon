@@ -3,6 +3,8 @@ const http = require("http");
 const path = require("path");
 const crypto = require("crypto");
 const { URL } = require("url");
+const { isDeepStrictEqual } = require("node:util");
+const Cube = require("./doubling-cube");
 
 const HOST = process.env.HOST || "127.0.0.1";
 const PORT = Number(process.env.PORT || 4177);
@@ -421,6 +423,7 @@ function publicRoom(room, includePassword = false, viewerGuestId = "") {
       : "",
     variant: room.variant,
     rollMode: room.rollMode === "manual" ? "manual" : "auto",
+    doublingCube: room.doublingCube === true,
     access: room.access,
     status: room.status,
     allowSpectators: Boolean(room.allowSpectators),
@@ -1357,6 +1360,7 @@ function forceNetworkLoss(room, loserColor, now = Date.now()) {
   state.winner = winnerColor;
   state.resultType = null;
   state.phase = "over";
+  if (state.cube) state.cube.pending = null;
   state.finishedAt ||= now;
   state.networkLoss = {
     loserColor,
@@ -1562,7 +1566,8 @@ function checkerCountFor(gameState, color) {
   return total;
 }
 
-function validatePublishedGameState(gameState) {
+function validatePublishedGameState(gameState, previous = null) {
+  try { Cube.assert(gameState); } catch { return "Некорректное состояние куба удвоения."; }
   if (
     !gameState
     || typeof gameState !== "object"
@@ -1604,7 +1609,16 @@ function validatePublishedGameState(gameState) {
     const conceded = Boolean(gameState.networkLoss) || history.some(item => (
       item && (item.resign || item.networkLoss || item.leave || item.timeout)
     ));
-    if (!borneOffWin && !conceded) {
+    let cubeDrop = false;
+    if (Cube.uses(gameState) && previous && history[0]?.cubeAction === 'drop') {
+      try {
+        const expected = JSON.parse(JSON.stringify(previous));
+        if (!expected.winner) Cube.apply(expected, 'drop', history[0].color, history[0].at);
+        cubeDrop = ['points','bar','off','dice','rolled','phase','turn','winner','resultType','history','cube']
+          .every(key => isDeepStrictEqual(expected[key], gameState[key]));
+      } catch { /* An unconfirmed offer cannot award a result. */ }
+    }
+    if (!borneOffWin && !conceded && !cubeDrop) {
       return "Победа не подтверждена позицией на доске.";
     }
   }
@@ -1616,7 +1630,7 @@ function archiveReasonForRoom(room) {
   const latest = Array.isArray(game.history) ? game.history[0] : null;
   if (room.closedByAdmin || game.adminClosed) return "admin_closed";
   if (room.networkLoss || game.networkLoss || latest?.networkLoss) return "network_loss";
-  if (latest?.resign) return "resignation";
+  if (latest?.resign || latest?.cubeAction === "drop") return "resignation";
   if (latest?.leave) return "player_leave";
   return "finished";
 }
@@ -2665,6 +2679,7 @@ async function handleApi(req, res, url) {
         botOwnerTokenHash: sha256(ownerToken),
         botDifficulty: state.botDifficulty,
         rollMode: state.diceRollMode === "manual" ? "manual" : "auto",
+        doublingCube: state.cubeMode === "doubling-cube-v1",
         variant: state.variant,
         access: "open",
         password: "",
@@ -2738,6 +2753,7 @@ async function handleApi(req, res, url) {
         opponent: "player",
         variant: body.variant === "short" ? "short" : "long",
         rollMode: body.rollMode === "manual" ? "manual" : "auto",
+        doublingCube: body.doublingCube === true,
         access,
         password,
         status: "waiting",
@@ -2811,9 +2827,13 @@ async function handleApi(req, res, url) {
         });
         return;
       }
-      const stateError = validatePublishedGameState(body.state);
+      const stateError = validatePublishedGameState(body.state, room.gameState);
       if (stateError) {
         sendJson(res, 422, { error: stateError, version: currentVersion });
+        return;
+      }
+      if (Cube.uses(body.state) !== (room.doublingCube === true)) {
+        sendJson(res, 422, { error: "Нельзя менять выбор куба удвоения в созданной игре.", version: currentVersion });
         return;
       }
       const neuralRoom = room.botDifficulty === NEURAL_BOT_DIFFICULTY || isNeuralBotState(room.gameState);

@@ -94,6 +94,8 @@ window.NarduController = (function () {
   let botLearningRecordedKey = null;
   let rematchRestartToken = null;
   let gameOverActionStarted = null;
+  let cubeBusy = false;
+  let cubeBotResponseTimer = null;
   let botTurnActive = false;
   let botTurnGeneration = 0;
   let botTurnPlanPromise = null;
@@ -181,6 +183,13 @@ window.NarduController = (function () {
   let gameplaySoundBusyUntil = 0;
   const UI_TEXT = {
     ru: {
+      doubling_cube: 'Куб удвоения', cube_off: 'Без куба', cube_on: 'С кубом',
+      cube_roll_hint: 'С кубом перед броском нужно выбрать: удвоить или бросить кубики.',
+      cube_offer: 'Предложить удвоение', cube_take: 'Принять куб удвоения', cube_drop: 'Сдаться',
+      cube_wait: 'Соперник решает, принять ли куб удвоения', cube_prompt: 'Соперник предлагает куб удвоения',
+      cube_points: 'Очки', cube_stake: 'Ставка', cube_crawford: 'Кроуфорд: куб недоступен в этой партии',
+      cube_owner: 'Владелец куба', cube_center: 'Куб в центре', cube_before_roll: 'Предложите удвоение или бросьте кубики',
+
       bot_easy: 'Бот лёгкий',
       bot_medium: 'Бот средний',
       bot_hard: 'Бот сложный',
@@ -283,6 +292,13 @@ window.NarduController = (function () {
       pips_done: '{pips} пипов пройдено',
     },
     en: {
+      doubling_cube: 'Doubling cube', cube_off: 'Without cube', cube_on: 'With cube',
+      cube_roll_hint: 'With the cube, choose to double or roll before each turn.',
+      cube_offer: 'Offer a double', cube_take: 'Accept doubling cube', cube_drop: 'Resign',
+      cube_wait: 'Your opponent is deciding whether to accept the cube', cube_prompt: 'Your opponent offers a double',
+      cube_points: 'Points', cube_stake: 'Stake', cube_crawford: 'Crawford: no doubling in this game',
+      cube_owner: 'Cube owner', cube_center: 'Centered cube', cube_before_roll: 'Offer a double or roll the dice',
+
       bot_easy: 'Easy bot',
       bot_medium: 'Medium bot',
       bot_hard: 'Hard bot',
@@ -1042,12 +1058,19 @@ window.NarduController = (function () {
       clearSelection();
     } else if (mode === 'bot') {
       adoptBotIdentity(state);
-      persistBotGameConfig(roomCode, url);
     }
     if (!practiceMode && opts.matchScore && !restoredState) {
       state.matchScore = normalizedMatchScore({ ...opts.matchScore, recordedWinner: null });
     }
+    if (!restoredState && !practiceMode && (opts.doublingCube === true
+      || url.searchParams.get('doublingCube') === 'true' || storedBotConfig?.doublingCube === true || storedBotConfig?.doublingCube === 'yes')) {
+      window.NarduCube.initialize(state, opts.previousCubeState);
+    }
+    cubeBusy = false;
+    if (cubeBotResponseTimer) clearTimeout(cubeBotResponseTimer);
+    cubeBotResponseTimer = null;
     attachRuntimeStateFields(roomCode);
+    if (mode === 'bot') persistBotGameConfig(roomCode, url);
     longBotExperienceStartupPending = opts.skipAutoStart !== true;
     if (mode === 'bot' && variant === 'long'
       && (botDifficulty === 'hard' || botDifficulty === 'hard-neuro')) {
@@ -1177,6 +1200,7 @@ window.NarduController = (function () {
       if (generation !== botAnalysisStartupGeneration || code !== remoteCode) return;
       roomDiceRollMode = room.rollMode === 'manual' ? 'manual' : 'auto';
       state.diceRollMode = roomDiceRollMode;
+      if (room.doublingCube && !room.gameInitialized && state.phase === 'opening') window.NarduCube.initialize(state);
       if(roomDiceRollMode==='manual'&&window.NARDU_ENV?.fairDiceUrl){
         if(!window.NarduIndividualOpening)throw new Error('Individual opening dice unavailable');
         if(!room.gameInitialized&&state.phase==='opening'&&!state.history.length){
@@ -1594,6 +1618,7 @@ window.NarduController = (function () {
       botName: opponentName,
       botRating: opponentRating,
       rollMode: state?.diceRollMode === 'manual' ? 'manual' : 'auto',
+      doublingCube: window.NarduCube?.uses(state) === true,
       updatedAt: new Date().toISOString(),
     };
     if (window.NarduApp?.persistBotGameConfig) {
@@ -1607,6 +1632,7 @@ window.NarduController = (function () {
     if (!url) return;
     url.searchParams.set('difficulty', botDifficulty);
     url.searchParams.set('rollMode', config.rollMode);
+    url.searchParams.set('doublingCube', String(config.doublingCube));
     url.searchParams.set('opp', opponentName);
     url.searchParams.set('oppR', String(opponentRating));
     if (url.href !== location.href) history.replaceState(null, '', url);
@@ -2858,6 +2884,7 @@ window.NarduController = (function () {
   /* ── dice & roll button rendering ─────────── */
   function renderDice() {
     renderRollButton();
+    renderCube();
     const row = document.getElementById('dice-row');
     if (!row) return;
     row.innerHTML = '';
@@ -2898,6 +2925,8 @@ window.NarduController = (function () {
       return;
     }
 
+    if (state.cube?.pending) { addDiceMessage(row, tr('cube_wait')); return; }
+    if (cubeRollChoiceRequired() && isMyTurn()) { addDiceMessage(row, tr(window.NarduCube.canOffer(state, mode === 'hotseat' ? state.turn : playerColor) ? 'cube_before_roll' : 'dice_manual_roll')); return; }
     if (state.phase === 'roll' || isRolling) {
       addDiceMessage(row, isMyTurn() ? tr(manualRollMode() && !isRolling ? 'dice_manual_roll' : 'dice_auto_roll') : tr('dice_opponent_turn'));
       return;
@@ -3029,6 +3058,8 @@ window.NarduController = (function () {
     if (fairDiceInFlight) return { text: lang() === 'en' ? 'Preparing and verifying the dice roll…' : 'Подготавливаем и проверяем бросок…', tone: 'waiting' };
     if (botAnalysisRestorePending) return { text: tr(botAnalysisRestoreError ? 'restore_failed' : 'preparing'), tone: 'waiting' };
     if (state.phase === 'waiting') return { text: tr('turn_waiting'), tone: 'waiting' };
+    if (state?.cube?.pending) return { text: tr('cube_wait'), tone: 'waiting' };
+    if (cubeRollChoiceRequired() && isMyTurn()) return { text: tr(window.NarduCube.canOffer(state, mode === 'hotseat' ? state.turn : playerColor) ? 'cube_before_roll' : 'dice_manual_roll'), tone: 'active' };
     if (state.phase === 'over' || state.winner) {
       return {
         text: state.winner
@@ -3142,6 +3173,10 @@ window.NarduController = (function () {
   function paintCardStats(selector, color) {
     const card = document.querySelector(selector);
     if (!card || !color) return;
+    if (window.NarduCube?.uses(state)) {
+      const label = card.querySelector('[data-i18n="stat_match"]');
+      if (label) label.textContent = tr('cube_points');
+    }
     const stats = {
       time: formatElapsed(turnClockMs(color)),
       onboard: String(onBoardCount(color)),
@@ -3293,6 +3328,7 @@ window.NarduController = (function () {
       if (item.waiting) {
         return historyMarkup(number, 'white', tr('history_room_created'), tr('history_code_wait', { code: item.roomCode || '—' }));
       }
+      if (item.cubeAction) return historyMarkup(number, item.color, tr('cube_' + ({offer:'offer',take:'take',drop:'drop'}[item.cubeAction] || 'offer')), `${turnName(item.color)} · ×${item.value}`);
       if (item.opening) {
         const rerollText = item.rerolls ? tr('history_rerolls', { count: item.rerolls }) : '';
         return historyMarkup(number, 'dark', tr('history_opening_roll'), `${item.hostName || sideName('white')} ${item.host} : ${item.guestName || sideName('dark')} ${item.guest} — ${tr('history_first_turn')}: ${turnName(item.winnerColor)}${rerollText}`, item.sha256, item);
@@ -3389,7 +3425,7 @@ window.NarduController = (function () {
 
   /* ── helpers ──────────────────────────────── */
   function isMyTurn() {
-    if (roomSettingsPending || spectatorMode || remoteResignation || botAnalysisRestorePending || fairDiceError || (typeof botPlannerError !== 'undefined' && botPlannerError)) return false;
+    if (cubeBusy || state?.cube?.pending || roomSettingsPending || spectatorMode || remoteResignation || botAnalysisRestorePending || fairDiceError || (typeof botPlannerError !== 'undefined' && botPlannerError)) return false;
     if (mode === 'hotseat') return true;
     return state.turn === playerColor;
   }
@@ -3689,12 +3725,121 @@ window.NarduController = (function () {
   }
 
   /* ── user actions ─────────────────────────── */
+  function cubeRollChoiceRequired() {
+    return window.NarduCube?.uses(state) && state.phase === 'roll'
+      && (mode !== 'bot' || state.turn === playerColor);
+  }
+
+  function cubeInteractive() {
+    return !spectatorMode && !cubeBusy && !roomSettingsPending && !botAnalysisRestorePending
+      && !fairDiceError && !remoteResignation && !botPlannerError && !isRolling && !isAnimating
+      && !isChainingMove && !waitingForLongBotExperience();
+  }
+
+  async function actOnCube(action, color = playerColor) {
+    if (!cubeInteractive() || !window.NarduCube?.uses(state)) return;
+    if (mode !== 'hotseat' && color !== playerColor && mode !== 'bot') return;
+    cubeBusy = true;
+    const generation = botAnalysisStartupGeneration;
+    try {
+      if (autoRollTimer) clearTimeout(autoRollTimer);
+      autoRollTimer = null;
+      window.NarduCube.apply(state, action, color);
+      undoStack = [];
+      clearSelection();
+      render();
+      persistRoomSnapshot();
+      if (state.winner) { onGameOver(); return; }
+      await publishRemoteState({ force: true });
+    } catch (error) {
+      await handleFairDiceFailure(error);
+    } finally {
+      if (generation === botAnalysisStartupGeneration) {
+        cubeBusy = false;
+        render();
+        ensureAutoProgress(600);
+      }
+    }
+  }
+
+  function scheduleCubeBotResponse() {
+    if (mode !== 'bot' || cubeBotResponseTimer || cubeBusy || !state?.cube?.pending
+      || state.cube.pending.to === playerColor || botAnalysisRestorePending || fairDiceError) return;
+    const startedAt = state.startedAt;
+    cubeBotResponseTimer = schedule(() => {
+      cubeBotResponseTimer = null;
+      if (state.startedAt !== startedAt || !state.cube?.pending) return;
+      const color = NarduGame.opponentOf(playerColor);
+      const action = window.NarduCube.botAction(state, color, NarduGame);
+      if (action) void actOnCube(action, color);
+    }, 650);
+  }
+
+  function renderCube() {
+    const board = document.getElementById('board'), bar = board?.querySelector(':scope > .bar');
+    if (!bar) return;
+    const enabled = window.NarduCube?.uses(state) === true;
+    board.classList.toggle('has-doubling-cube', enabled);
+    let button = bar.querySelector('.doubling-cube');
+    if (!enabled) { button?.remove(); document.getElementById('cube-offer-dialog')?.remove(); return; }
+    if (!button) {
+      button = document.createElement('button'); button.type = 'button'; button.className = 'doubling-cube';
+      button.addEventListener('click', () => void actOnCube('offer', mode === 'hotseat' ? state.turn : playerColor));
+      bar.appendChild(button);
+    }
+    const cube = state.cube;
+    button.textContent = cube.value === 1 ? '64' : String(cube.value);
+    button.dataset.value = String(cube.value);
+    button.dataset.owner = cube.owner || 'center';
+    button.style.setProperty('--cube-position', '50%');
+    if (cube.owner) {
+      const home = NarduGame.pathFor(cube.owner, state)[23];
+      const point = board.querySelector(`.point[data-point="${home}"]`);
+      if (point) {
+        const rect = point.getBoundingClientRect(), br = bar.getBoundingClientRect();
+        button.style.setProperty('--cube-position', rect.top + rect.height / 2 < br.top + br.height / 2 ? '32%' : '68%');
+      }
+    }
+    const color = mode === 'hotseat' ? state.turn : playerColor;
+    const available = cubeInteractive() && window.NarduCube.canOffer(state, color);
+    button.disabled = !available;
+    button.title = cube.crawford ? tr('cube_crawford') : available ? tr('cube_offer')
+      : cube.pending ? tr('cube_wait') : cube.owner ? `${tr('cube_owner')}: ${sideName(cube.owner)}` : tr('cube_center');
+    button.setAttribute('aria-label', `${button.title}. ${tr('cube_stake')}: ${cube.value}`);
+    const recipient = cube.pending && !spectatorMode && (mode === 'hotseat' || cube.pending.to === playerColor);
+    let dialog = document.getElementById('cube-offer-dialog');
+    if (!recipient) { dialog?.remove(); return; }
+    if (!dialog) {
+      dialog = document.createElement('div'); dialog.id = 'cube-offer-dialog'; dialog.className = 'cube-dialog-backdrop';
+      dialog.innerHTML = '<section class="cube-dialog" role="alertdialog" aria-modal="true" aria-labelledby="cube-dialog-title" aria-describedby="cube-dialog-stake"><h2 id="cube-dialog-title"></h2><p id="cube-dialog-stake"></p><div class="cube-dialog-actions"><button type="button" data-cube-action="take"></button><button type="button" data-cube-action="drop"></button></div></section>';
+      dialog.addEventListener('click', e => {
+        const action = e.target.closest('[data-cube-action]')?.dataset.cubeAction;
+        if (action) void actOnCube(action, state.cube.pending.to);
+      });
+      dialog.addEventListener('keydown', e => {
+        if (e.key === 'Escape') e.preventDefault();
+        if (e.key === 'Tab') {
+          const buttons = [...dialog.querySelectorAll('button')];
+          if (e.shiftKey && document.activeElement === buttons[0]) { e.preventDefault(); buttons[1].focus(); }
+          else if (!e.shiftKey && document.activeElement === buttons[1]) { e.preventDefault(); buttons[0].focus(); }
+        }
+      });
+      document.body.appendChild(dialog);
+      dialog.querySelector('button').focus();
+    }
+    dialog.querySelector('h2').textContent = tr('cube_prompt');
+    dialog.querySelector('p').textContent = `${tr('cube_stake')}: ${cube.value} → ${cube.pending.value}. ${tr('cube_drop')}: ${cube.value}.`;
+    dialog.querySelectorAll('[data-cube-action]').forEach(b => {
+      b.textContent = tr(b.dataset.cubeAction === 'take' ? 'cube_take' : 'cube_drop'); b.disabled = !cubeInteractive();
+    });
+  }
+
   function manualRollMode() {
     return !practiceMode && (mode === 'remote' ? roomDiceRollMode : state?.diceRollMode) === 'manual';
   }
 
   function canManualRoll() {
-    if (!manualRollMode() || spectatorMode || roomSettingsPending || botAnalysisRestorePending
+    if ((!manualRollMode() && !cubeRollChoiceRequired()) || cubeBusy || state?.cube?.pending || spectatorMode || roomSettingsPending || botAnalysisRestorePending
       || fairDiceError || remoteResignation || botPlannerError || !state || state.winner
       || isRolling || isAnimating || isChainingMove || waitingForLongBotExperience()) return false;
     if (state.phase === 'opening') {
@@ -3709,7 +3854,7 @@ window.NarduController = (function () {
     const button = document.getElementById('roll-btn');
     if (!button) return;
     const retry = roomSettingsPending && roomSettingsError && !spectatorMode;
-    button.hidden = !retry && (!manualRollMode() || spectatorMode);
+    button.hidden = !retry && ((!manualRollMode() && !cubeRollChoiceRequired()) || spectatorMode);
     button.disabled = retry ? false : !canManualRoll();
     const label = button.querySelector('[data-roll-label]');
     if (label) label.textContent = tr(retry ? 'retry_settings' : isRolling ? 'roll_dice_busy'
@@ -3809,7 +3954,7 @@ window.NarduController = (function () {
 
   function scheduleAutoRoll(ms = 200) {
     if (practiceMode && practiceGuidePaused()) return;
-    if (botAnalysisRestorePending || state.phase !== 'roll' || state.phase === 'over' || isRolling || autoRollTimer) return;
+    if (cubeBusy || state?.cube?.pending || cubeRollChoiceRequired() || botAnalysisRestorePending || state.phase !== 'roll' || state.phase === 'over' || isRolling || autoRollTimer) return;
     if (mode === 'remote' && !isMyTurn()) return;
     if (roomSettingsPending || (manualRollMode() && (mode !== 'bot' || isMyTurn()))) return;
     autoRollTimer = schedule(() => {
@@ -3867,7 +4012,8 @@ window.NarduController = (function () {
   }
 
   function ensureAutoProgress(ms = 200) {
-    if (roomSettingsPending) return;
+    if (roomSettingsPending || cubeBusy) return;
+    if (state?.cube?.pending) { scheduleCubeBotResponse(); return; }
     if (typeof botPlannerError !== 'undefined' && botPlannerError) return;
     if (fairDiceError || remoteResignation) return;
     if (botAnalysisRestorePending || !state || state.phase === 'waiting' || state.phase === 'over' || state.winner) return;
@@ -3902,7 +4048,7 @@ window.NarduController = (function () {
 
   async function openingRoll() {
     if(window.NarduIndividualOpening?.uses(state))return;
-    if (roomSettingsPending) return;
+    if (roomSettingsPending || cubeBusy) return;
     if (typeof botPlannerError !== 'undefined' && botPlannerError) return;
     if (botAnalysisRestorePending || waitingForLongBotExperience() || state.phase !== 'opening' || isRolling) return;
     if (mode === 'remote' && !isRemoteHost()) return;
@@ -4116,7 +4262,11 @@ window.NarduController = (function () {
   async function autoRoll() {
     if (roomSettingsPending || spectatorMode || (mode === 'remote' && !isMyTurn())) return;
     if (typeof botPlannerError !== 'undefined' && botPlannerError) return;
-    if (botAnalysisRestorePending || state.phase !== 'roll' || isRolling) return;
+    if (cubeBusy || state.cube?.pending || botAnalysisRestorePending || state.phase !== 'roll' || isRolling) return;
+    if (mode === 'bot' && !isMyTurn()) {
+      const action = window.NarduCube?.botAction(state, state.turn, NarduGame);
+      if (action) { await actOnCube(action, state.turn); return; }
+    }
     const rollingTurn = state.turn;
     const startedAt = state.startedAt;
     const generation = botAnalysisStartupGeneration;
@@ -5069,6 +5219,7 @@ window.NarduController = (function () {
     state.winner = winner;
     state.resultType = null;
     state.phase = 'over';
+    if (state.cube) state.cube.pending = null;
     state.finishedAt ||= Date.now();
     state.history.unshift({
       resign: true,
@@ -5097,6 +5248,7 @@ window.NarduController = (function () {
     state.winner = winner;
     state.resultType = null;
     state.phase = 'over';
+    if (state.cube) state.cube.pending = null;
     state.finishedAt ||= Date.now();
     state.history.unshift({
       leave: true,
@@ -6162,7 +6314,7 @@ window.NarduController = (function () {
     }
     const matchScore = normalizedMatchScore(state.matchScore);
     if (matchScore.recordedWinner !== state.winner) {
-      matchScore[state.winner] = (matchScore[state.winner] || 0) + 1;
+      matchScore[state.winner] = (matchScore[state.winner] || 0) + (window.NarduCube?.points(state) || 1);
       matchScore.recordedWinner = state.winner;
       state.matchScore = matchScore;
     }
@@ -6459,7 +6611,8 @@ window.NarduController = (function () {
     const subline = mode === 'hotseat'
       ? tr('pips_done', { pips: state.score[state.winner] })
       : `vs ${localizedName(opponentName)} · ${state.score.white}–${state.score.dark}`;
-    const resultBlock = resultLabel ? `<div class="go-result">${resultLabel}</div>` : '';
+    const resultBlock = (resultLabel ? `<div class="go-result">${resultLabel}</div>` : '')
+      + (window.NarduCube?.uses(state) ? `<div class="go-result">${tr('cube_stake')}: ×${state.cube.value} · +${window.NarduCube.points(state)} ${tr('cube_points').toLowerCase()}</div>` : '');
     const ratingBlock = (rating?.rating !== null && rating?.rating !== undefined) ? `
       <div class="go-rating">
         <span class="go-r-num">${rating.rating}</span>
@@ -6571,6 +6724,8 @@ window.NarduController = (function () {
     }
     const nextMatchScore = normalizedMatchScore(state.matchScore);
     const nextRollMode = manualRollMode() ? 'manual' : 'auto';
+    const nextCubeMode = window.NarduCube?.uses(state) === true;
+    const previousCubeState = nextCubeMode ? JSON.parse(JSON.stringify(state)) : null;
     nextMatchScore.recordedWinner = null;
     clearRoomSnapshots();
     document.getElementById('game-over')?.remove();
@@ -6583,6 +6738,8 @@ window.NarduController = (function () {
         opponentRating,
         difficulty: botDifficulty,
         rollMode: nextRollMode,
+        doublingCube: nextCubeMode,
+        previousCubeState,
         variant,
         playerColor,
         matchScore: nextMatchScore,

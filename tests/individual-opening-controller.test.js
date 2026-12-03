@@ -2,12 +2,12 @@
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
 const Individual=require('../individual-opening'),{rules}=require('../lib/fair-dice-rules');
 const source=fs.readFileSync(require.resolve('../game-controller'),'utf8'),clone=x=>JSON.parse(JSON.stringify(x));
-const actions=source.slice(source.indexOf('function manualRollMode()'),source.indexOf('function finishOpeningRollAnimation('));
+const actions=source.slice(source.indexOf('function cubeRollChoiceRequired()'),source.indexOf('function finishOpeningRollAnimation('));
 const progress=source.slice(source.indexOf('function ensureAutoProgress('),source.indexOf('async function openingRoll('));
 function rig(mode,color){
  const state=Individual.initialize(clone(rules.initialState('long'))),calls=[],scheduled=[],label={},button={querySelector:()=>label};
  state.diceRollMode='manual';
- const c=vm.createContext({state,mode,playerColor:color,window:{NarduIndividualOpening:Individual},practiceMode:false,
+ const c=vm.createContext({cubeBusy:false,state,mode,playerColor:color,window:{NarduIndividualOpening:Individual},practiceMode:false,
   roomDiceRollMode:'manual',roomSettingsPending:false,roomSettingsError:false,botAnalysisRestorePending:false,spectatorMode:false,
   fairDiceError:'',remoteResignation:null,botPlannerError:'',isRolling:false,isAnimating:false,isChainingMove:false,remoteVersion:1,
   individualRollIntent:null,autoRollTimer:null,NarduGame:{opponentOf:x=>x==='white'?'dark':'white'},

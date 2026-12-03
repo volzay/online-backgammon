@@ -64,7 +64,7 @@ async function waitForServer() {
   throw new Error(`server did not start in time\n${serverStartDiagnostics()}`);
 }
 
-async function createRoom() {
+async function createRoom(options = {}) {
   roomCounter += 1;
   const guestProof = `gproof:${createHash("sha256").update(`anti-cheat:${roomCounter}`).digest("hex")}`;
   const guestId = `guest:sha256:${createHash("sha256")
@@ -78,6 +78,7 @@ async function createRoom() {
       "x-guest-proof": guestProof,
     },
     body: JSON.stringify({
+      ...options,
       hostName: `Tester${roomCounter}`,
       hostUserId: guestId,
       hostRatingEligible: false,
@@ -283,4 +284,18 @@ test("preserves a complete voice chat payload beyond the former 1.5 MB limit", a
   const body = await response.json();
   assert.equal(body.message.audioData.length, audioData.length);
   assert.equal(body.message.audioData, audioData);
+});
+
+
+test("cube drop needs a saved offer and preserves every checker in the fallback server", async () => {
+  const Cube = require('../doubling-cube');
+  const code = await createRoom({doublingCube:true});
+  const state = Cube.initialize(game.initialState('long'));state.phase='roll';state.turn='white';
+  assert.equal((await putGame(code,state,0)).status,200);
+  const fake = JSON.parse(JSON.stringify(state));fake.phase='over';fake.winner='white';
+  fake.history=[{cubeAction:'drop',color:'dark',winnerColor:'white',value:1}];
+  assert.equal((await putGame(code,fake,1)).status,422);
+  Cube.apply(state,'offer','white');assert.equal((await putGame(code,state,1)).status,200);
+  Cube.apply(state,'drop','dark');assert.equal(state.off.white,0);
+  assert.equal((await putGame(code,state,2)).status,200);
 });
