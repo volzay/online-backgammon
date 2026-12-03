@@ -25,7 +25,7 @@
   .online-players-status { margin: 12px 0 0; font-size: 12px; }
   .game-invitations[hidden] { display: none; }
   .game-invitations { margin-bottom: 14px; }
-  .game-invitation-dialog { width: min(420px, calc(100vw - 28px)); color: var(--ink); }
+  .game-invitation-dialog { width: min(420px, calc(100vw - 28px)); max-height: calc(100dvh - 28px); overflow-y: auto; color: var(--ink); }
   .game-invitation-dialog::backdrop { background: rgb(0 0 0 / .55); }
   .game-invitation-dialog fieldset { margin: 12px 0 18px; padding: 0; border: 0; }
   .game-invitation-dialog label { display: block; padding: 6px 0; }
@@ -400,6 +400,22 @@
       <legend data-i18n="game_variant">Вид нард</legend>
       <label><input type="radio" name="variant" value="long" checked autofocus> <span data-i18n="long_backgammon">Длинные нарды</span></label>
       <label><input type="radio" name="variant" value="short"> <span data-i18n="short_backgammon">Короткие нарды</span></label>
+    </fieldset>
+    <fieldset>
+      <legend data-i18n="dice_roll_mode">Бросок кубиков</legend>
+      <label><input type="radio" name="rollMode" value="auto" checked> <span data-i18n="dice_roll_auto">Автоматически</span></label>
+      <label><input type="radio" name="rollMode" value="manual"> <span data-i18n="dice_roll_manual">По кнопке</span></label>
+    </fieldset>
+    <fieldset>
+      <legend data-i18n="doubling_cube">Куб удвоения</legend>
+      <label><input type="radio" name="doublingCube" value="no" checked> <span data-i18n="cube_off">Без куба</span></label>
+      <label><input type="radio" name="doublingCube" value="yes"> <span data-i18n="cube_on">С кубом</span></label>
+      <small data-i18n="cube_roll_hint">С кубом перед броском нужно выбрать: удвоить или бросить кубики.</small>
+    </fieldset>
+    <fieldset>
+      <legend data-i18n="spectator_access">Зрители</legend>
+      <label><input type="radio" name="allowSpectators" value="no" checked> <span data-i18n="spectators_denied">Запретить</span></label>
+      <label><input type="radio" name="allowSpectators" value="yes"> <span data-i18n="spectators_allowed">Разрешить</span></label>
     </fieldset>
     <p class="create-error" id="game-invitation-error" role="status" hidden></p>
     <div class="game-invitation-actions">
@@ -1899,11 +1915,17 @@
     invitationError.hidden = true;
     const submit = invitationForm.querySelector('[type="submit"]');
     submit.disabled = true;
-    const variant = new FormData(invitationForm).get('variant');
+    const values = new FormData(invitationForm);
+    const variant = values.get('variant');
+    const settings = {
+      rollMode: values.get('rollMode'),
+      doublingCube: values.get('doublingCube') === 'yes',
+      allowSpectators: values.get('allowSpectators') === 'yes',
+    };
     try {
       if (!(await ensureLobbyCleanup())?.ok) throw new Error(tt('err_session'));
       if (!isLobbyActionCurrent(generation)) return;
-      const result = await window.NarduGameInvitations.send(invitationTarget, variant);
+      const result = await window.NarduGameInvitations.send(invitationTarget, variant, settings);
       if (result.room_code) pendingInvitationRoomCodes.add(result.room_code);
       if (isLobbyActionCurrent(generation) && !(await enterInvitationRoom(result.room_code, true, generation))) {
         invitationError.textContent = tt('game_invitation_room_failed');

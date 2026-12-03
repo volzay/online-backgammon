@@ -153,11 +153,56 @@ test('the invitation client sends the selected rules and answers by exact invita
   assert.deepEqual(calls, [
     ['list_lobby_game_invitations', undefined],
     ['list_lobby_invite_targets', undefined],
-    ['send_lobby_game_invitation', { p_target: 'recipient-2', p_variant: 'short' }],
-    ['send_lobby_game_invitation', { p_target: 'recipient-3', p_variant: 'long' }],
+    ['send_lobby_game_invitation', { p_target: 'recipient-2', p_variant: 'short', p_roll_mode: 'auto', p_doubling_cube: false, p_allow_spectators: false }],
+    ['send_lobby_game_invitation', { p_target: 'recipient-3', p_variant: 'long', p_roll_mode: 'auto', p_doubling_cube: false, p_allow_spectators: false }],
     ['answer_lobby_game_invitation', { p_invitation_id: 'invite-1', p_accept: true }],
     ['answer_lobby_game_invitation', { p_invitation_id: 'invite-2', p_accept: false }],
   ]);
+});
+
+for (const variant of ['long', 'short']) for (const rollMode of ['auto', 'manual'])
+for (const doublingCube of [false, true]) for (const allowSpectators of [false, true])
+test(`invitation options reach RPC: ${variant} ${rollMode} cube=${doublingCube} spectators=${allowSpectators}`, async () => {
+  const { invitations, calls } = harness(async () => ({ data: { incoming: [], outgoing: [] } }));
+  await invitations.send('own-test-recipient', variant, { rollMode, doublingCube, allowSpectators });
+  assert.deepEqual(calls.at(-1), ['send_lobby_game_invitation', {
+    p_target: 'own-test-recipient', p_variant: variant, p_roll_mode: rollMode,
+    p_doubling_cube: doublingCube, p_allow_spectators: allowSpectators,
+  }]);
+});
+
+test('the recipient sees dice, cube and spectator settings before accepting', async () => {
+  const h = harness(async () => ({ data: { incoming: [{ id: 'own-test', nickname: 'Sender', variant: 'short',
+    roll_mode: 'manual', doubling_cube: true, allow_spectators: true }], outgoing: [] } }));
+  await flush();
+  const text = h.notice().textContent;
+  for (const key of ['short_backgammon', 'dice_roll_manual', 'cube_on', 'spectator_access', 'spectators_allowed']) assert(text.includes(key), key);
+});
+
+for (const selected of [
+  { variant: 'long', rollMode: 'auto', doublingCube: 'no', allowSpectators: 'no' },
+  { variant: 'short', rollMode: 'manual', doublingCube: 'yes', allowSpectators: 'yes' },
+]) test(`the invitation form submits its selected ${selected.variant} settings`, async () => {
+  const lobby = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+  const start = lobby.indexOf("  invitationForm?.addEventListener('submit'");
+  const end = lobby.indexOf("  invitationDialog?.querySelector('[data-invitation-cancel]')", start);
+  assert(start >= 0 && end > start);
+  let submitHandler; const sent = [], button = {};
+  const invitations = { send: async (...args) => { sent.push(args); return { room_code: 'TEST-INVT' }; } };
+  const context = {
+    invitationForm: { addEventListener: (_, fn) => { submitHandler = fn; }, querySelector: () => button },
+    invitationBusy: false, invitationTarget: 'own-recipient', joinRequestPending: false, createRequestPending: false,
+    invitationError: {}, pendingInvitationRoomCodes: new Set(), window: { NarduGameInvitations: invitations }, NarduGameInvitations: invitations,
+    beginLobbyAction: () => 1, ensureLobbyCleanup: async () => ({ ok: true }), isLobbyActionCurrent: () => true,
+    enterInvitationRoom: async () => true, tt: key => key, gameInvitationMessage: (_, fallback) => fallback,
+    FormData: class { get(key) { return selected[key]; } },
+  };
+  vm.runInNewContext(lobby.slice(start, end), context);
+  await submitHandler({ preventDefault() {} });
+  assert.deepEqual(JSON.parse(JSON.stringify(sent)), [['own-recipient', selected.variant, {
+    rollMode: selected.rollMode, doublingCube: selected.doublingCube === 'yes', allowSpectators: selected.allowSpectators === 'yes',
+  }]]);
+  assert.equal(button.disabled, false); assert.equal(context.invitationBusy, false);
 });
 
 const shortInvite = { id: 'invite-1', nickname: '<img src=x>', variant: 'short' };
