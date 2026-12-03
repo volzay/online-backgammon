@@ -166,7 +166,7 @@ test('waiting-room invitation contains a join deep link and never puts its passw
 test('the match-to-five display remains wired to the persisted rematch score', () => {
   assert.match(room, /data-stat="match"/);
   assert.match(controller, /function formatMatchScore\(color\)/);
-  assert.match(controller, /return `\$\{score\[color\] \|\| 0\}\/\$\{score\.target\}`/);
+  assert.match(controller, /return score.target < 0 \? '' : `\$\{score\[color\] \|\| 0\}\/\$\{score\.target\}`/);
   const Cube = require('../doubling-cube');
   const run = new Function('state', 'window', `
     const mode = 'bot'; function syncTurnClock() {}

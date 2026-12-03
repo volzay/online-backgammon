@@ -43,6 +43,19 @@ function initial(mode = 'remote', variant = 'long') {
   return Object.assign(clone(rules.initialState(variant)), { mode, roomCode: CODE, startedAt: 1789689600000 });
 }
 
+for (const matchTarget of [null, 9]) test(`HTTP initialization respects the authoritative points limit ${matchTarget}`, async t => {
+  class TargetStore extends MemoryStore {
+    async getRoom(...args) { return { ...await super.getRoom(...args), matchTarget }; }
+  }
+  const store = new TargetStore(null), h = await harness(t, { store });
+  const state = Opening.initialize(initial()); state.matchScore.target = matchTarget === null ? -1 : matchTarget;
+  const forged = clone(state); forged.matchScore.target = 5;
+  const rejected = await h.request('/state', { code: CODE, version: 0, state: forged });
+  assert.equal(rejected.status, 422); assert.equal(rejected.data.code, 'fair_match_score_invalid');
+  const accepted = await h.request('/state', { code: CODE, version: 0, state });
+  assert.equal(accepted.status, 200); assert.equal(store.state.matchScore.target, state.matchScore.target);
+});
+
 class MemoryStore {
   constructor(state = initial()) {
     this.state = state;

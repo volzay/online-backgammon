@@ -273,6 +273,12 @@
         <small data-i18n="cube_roll_hint">С кубом перед броском нужно выбрать: удвоить или бросить кубики.</small>
       </div>
 
+      <div class="create-field create-match-target-field">
+        <label for="create-match-target" data-i18n="match_target_label">До скольких очков</label>
+        <input id="create-match-target" name="matchTarget" type="number" min="1" max="100" step="1" inputmode="numeric" placeholder="Без лимита" data-i18n-ph="match_unlimited" aria-describedby="create-match-target-hint" />
+        <small id="create-match-target-hint" data-i18n="match_target_hint">Оставьте поле пустым, чтобы играть без лимита очков.</small>
+      </div>
+
       <div class="create-field" data-access-settings>
         <label data-i18n="access">Доступ</label>
         <div class="choice-grid two">
@@ -838,6 +844,7 @@
       variant: room.variant || 'long',
       opponent: 'player',
       access: room.access || 'open',
+      matchTarget: String(room.matchTarget === null ? -1 : room.matchTarget ?? 5),
     });
     if (isHost) params.set('host', '1');
     else params.set('guest', '1');
@@ -868,6 +875,7 @@
       botRating: Number(room.guestRating || botRatings[difficulty]),
       rollMode: room.rollMode === 'manual' ? 'manual' : 'auto',
       doublingCube: room.doublingCube === true,
+      matchTarget: room.matchTarget,
       updatedAt: new Date().toISOString(),
     };
     NarduApp.persistBotGameConfig(settings);
@@ -879,6 +887,7 @@
       oppR: String(settings.botRating),
       rollMode: settings.rollMode,
       doublingCube: String(settings.doublingCube),
+      matchTarget: String(settings.matchTarget === null ? -1 : settings.matchTarget ?? 5),
       variant: settings.variant,
       opponent: 'bot',
       access: 'open',
@@ -1006,6 +1015,7 @@
       variant: room.variant || 'long',
       opponent: 'player',
       access: room.access || 'open',
+      matchTarget: String(room.matchTarget === null ? -1 : room.matchTarget ?? 5),
     });
     location.href = 'room.html?' + params.toString();
     return true;
@@ -1220,6 +1230,7 @@
   const createGamePanel = document.getElementById('create-game-panel');
   const createGameForm = document.getElementById('create-game-form');
   const createPassword = document.getElementById('create-password');
+  const createMatchTarget = document.getElementById('create-match-target');
   const createSummary = document.getElementById('create-game-summary');
   const createError = document.getElementById('create-game-error');
   const createSubmit = createGameForm.querySelector('.create-submit');
@@ -1238,6 +1249,7 @@
     allowSpectators: 'no',
     rollMode: 'auto',
     doublingCube: 'no',
+    matchTarget: null,
   };
   const botRatings = { easy: 900, medium: 1200, hard: 1500, 'hard-neuro': 1500 };
   let createRequestPending = false;
@@ -1298,6 +1310,7 @@
       labelFor(variantLabelKeys, createState.variant),
       tt(createState.rollMode === 'manual' ? 'dice_roll_manual' : 'dice_roll_auto'),
       tt(createState.doublingCube === 'yes' ? 'cube_on' : 'cube_off'),
+      createMatchTarget.value.trim() ? tt('match_to').replace('{target}', createMatchTarget.value) : tt('match_unlimited'),
       showAccessSettings ? labelFor(accessLabelKeys, createState.access) : null,
       showAccessSettings ? tt(createState.allowSpectators === 'yes' ? 'spectators_allowed' : 'spectators_denied') : null,
     ].filter(Boolean);
@@ -1358,8 +1371,16 @@
     });
   });
 
+  createMatchTarget.addEventListener('input', () => { createError.textContent = ''; syncCreatePanel(); });
+
   createGameForm.addEventListener('submit', async (e) => {
     e.preventDefault();
+    const targetInput = createMatchTarget.value.trim();
+    const target = targetInput === '' ? null : Number(targetInput);
+    if (createMatchTarget.validity.badInput || (target !== null && (!Number.isInteger(target) || target < 1 || target > 100))) {
+      createError.textContent = tt('match_target_invalid'); createMatchTarget.focus(); return;
+    }
+    createState.matchTarget = target;
     if (createState.opponent === 'bot' && !canCreateBotDifficulty(createState.difficulty, createState.variant)) {
       createError.textContent = tt(createState.difficulty === 'hard-neuro'
         ? 'bot_neuro_gate_closed' : 'bot_neuro_long_only');
@@ -1437,6 +1458,7 @@
         difficulty: createState.difficulty,
         rollMode: createState.rollMode,
         doublingCube: createState.doublingCube === 'yes',
+        matchTarget: createState.matchTarget === null ? -1 : createState.matchTarget,
       });
       location.href = 'room.html?' + params.toString();
       return;
@@ -1467,6 +1489,7 @@
         access: createState.access,
         rollMode: createState.rollMode,
         doublingCube: createState.doublingCube === 'yes',
+        matchTarget: createState.matchTarget,
         allowSpectators: createState.allowSpectators === 'yes',
         password: createState.access === 'closed' ? password : '',
       });
@@ -1501,6 +1524,7 @@
       variant: room.variant,
       opponent: 'player',
       access: room.access,
+      matchTarget: String(room.matchTarget === null ? -1 : room.matchTarget ?? 5),
     });
     location.href = 'room.html?' + params.toString();
   });
