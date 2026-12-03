@@ -189,6 +189,7 @@ window.NarduController = (function () {
       cube_wait: 'Соперник решает, принять ли куб удвоения', cube_prompt: 'Соперник предлагает куб удвоения',
       cube_points: 'Очки', cube_stake: 'Ставка', cube_crawford: 'Кроуфорд: куб недоступен в этой партии',
       cube_owner: 'Владелец куба', cube_center: 'Куб в центре', cube_before_roll: 'Предложите удвоение или бросьте кубики',
+      cube_dead: 'Удвоение недоступно: ставки {value} уже достаточно для победы в матче до {target} очков.',
 
       bot_easy: 'Бот лёгкий',
       bot_medium: 'Бот средний',
@@ -298,6 +299,7 @@ window.NarduController = (function () {
       cube_wait: 'Your opponent is deciding whether to accept the cube', cube_prompt: 'Your opponent offers a double',
       cube_points: 'Points', cube_stake: 'Stake', cube_crawford: 'Crawford: no doubling in this game',
       cube_owner: 'Cube owner', cube_center: 'Centered cube', cube_before_roll: 'Offer a double or roll the dice',
+      cube_dead: 'Doubling is unavailable: the current stake of {value} already suffices to win this match to {target}.',
 
       bot_easy: 'Easy bot',
       bot_medium: 'Medium bot',
@@ -2926,7 +2928,7 @@ window.NarduController = (function () {
     }
 
     if (state.cube?.pending) { addDiceMessage(row, tr('cube_wait')); return; }
-    if (cubeRollChoiceRequired() && isMyTurn()) { addDiceMessage(row, tr(window.NarduCube.canOffer(state, mode === 'hotseat' ? state.turn : playerColor) ? 'cube_before_roll' : 'dice_manual_roll')); return; }
+    if (cubeRollChoiceRequired() && isMyTurn()) { addDiceMessage(row, cubeRollPrompt()); return; }
     if (state.phase === 'roll' || isRolling) {
       addDiceMessage(row, isMyTurn() ? tr(manualRollMode() && !isRolling ? 'dice_manual_roll' : 'dice_auto_roll') : tr('dice_opponent_turn'));
       return;
@@ -3059,7 +3061,7 @@ window.NarduController = (function () {
     if (botAnalysisRestorePending) return { text: tr(botAnalysisRestoreError ? 'restore_failed' : 'preparing'), tone: 'waiting' };
     if (state.phase === 'waiting') return { text: tr('turn_waiting'), tone: 'waiting' };
     if (state?.cube?.pending) return { text: tr('cube_wait'), tone: 'waiting' };
-    if (cubeRollChoiceRequired() && isMyTurn()) return { text: tr(window.NarduCube.canOffer(state, mode === 'hotseat' ? state.turn : playerColor) ? 'cube_before_roll' : 'dice_manual_roll'), tone: 'active' };
+    if (cubeRollChoiceRequired() && isMyTurn()) return { text: cubeRollPrompt(), tone: 'active' };
     if (state.phase === 'over' || state.winner) {
       return {
         text: state.winner
@@ -3730,6 +3732,22 @@ window.NarduController = (function () {
       && (mode !== 'bot' || state.turn === playerColor);
   }
 
+  function cubeDeadReason(color) {
+    const cube = state?.cube, score = state?.matchScore;
+    if (!window.NarduCube?.uses(state) || !cube || !score || cube.pending || cube.crawford
+      || (color !== 'white' && color !== 'dark')
+      || (cube.owner !== null && cube.owner !== color)
+      || score[color] + cube.value < score.target) return '';
+    return tr('cube_dead', { value: cube.value, target: score.target });
+  }
+
+  function cubeRollPrompt() {
+    const color = mode === 'hotseat' ? state.turn : playerColor;
+    if (window.NarduCube.canOffer(state, color)) return tr('cube_before_roll');
+    const reason = state.cube.crawford ? tr('cube_crawford') : cubeDeadReason(color);
+    return reason ? `${reason} ${tr('dice_manual_roll')}` : tr('dice_manual_roll');
+  }
+
   function cubeInteractive() {
     return !spectatorMode && !cubeBusy && !roomSettingsPending && !botAnalysisRestorePending
       && !fairDiceError && !remoteResignation && !botPlannerError && !isRolling && !isAnimating
@@ -3804,7 +3822,8 @@ window.NarduController = (function () {
     const available = cubeInteractive() && window.NarduCube.canOffer(state, color);
     button.disabled = !available;
     button.title = cube.crawford ? tr('cube_crawford') : available ? tr('cube_offer')
-      : cube.pending ? tr('cube_wait') : cube.owner ? `${tr('cube_owner')}: ${sideName(cube.owner)}` : tr('cube_center');
+      : cube.pending ? tr('cube_wait') : cubeDeadReason(color)
+        || (cube.owner ? `${tr('cube_owner')}: ${sideName(cube.owner)}` : tr('cube_center'));
     button.setAttribute('aria-label', `${button.title}. ${tr('cube_stake')}: ${cube.value}`);
     const recipient = cube.pending && !spectatorMode && (mode === 'hotseat' || cube.pending.to === playerColor);
     let dialog = document.getElementById('cube-offer-dialog');
