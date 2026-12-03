@@ -2374,7 +2374,7 @@ window.NarduController = (function () {
     try {
       if (window.NarduRooms?.configured?.()) {
         const data = await window.NarduRooms.putGameState(remoteCode, payload, version);
-        if (Number.isFinite(data.version)) remoteVersion = data.version;
+        if (Number.isFinite(data.version)) remoteVersion = Math.max(remoteVersion, data.version);
         return;
       }
       const response = await fetch(`/api/rooms/${encodeURIComponent(remoteCode)}/game`, {
@@ -2386,7 +2386,7 @@ window.NarduController = (function () {
         body: JSON.stringify({ state: payload, version }),
       });
       const data = await response.json().catch(() => ({}));
-      if (response.ok && Number.isFinite(data.version)) remoteVersion = data.version;
+      if (response.ok && Number.isFinite(data.version)) remoteVersion = Math.max(remoteVersion, data.version);
     } catch (error) {
       if (error?.status === 409) {
         const rejectedState = state;

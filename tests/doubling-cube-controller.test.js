@@ -107,3 +107,12 @@ test('a checker animation that was interrupted by a cube response cannot apply i
  vm.runInContext(fn,c);c.animateMove(1,2,()=>moves++);c.botAnalysisStartupGeneration++;
  finish();await new Promise(setImmediate);assert.equal(moves,0);assert.equal(c.state,state);
 });
+
+test('a delayed roll acknowledgement cannot move the client version behind an already received cube offer',async()=>{
+ const fn=source.slice(source.indexOf('  async function publishRemoteStateNow('),source.indexOf('  async function verifyRestoredFairDiceState('));
+ let release;const result=new Promise(resolve=>release=resolve);
+ const c=vm.createContext({mode:'remote',remoteCode:'TEST-CUBE',remoteVersion:1,isApplyingRemote:false,
+  window:{NarduRooms:{configured:()=>true,putGameState:()=>result}}});
+ vm.runInContext(fn,c);const sent=c.publishRemoteStateNow({phase:'move'});
+ c.remoteVersion=3;release({version:2});await sent;assert.equal(c.remoteVersion,3);
+});
