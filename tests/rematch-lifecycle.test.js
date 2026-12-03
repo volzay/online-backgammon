@@ -299,7 +299,7 @@ function finishedGameContext({
   const source = fs.readFileSync(path.join(ROOT, "game-controller.js"), "utf8")
     .replace(
       "    preferredMoveAction,\n  };",
-      "    preferredMoveAction,\n    __test: { onGameOver, resignGame, publishBotAnalysisState },\n  };",
+      "    preferredMoveAction,\n    __test: { onGameOver, resignGame, publishBotAnalysisState, receiveRemoteRematch, pollRemoteState },\n  };",
     );
   vm.runInContext(source, context, { filename: "game-controller.js" });
 
@@ -337,6 +337,83 @@ function finishedGameContext({
     releaseArchive,
   };
 }
+
+test('another game does not enter waiting after the opponent has left', async () => {
+  const h = finishedGameContext({ mode: 'remote' });
+  await new Promise(resolve => setTimeout(resolve, 20));
+  const state = h.controller.getState(), calls = [], writes = h.roomCalls.putCalls;
+  h.context.window.NarduRooms.rematchAction = async (code, action, data) => {
+    calls.push({code, action, data});
+    return { startedAt: state.startedAt, available: false, leftPlayers: {dark: true}, rematch: null };
+  };
+  await h.document.getElementById('go-again').click();
+  assert.equal(calls.length, 1); assert.equal(calls[0].action, 'request');
+  assert.equal(calls[0].data.startedAt, state.startedAt);
+  assert.equal(state.rematch.status, 'unavailable');
+  assert.equal(h.document.getElementById('go-again'), null);
+  assert.equal(h.roomCalls.putCalls, writes, 'no fabricated pending board publication');
+});
+
+test('a pending request stops waiting when metadata changes at the same board version', async () => {
+  const h = finishedGameContext({ mode: 'remote' });
+  await new Promise(resolve => setTimeout(resolve, 20));
+  const state = h.controller.getState();
+  state.rematch = {id: 'request-1', status: 'pending', requestedBy: 'white'};
+  h.controller.__test.receiveRemoteRematch({startedAt: state.startedAt, available: true, rematch: state.rematch});
+  h.context.window.NarduRooms.getGameState = async () => ({state,version: 0,
+    rematchControl: {startedAt: state.startedAt,available: false,leftPlayers:{dark:true},rematch:state.rematch}});
+  await h.controller.__test.pollRemoteState({force: true});
+  assert.equal(state.rematch.status, 'unavailable');
+  assert.equal(h.document.getElementById('rematch-yes'), null);
+  assert.equal(h.document.getElementById('go-again'), null);
+  assert(h.document.getElementById('go-lobby'));
+});
+
+test('old rematch metadata cannot cancel a different game', () => {
+  const h = finishedGameContext({mode: 'remote'}), state = h.controller.getState();
+  state.rematch = {id: 'current',status: 'pending',requestedBy: 'white'};
+  assert.equal(h.controller.__test.receiveRemoteRematch({startedAt: state.startedAt - 1,available:false}),false);
+  assert.equal(state.rematch.id, 'current');
+});
+
+test('a valid incoming next game removes the previous result and waiting overlay', () => {
+  const h = finishedGameContext({mode:'remote'}), before=h.controller.getState();
+  assert(h.document.getElementById('game-over'));
+  const next=h.context.NarduGame.initialState('long');
+  Object.assign(next,{startedAt:before.startedAt+1,roomCode:'TEST-RM1',mode:'remote',phase:'move',turn:'dark',dice:[1,2],rolled:[1,2]});
+  h.controller.receiveRemoteState(next,100);
+  assert.equal(h.document.getElementById('game-over'),null);
+  assert.equal(h.controller.getState().startedAt,next.startedAt);
+});
+
+test('a failed availability check does not create an endless waiting request', async () => {
+  const h = finishedGameContext({mode: 'remote'});
+  await new Promise(resolve => setTimeout(resolve,20));
+  h.context.window.NarduRooms.rematchAction = async () => { throw new Error('offline'); };
+  await h.document.getElementById('go-again').click();
+  assert.notEqual(h.controller.getState().rematch?.status, 'pending');
+  assert(h.document.getElementById('go-again'));
+  assert.match(h.document.getElementById('game-over').innerHTML,/Не удалось проверить повторную игру/);
+});
+
+for (const fails of [false,true]) test(`completed remote lobby exit records departure before navigation; failure=${fails}`, async () => {
+  const source = fs.readFileSync(path.join(ROOT,'room.html'),'utf8');
+  const fn = source.slice(source.indexOf('async function leaveToLobby('),source.indexOf('window.NarduRoom ='));
+  const calls = [], location = {href: 'room.html'}, state = {phase:'over',winner:'white',startedAt:1234};
+  let release; const gate = new Promise(resolve => { release = resolve; });
+  const context = {location,practiceRoom:false,isSpectatorRoom:false,presenceTimer:null,spectatorTimer:null,
+    roomCode:'TEST-EXIT',stopWaitingRoomWatchForExit(){},cancelPresenceHeartbeatRequest(){},
+    clearInterval(){},setTimeout,clearTimeout,isActiveRemoteRoom:()=>true,t:k=>k,
+    NarduApp:{redirectForAuthError:()=>false},showNetworkPanel:()=>calls.push('error'),
+    window:{NarduController:{getState:()=>state},NarduRooms:{rematchAction:async (...args)=>{
+      calls.push(JSON.parse(JSON.stringify(args))); await gate; if(fails)throw new Error('offline'); return {available:false};
+    }}}};
+  vm.createContext(context);vm.runInContext(fn,context);
+  const leaving=context.leaveToLobby({immediate:true});
+  assert.equal(location.href,'room.html'); assert.deepEqual(calls[0],['TEST-EXIT','leave',{startedAt:1234}]);
+  release(); await leaving;
+  assert.equal(location.href,fails?'room.html':'index.html'); assert.equal(calls.includes('error'),fails);
+});
 
 for (const mode of ['bot', 'remote']) test(`${mode} rematch keeps the selected manual dice timing`, async () => {
   const context = controllerContext();

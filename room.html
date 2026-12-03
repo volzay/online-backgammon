@@ -1793,6 +1793,24 @@ async function leaveToLobby({ immediate = false } = {}) {
     location.href = 'index.html';
     return;
   }
+  const completed = window.NarduController?.getState?.();
+  if (!isSpectatorRoom && completed?.winner && completed.phase === 'over'
+    && window.NarduRooms?.rematchAction && isActiveRemoteRoom()) {
+    let leaveTimeout;
+    try {
+      await Promise.race([
+        window.NarduRooms.rematchAction(roomCode, 'leave', { startedAt: completed.startedAt }),
+        new Promise((_, reject) => { leaveTimeout = setTimeout(() => reject(new Error('Rematch leave timed out')), 5000); }),
+      ]);
+      location.href = 'index.html';
+      return true;
+    } catch (error) {
+      if (NarduApp.redirectForAuthError?.(error)) return;
+      showNetworkPanel({ title: t('network_loss_title'), text: t('server_unreachable_text') });
+      return false;
+    } finally { clearTimeout(leaveTimeout); }
+    return;
+  }
   if (immediate) {
     location.href = 'index.html';
     return;

@@ -1450,6 +1450,20 @@
     return canonicalNeuralBotState(JSON.parse(JSON.stringify(state)), metadata);
   }
 
+  async function rematchAction(code, action, { startedAt, requestId = null } = {}) {
+    const normalizedCode = normalizeCode(code);
+    if (!Number.isSafeInteger(startedAt) || startedAt <= 0) throw roomError("Не удалось определить завершённую партию.", 409);
+    if (!configured()) return apiJson(`/api/rooms/${encodeURIComponent(normalizedCode)}/rematch`, {
+      method: 'POST', body: JSON.stringify({ action, startedAt, requestId }),
+    });
+    const client = await supabase();
+    const { data, error } = await client.rpc('room_rematch_action', {
+      p_room_code: normalizedCode, p_started_at: startedAt, p_action: action, p_request_id: requestId,
+    });
+    if (error) throw supabaseError(error, 'Could not update rematch participation.');
+    return data;
+  }
+
   async function getGameState(code, options = {}) {
     const { signal, contextOnly = false } = options;
     throwIfAborted(signal);
@@ -1508,7 +1522,12 @@
       if (!metadata) throw roomError("Версия нейробота в сохранённой партии не поддерживается.", 409);
       neuralBotMetadataByRoom.set(normalizedCode, metadata);
     }
-    return { state: contextOnly ? null : data.game_state || null, version: Number(data.game_version || 0),
+    let rematchControl;
+    if (!contextOnly && data.game_state?.mode === 'remote' && data.game_state?.phase === 'over' && data.game_state.winner) {
+      try { rematchControl = await rematchAction(normalizedCode, 'status', { startedAt: data.game_state.startedAt }); }
+      catch { /* Board/result recovery remains available during a metadata retry. */ }
+    }
+    return { ...(rematchControl ? { rematchControl } : {}), state: contextOnly ? null : data.game_state || null, version: Number(data.game_version || 0),
       ...(contextOnly ? { variant: data.variant } : {}),
       fairDice: fairDicePolicies.get(normalizedCode) || { required: false } };
   }
@@ -2208,7 +2227,11 @@
       });
     }
     if ((await fairDicePolicy(normalizedCode))?.required) {
-      return fairDiceJson('leave', { code: normalizedCode });
+      const result = await fairDiceJson('leave', { code: normalizedCode });
+      if (result.state?.mode === 'remote' && result.state.winner) {
+        await rematchAction(normalizedCode, 'leave', { startedAt: result.state.startedAt });
+      }
+      return result;
     }
     const { client, authUser, guest } = await roomClientContext();
     const identity = playerIdentity(authUser);
@@ -2430,6 +2453,7 @@
     closeOwnLobbyRooms,
     closeOwnWaitingRooms,
     getGameState,
+    rematchAction,
     fairDiceConfigured,
     fairDicePolicy,
     requestFairDice,

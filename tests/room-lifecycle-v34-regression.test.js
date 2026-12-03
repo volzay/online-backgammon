@@ -755,6 +755,7 @@ test('a waiting-host timeout queues an exact retry and still reaches the lobby',
   });
   const location = { href: 'room.html?room=WAIT-ROOM' };
   const context = {
+    window: {},
     localStorage,
     location,
     console: { warn() {} },
@@ -827,6 +828,7 @@ test('choosing the lobby permanently disarms an in-flight waiting-room join redi
   const clearedIntervals = [];
   const location = { href: 'room.html?waiting=1&room=RACE-ROOM' };
   const context = {
+    window: {},
     localStorage,
     location,
     console: { warn() {} },

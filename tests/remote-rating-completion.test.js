@@ -53,6 +53,7 @@ function controllerHarness(options = {}) {
     normalizedMatchScore: value => value,
     wait: async () => {},
     console: { warn: () => {} },
+    document: { getElementById: () => null },
     window: { NarduRooms: options.rooms },
   });
   vm.runInContext('function remoteStatePayload() { return { ...state }; }', context);
