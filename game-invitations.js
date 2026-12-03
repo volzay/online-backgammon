@@ -117,9 +117,15 @@
     const status = statusKey ? t(statusKey) : '';
     if (inbox.status.textContent !== status) inbox.status.textContent = status;
     inbox.status.hidden = !statusKey;
-    const cards = new Map(snapshot.incoming.map(({ id, nickname, variant }) => {
+    const cards = new Map(snapshot.incoming.map(({ id, nickname, variant, roll_mode, doubling_cube, allow_spectators }) => {
       const card = inbox.cards.get(id) || invitationCard(id);
-      const label = `${nickname} · ${t(variant === 'short' ? 'short_backgammon' : 'long_backgammon')}`;
+      const parts = [nickname, t(variant === 'short' ? 'short_backgammon' : 'long_backgammon')];
+      if (roll_mode === 'auto' || roll_mode === 'manual') {
+        parts.push(t(roll_mode === 'manual' ? 'dice_roll_manual' : 'dice_roll_auto'),
+          t(doubling_cube ? 'cube_on' : 'cube_off'),
+          `${t('spectator_access')}: ${t(allow_spectators ? 'spectators_allowed' : 'spectators_denied')}`);
+      }
+      const label = parts.join(' · ');
       if (card.label.textContent !== label) card.label.textContent = label;
       for (const [index, key] of ['game_invitation_accept', 'game_invitation_decline'].entries()) {
         const button = card.buttons[index];
@@ -246,7 +252,10 @@
   const answer = (id, accept) => rpc('answer_lobby_game_invitation', { p_invitation_id: id, p_accept: accept });
   window.NarduGameInvitations = {
     listTargets: () => rpc('list_lobby_invite_targets'),
-    send: (target, variant) => rpc('send_lobby_game_invitation', { p_target: target, p_variant: variant }),
+    send: (target, variant, settings = {}) => rpc('send_lobby_game_invitation', {
+      p_target: target, p_variant: variant, p_roll_mode: settings.rollMode ?? 'auto',
+      p_doubling_cube: settings.doublingCube === true, p_allow_spectators: settings.allowSpectators === true,
+    }),
     answer,
     isAnswering: () => answering,
     setBeforeAccept: callback => { beforeAccept = callback; },
