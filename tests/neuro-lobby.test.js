@@ -25,7 +25,7 @@ function element(dataset = {}) {
   const classes = new Set();
   const attributes = new Map();
   return {
-    dataset, hidden: false, disabled: false, value: '', textContent: '', handlers: {},
+    dataset, hidden: false, disabled: false, value: '', validity: { badInput: false }, textContent: '', handlers: {},
     classList: {
       add(value) { classes.add(value); },
       remove(value) { classes.delete(value); },
@@ -50,7 +50,7 @@ function harness({ cleanup } = {}) {
     ['rollMode', 'auto'], ['rollMode', 'manual'],
   ].map(([createOption, value]) => element({ createOption, value }));
   const ids = new Map();
-  for (const id of ['create-game-panel', 'create-game-form', 'create-password', 'create-game-summary', 'create-game-error', 'join-code-panel', 'join-code-form', 'join-code', 'join-password', 'join-code-error']) {
+  for (const id of ['create-game-panel', 'create-game-form', 'create-password', 'create-match-target', 'create-game-summary', 'create-game-error', 'join-code-panel', 'join-code-form', 'join-code', 'join-password', 'join-code-error']) {
     ids.set(id, element());
   }
   const selectors = new Map();
@@ -111,6 +111,22 @@ function harness({ cleanup } = {}) {
     create() { return ids.get('create-game-form').handlers.submit({ preventDefault() {} }); },
   };
 }
+
+for (const value of ['', '9']) test(`bot creation persists the optional points target '${value}'`, async () => {
+  const h = harness(); h.click('opponent', 'bot');
+  h.ids.get('create-match-target').value = value;
+  await h.create();
+  const target = value ? 9 : null;
+  assert.equal(h.persisted[0].matchTarget, target);
+  assert.equal(new URL(h.context.location.href, 'https://portal.example/').searchParams.get('matchTarget'), String(target ?? -1));
+});
+
+for (const value of ['0', '101', '1.5']) test(`invalid points target '${value}' is rejected before creating a game`, async () => {
+  const h = harness(); h.click('opponent', 'bot'); h.ids.get('create-match-target').value = value;
+  await h.create();
+  assert.equal(h.persisted.length, 0); assert.equal(h.context.location.href, '');
+  assert.equal(h.cleanupCalls, 0); assert.equal(h.ids.get('create-game-error').textContent, 'match_target_invalid');
+});
 
 test('portal keeps the neural identity but hides new-game selection until its strength gate passes', () => {
   for (const difficulty of ['easy', 'medium', 'hard', 'hard-neuro']) {
