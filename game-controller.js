@@ -2651,6 +2651,7 @@ window.NarduController = (function () {
       matchScore: normalizedMatchScore(nextState.matchScore || previousMatchScore),
     };
     state = remoteState;
+    if (cubeChanged && roomSettingsPending) void loadRoomRollMode(botAnalysisStartupGeneration);
     if (!state.winner && state.startedAt !== previousStartedAt) {
       document.getElementById('game-over')?.remove();
       rematchActionFailed = false; rematchActionBusy = false; gameOverActionStarted = null;
