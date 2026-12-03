@@ -123,6 +123,7 @@ function rig(method, { mode = 'bot', persistProof = () => true, persistCheckpoin
     randomHex: legacy('legacy-seed'), sha256Hex: legacy('legacy-hash'),
     diceValuesFromHash: legacy('legacy-dice'),
   };
+  Object.assign(context, { cubeBusy: false, cubeRollChoiceRequired: () => false });
   vm.createContext(context);
   vm.runInContext(sources, context, { filename: 'game-controller.js extracted live dice functions' });
   return { context, calls, layer, authoritative, requested, run: () => context[method]() };
@@ -216,6 +217,7 @@ test('healthy roll and bot scheduling use short fixed pauses independent of arch
       scheduleBotTurn(ms) { scheduled.push({ callback: () => {}, ms }); },
       scheduleOpeningTurnRoll() {}, persistRoomSnapshot() {}, console,
       schedule(callback, ms) { scheduled.push({ callback, ms }); return scheduled.length; } };
+    Object.assign(context, { cubeBusy: false, cubeRollChoiceRequired: () => false });
     vm.createContext(context);
     vm.runInContext(source, context);
     context.ensureAutoProgress();
@@ -251,6 +253,7 @@ test('bot player auto-end keeps a brief undo opportunity inside the 1.5 second r
     PLAYER_AUTO_END_UNDO_MS: 550,
     NarduGame: { hasAnyMoves: () => false },
     schedule(callback, ms) { scheduled.push(ms); return scheduled.length; }, endTurnUser() {} };
+  Object.assign(context, { cubeBusy: false, cubeRollChoiceRequired: () => false });
   vm.createContext(context);
   vm.runInContext(extractFunction('function maybeScheduleAutoEndTurn('), context);
   context.maybeScheduleAutoEndTurn();
@@ -281,6 +284,7 @@ test('live bot checkpoints retain the proof journal but exclude heavyweight trai
     mode: 'bot', variant: 'long', remoteCode: 'TEST-ROOM', botDifficulty: 'hard',
     opponentName: 'Сложный бот', playerColor: 'white', JSON: guardedJson, Date, window: {},
   };
+  Object.assign(context, { cubeBusy: false, cubeRollChoiceRequired: () => false });
   vm.createContext(context);
   vm.runInContext([
     'function remoteStatePayload(', 'function stampBotAnalysisPayload(',

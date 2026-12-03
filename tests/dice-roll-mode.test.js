@@ -2,12 +2,12 @@
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
 const Opening=require('../opening-turn'),{rules,validateTransition}=require('../lib/fair-dice-rules');
 const source=fs.readFileSync(require.resolve('../game-controller'),'utf8'),clone=x=>JSON.parse(JSON.stringify(x));
-const actions=source.slice(source.indexOf('function manualRollMode()'),source.indexOf('function finishOpeningRollAnimation('));
+const actions=source.slice(source.indexOf('function cubeRollChoiceRequired()'),source.indexOf('function finishOpeningRollAnimation('));
 const progress=source.slice(source.indexOf('function ensureAutoProgress('),source.indexOf('async function openingRoll('));
 function rig({mode='bot',variant='long',rollMode='manual',turn='white'}={}){
  const calls=[],scheduled=[],label={},button={querySelector:()=>label};
  const state=clone(rules.initialState(variant));state.diceRollMode=rollMode;state.phase='roll';state.turn=turn;
- const c=vm.createContext({state,mode,window:{},practiceMode:false,roomDiceRollMode:rollMode,playerColor:'white',
+ const c=vm.createContext({cubeBusy:false,state,mode,window:{},practiceMode:false,roomDiceRollMode:rollMode,playerColor:'white',
   roomSettingsPending:false,roomSettingsError:false,botAnalysisRestorePending:false,spectatorMode:false,
   fairDiceError:'',remoteResignation:null,botPlannerError:'',isRolling:false,isAnimating:false,isChainingMove:false,
   autoRollTimer:null,OPENING_RESULT_PAUSE_MS:200,document:{getElementById:()=>button},tr:x=>x,

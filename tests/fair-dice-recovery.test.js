@@ -145,6 +145,7 @@ function rig(method, { mode = 'bot', persistProof = () => true } = {}) {
     randomHex: legacy('legacy-seed'), sha256Hex: legacy('legacy-hash'),
     diceValuesFromHash: legacy('legacy-dice'),
   };
+  Object.assign(context, { cubeBusy: false, cubeRollChoiceRequired: () => false });
   vm.createContext(context);
   vm.runInContext(sources, context, { filename: 'game-controller.js extracted live dice functions' });
   return { context, calls, layer, authoritative, requested, run: () => context[method]() };

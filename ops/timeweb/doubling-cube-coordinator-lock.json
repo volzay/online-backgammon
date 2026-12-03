@@ -1,0 +1,57 @@
+{
+  "baseImage": "online-backgammon-fair-dice:manual-opening-recovery-eddf9886",
+  "baseImageId": "sha256:4cc4c5defb39669c4f9a16b892fdd49e4d65b15073857c59cb275e75e91a12ee",
+  "composeSha256": "28e5f2e03daf618e3861504ada5373c6f65af6c06164fb7a1c227777a41b6c16",
+  "files": {
+    "doubling-cube.js": "b21db2c1c81a7b78fbc595c4abf082208684227d56b9a389eb1a7bc92eff21d2",
+    "lib/fair-dice-rules.js": "9a54197d4fdfac0797e7dc9aa6df03cd31d5bd428e1077aff196a8fcb4293e6d",
+    "lib/fair-dice-service.js": "f4a29cf6a0e66de2baef557e72821a1f3ab365da0154aa3c3524b447f800f83d"
+  },
+  "migration": {
+    "path": "supabase/doubling-cube-v1.sql",
+    "sha256": "43d11ca211e88f8f582ba38132ae0e8fdd179623b060b6fe2606331bfe0c2594"
+  },
+  "preserved": {
+    "fair-dice.js": "1768b43f9c62fc30ce521599d12fe16658a184c34414bb7a6915549c6a3dcae0",
+    "game.js": "6561996b3d148e0a10a972347474c7be4332a891437e3d6565d36020f7520623",
+    "individual-opening.js": "fecee770d37b661111b31c7fa9003226a9b1a5553292f75e6e39b8a02b98ae61",
+    "lib/fair-dice-crypto-entry.mjs": "d2520a0ddb19e54b2927bed03204728f06943a9e94123b0638d918b893e24742",
+    "lib/fair-dice-supabase-store.js": "731815d2bf5a685b39638eb0053db7131c17fee05354a912126624fada3f309c",
+    "opening-turn.js": "2b0d14eae4c6882aa199cfcd3aaea81f26cbd85273cffd79afdb5d7100766e9d",
+    "package-lock.json": "b66e2874c1ca9868b7562f4e5b9ca60712457f7ba7b41a3a4241fe0db2122d08",
+    "package.json": "8dd2cac03a74b733bbb261ef5a0441172d377a6463e89207ad6378c05b1e2a9e",
+    "scripts/fair-dice-service.js": "56ff61a5a07e7548024f551ff5d87921f1bc13ef195fc24888fc1cc726938eb8"
+  },
+  "previousFiles": {
+    "lib/fair-dice-rules.js": "e8bc6f59d075fc957267f2de3fc3008cca96c755d41006744299e6444cee4405",
+    "lib/fair-dice-service.js": "93a3a1281d4452deadead2c2f811025e5930b52c3f4cdbeca27b9ef26ae7b321"
+  },
+  "schema": "doubling-cube-coordinator-v1",
+  "sourceFiles": {
+    "doubling-cube.js": "b21db2c1c81a7b78fbc595c4abf082208684227d56b9a389eb1a7bc92eff21d2",
+    "fair-dice.js": "1768b43f9c62fc30ce521599d12fe16658a184c34414bb7a6915549c6a3dcae0",
+    "game.js": "6561996b3d148e0a10a972347474c7be4332a891437e3d6565d36020f7520623",
+    "individual-opening.js": "fecee770d37b661111b31c7fa9003226a9b1a5553292f75e6e39b8a02b98ae61",
+    "lib/fair-dice-crypto-entry.mjs": "d2520a0ddb19e54b2927bed03204728f06943a9e94123b0638d918b893e24742",
+    "lib/fair-dice-rules.js": "9a54197d4fdfac0797e7dc9aa6df03cd31d5bd428e1077aff196a8fcb4293e6d",
+    "lib/fair-dice-service.js": "f4a29cf6a0e66de2baef557e72821a1f3ab365da0154aa3c3524b447f800f83d",
+    "lib/fair-dice-supabase-store.js": "731815d2bf5a685b39638eb0053db7131c17fee05354a912126624fada3f309c",
+    "lib/long-bot-expanded-study-confidence.js": "021a4c57c7ce44d62178d2b71b96e06963a5b2c4fd73ccad9053d05df9f7b660",
+    "lib/long-bot-fence-audit.js": "31cd096fb9c476d7fee8cc38e704a67a53450082ed58bcfced634fe96e023054",
+    "lib/long-bot-neural-v2.js": "022664ae69e55f4b659b9755c63a0c82718db4972c53a52213ca75dfee361d81",
+    "lib/long-bot-neural.js": "a46b184302d4b9bb2f8477d6f454b0cd2ceff0f06ff933d4ea59f28ae8976e3e",
+    "lib/long-bot-paired-confidence.js": "d216ba5c6a807ff6dd7e80857ab542d3dd8fb18b46036e4934593b7190d61fa6",
+    "lib/long-bot-paired-exact-confidence.js": "daaff4433707fe20b10b026f44311548b4e31d68ba8d255e84b1e64605709ea2",
+    "lib/long-bot-review-curriculum.js": "91efa5f07a2a088ed131b5b4233c32ae714fb2d7cd893c171a71b8018fc90700",
+    "lib/long-neural-artifact.js": "4e652161da0b17fbd23bf77c04a1c9161e9ef33d29ecca0e8504e943fa7fe9c5",
+    "lib/verify-presence.mjs": "393123830261efa2f067b33b701b3409f8651a241606d0358c6abb70b1ec4758",
+    "opening-turn.js": "2b0d14eae4c6882aa199cfcd3aaea81f26cbd85273cffd79afdb5d7100766e9d",
+    "ops/timeweb/fair-dice.Dockerfile": "3bbd4c8a87353e1f041e897e31093725b9c578008ac9837bb118d726e6e7ad82",
+    "ops/timeweb/fair-dice.compose.yml": "28e5f2e03daf618e3861504ada5373c6f65af6c06164fb7a1c227777a41b6c16",
+    "ops/timeweb/prepare-fair-dice-live-fixtures.js": "633038102054bda2398c19da5e0f1fb843340c704951f838e9accc01ea6acb90",
+    "package-lock.json": "490d8ccc4bea40d5583fc93bfdd2b9984f6382666f72fc44dbf4a4eb3bcc1922",
+    "package.json": "627a3f88b01886781977100f0e6662765dfec242555ec442fb5b1f14c27db449",
+    "scripts/fair-dice-live-canary.js": "c41bd6ec109b9f3458565d94a88fd255126a8db1ba22b1ddd8fdfa5ffe3fc899",
+    "scripts/fair-dice-service.js": "56ff61a5a07e7548024f551ff5d87921f1bc13ef195fc24888fc1cc726938eb8"
+  }
+}

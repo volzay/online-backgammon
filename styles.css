@@ -722,8 +722,8 @@ body::before {
   width: var(--checker-size);
   height: var(--checker-size);
 }
-.bar-stack:first-child .chk { top: calc(var(--bar-index, 0) * 8px); }
-.bar-stack:last-child .chk { bottom: calc(var(--bar-index, 0) * 8px); }
+.bar-stack.bar-top .chk { top: calc(var(--bar-index, 0) * 8px); }
+.bar-stack.bar-bottom .chk { bottom: calc(var(--bar-index, 0) * 8px); }
 .bar-stack.selected::before {
   content: "";
   position: absolute;
@@ -4421,3 +4421,23 @@ body.board-focus .game-turn-status {
   padding: 5px 9px;
   font-size: 11px;
 }
+
+/* The cube has its own lane, separate from captured checker stacks. */
+.board.has-doubling-cube { --board-bar-width: 62px; grid-template-columns: 1fr var(--board-bar-width) 1fr; }
+.has-doubling-cube > .bar { padding: 18px 2px; }
+.has-doubling-cube .bar-stack { min-height: 0; height: 22%; }
+.has-doubling-cube .bar-stack .stack { min-height: 0; height: 100%; }
+.has-doubling-cube .bar-stack .chk { width: min(var(--checker-size), 36px); height: min(var(--checker-size), 36px); }
+.has-doubling-cube .bar-top .chk { top: calc(var(--bar-index, 0) * var(--bar-step, 4px)); }
+.has-doubling-cube .bar-bottom .chk { bottom: calc(var(--bar-index, 0) * var(--bar-step, 4px)); }
+.doubling-cube { position: absolute; z-index: 5; top: var(--cube-position, 50%); left: 50%; transform: translate(-50%, -50%); width: 46px; height: 46px; padding: 0; border: 2px solid #806c45; border-radius: 9px; background: #fff3d4; color: #382a1a; font: 800 24px/1 system-ui; box-shadow: 0 3px 6px #0008, inset 0 1px 3px #fff; touch-action: manipulation; cursor: pointer; }
+.doubling-cube:disabled { opacity: 1; cursor: default; }
+.doubling-cube:enabled { outline: 2px solid var(--accent); outline-offset: 3px; }
+.doubling-cube:focus-visible { outline: 3px solid #fff; outline-offset: 4px; }
+.cube-dialog-backdrop { position: fixed; inset: 0; z-index: 1200; display: grid; place-items: center; padding: 20px; background: #000a; }
+.cube-dialog { width: min(440px, 100%); padding: 24px; border: 1px solid var(--accent); border-radius: 18px; background: var(--panel, #1d232b); color: var(--text, #fff); box-shadow: 0 18px 60px #0008; }
+.cube-dialog h2 { margin: 0 0 16px; font-size: 24px; }
+.cube-dialog-actions { display: grid; gap: 12px; margin-top: 20px; }
+.cube-dialog-actions button { min-height: 48px; padding: 10px 18px; border-radius: 12px; border: 1px solid var(--accent); background: var(--accent); color: #181818; font: 700 16px system-ui; cursor: pointer; }
+.cube-dialog-actions button:last-child { background: transparent; color: inherit; }
+@media (max-width: 600px) { .board.has-doubling-cube { --board-bar-width: 50px; } .doubling-cube { width: 44px; height: 44px; font-size: 22px; } }

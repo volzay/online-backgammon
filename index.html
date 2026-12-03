@@ -264,6 +264,15 @@
         </div>
       </div>
 
+      <div class="create-field">
+        <label data-i18n="doubling_cube">Куб удвоения</label>
+        <div class="choice-grid two">
+          <button class="choice-btn active" type="button" data-create-option="doublingCube" data-value="no" aria-pressed="true" data-i18n="cube_off">Без куба</button>
+          <button class="choice-btn" type="button" data-create-option="doublingCube" data-value="yes" aria-pressed="false" data-i18n="cube_on">С кубом</button>
+        </div>
+        <small data-i18n="cube_roll_hint">С кубом перед броском нужно выбрать: удвоить или бросить кубики.</small>
+      </div>
+
       <div class="create-field" data-access-settings>
         <label data-i18n="access">Доступ</label>
         <div class="choice-grid two">
@@ -857,6 +866,8 @@
       variant: room.variant || 'long',
       botName: room.guestName || tt(botNameKeys[difficulty]),
       botRating: Number(room.guestRating || botRatings[difficulty]),
+      rollMode: room.rollMode === 'manual' ? 'manual' : 'auto',
+      doublingCube: room.doublingCube === true,
       updatedAt: new Date().toISOString(),
     };
     NarduApp.persistBotGameConfig(settings);
@@ -866,6 +877,8 @@
       color: playerColor,
       opp: settings.botName,
       oppR: String(settings.botRating),
+      rollMode: settings.rollMode,
+      doublingCube: String(settings.doublingCube),
       variant: settings.variant,
       opponent: 'bot',
       access: 'open',
@@ -1224,6 +1237,7 @@
     access: 'open',
     allowSpectators: 'no',
     rollMode: 'auto',
+    doublingCube: 'no',
   };
   const botRatings = { easy: 900, medium: 1200, hard: 1500, 'hard-neuro': 1500 };
   let createRequestPending = false;
@@ -1283,6 +1297,7 @@
       createState.opponent === 'bot' ? labelFor(difficultyLabelKeys, createState.difficulty) : null,
       labelFor(variantLabelKeys, createState.variant),
       tt(createState.rollMode === 'manual' ? 'dice_roll_manual' : 'dice_roll_auto'),
+      tt(createState.doublingCube === 'yes' ? 'cube_on' : 'cube_off'),
       showAccessSettings ? labelFor(accessLabelKeys, createState.access) : null,
       showAccessSettings ? tt(createState.allowSpectators === 'yes' ? 'spectators_allowed' : 'spectators_denied') : null,
     ].filter(Boolean);
@@ -1421,6 +1436,7 @@
         access: 'open',
         difficulty: createState.difficulty,
         rollMode: createState.rollMode,
+        doublingCube: createState.doublingCube === 'yes',
       });
       location.href = 'room.html?' + params.toString();
       return;
@@ -1450,6 +1466,7 @@
         variant: createState.variant,
         access: createState.access,
         rollMode: createState.rollMode,
+        doublingCube: createState.doublingCube === 'yes',
         allowSpectators: createState.allowSpectators === 'yes',
         password: createState.access === 'closed' ? password : '',
       });

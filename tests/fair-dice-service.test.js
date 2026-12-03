@@ -760,3 +760,20 @@ for (const variant of ['long', 'short']) for (const mode of ['remote', 'bot']) {
     assert.equal(store.allocations, 2);
   });
 }
+
+test('doubling cube: HTTP offer/take/drop uses real actor, blocks reservations and keeps signed-roll nonces', async t => {
+  const Cube = require('../doubling-cube');
+  const state = Cube.initialize(initial()); state.phase='roll'; state.turn='white';
+  const store = new MemoryStore(state);
+  const h = await harness(t, { store });
+  const offered=clone(state);Cube.apply(offered,'offer','white');
+  let response=await h.request('/state',{code:CODE,version:0,state:offered});
+  assert.equal(response.status,200);
+  response=await h.request('/reserve',{code:CODE,label:'roll',color:'white'});
+  assert.equal(response.status,409);assert.equal(store.allocations,0);
+  const taken=clone(store.state);Cube.apply(taken,'take','dark');
+  response=await h.request('/state',{code:CODE,version:store.version,state:taken});
+  assert.equal(response.status,422);assert.equal(response.data.code,'fair_actor_forbidden');
+  response=await h.request('/state',{code:CODE,version:store.version,state:taken}, {headers:{authorization:'Bearer dark.test','content-type':'application/json',origin:ORIGIN}});
+  assert.equal(response.status,200);assert.equal(store.state.cube.owner,'dark');assert.equal(store.state.cube.value,2);
+});

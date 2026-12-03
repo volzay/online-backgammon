@@ -52,6 +52,7 @@ test('mobile full-screen entry is adjacent to the board without duplicating its 
 test('a spectator sees the actual winner instead of the spectator identity', () => {
   const sources = [
     extractFunction(controller, 'function turnName'),
+    extractFunction(controller, 'function cubeRollChoiceRequired'),
     extractFunction(controller, 'function currentTurnStatus'),
   ].join('\n');
   const evaluate = new Function(
@@ -94,6 +95,7 @@ function evaluateTurnStatus(state, flags = {}, language = 'ru') {
     extractFunction(controller, 'function turnName'),
     extractFunction(controller, 'function isMyTurn'),
     extractFunction(controller, 'function manualRollMode'),
+    extractFunction(controller, 'function cubeRollChoiceRequired'),
     extractFunction(controller, 'function currentTurnStatus'),
   ].join('\n');
   const evaluate = new Function('state', 'flags', 'lang', 'window', 'tr', 'sideName', 'localizedName', 'opponentName', 'NarduGame', `
@@ -101,7 +103,7 @@ function evaluateTurnStatus(state, flags = {}, language = 'ru') {
       spectatorMode = false, mode = 'remote', playerColor = 'white',
       isRolling = false, botAnalysisRestorePending = false, botAnalysisRestoreError = '',
       fairDiceError = '', fairDiceInFlight = false, remoteResignation = null, remoteResignationFailed = false,
-      botPlannerError = '', practiceMode = false, roomSettingsPending = false, roomDiceRollMode = 'auto',
+      cubeBusy = false, botPlannerError = '', practiceMode = false, roomSettingsPending = false, roomDiceRollMode = 'auto',
     } = flags;
     ${sources}
     return { status: currentTurnStatus(), isMyTurn: isMyTurn() };
@@ -165,5 +167,16 @@ test('the match-to-five display remains wired to the persisted rematch score', (
   assert.match(room, /data-stat="match"/);
   assert.match(controller, /function formatMatchScore\(color\)/);
   assert.match(controller, /return `\$\{score\[color\] \|\| 0\}\/\$\{score\.target\}`/);
-  assert.match(controller, /matchScore\[state\.winner\] = \(matchScore\[state\.winner\] \|\| 0\) \+ 1/);
+  const Cube = require('../doubling-cube');
+  const run = new Function('state', 'window', `
+    const mode = 'bot'; function syncTurnClock() {}
+    ${controller.slice(controller.indexOf('function normalizedMatchScore('), controller.indexOf('function formatMatchScore('))}
+    ${extractFunction(controller, 'function recordMatchGame')}
+    recordMatchGame(); recordMatchGame(); return state.matchScore;
+  `);
+  for (const enabled of [false, true]) {
+    const state = { winner:'white', resultType:'mars', history:[], matchScore:{white:0,dark:0,target:5,recordedWinner:null} };
+    if (enabled) { Cube.initialize(state); state.cube.value=4; state.cube.owner='dark'; }
+    assert.deepEqual(run(state,{NarduCube:Cube}),{white:enabled?8:1,dark:0,target:5,recordedWinner:'white'});
+  }
 });
