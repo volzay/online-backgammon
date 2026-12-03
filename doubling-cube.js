@@ -9,7 +9,7 @@
   const other = color => color === 'white' ? 'dark' : 'white';
   const colors = ['white', 'dark'];
   const uses = state => state?.cubeMode === MODE;
-  const oneAway = score => colors.some(color => score[color] === score.target - 1);
+  const oneAway = score => score.target > 0 && colors.some(color => score[color] === score.target - 1);
   function initial(score, previous = null) {
     const reset = !score.white && !score.dark;
     const used = !reset && Boolean(previous?.cube?.crawfordUsed || previous?.cube?.crawford);
@@ -41,7 +41,7 @@
     return uses(state) && colors.includes(color) && state.turn === color && state.phase === 'roll'
       && !state.winner && !state.dice.length && c && !c.pending && !c.crawford && c.value < 64
       && (c.owner === null || c.owner === color)
-      && state.matchScore[color] + c.value < state.matchScore.target;
+      && (state.matchScore.target < 0 || state.matchScore[color] + c.value < state.matchScore.target);
   }
   function apply(state, action, color, at = new Date().toISOString()) {
     assert(state);
@@ -84,7 +84,7 @@
     if (!uses(state) || state.winner) return null;
     const chance = winEstimate(state, color, rules);
     if (state.cube.pending?.to === color) {
-      const takeWinsMatch = state.matchScore[color] + state.cube.pending.value >= state.matchScore.target;
+      const takeWinsMatch = state.matchScore.target > 0 && state.matchScore[color] + state.cube.pending.value >= state.matchScore.target;
       return chance >= (takeWinsMatch ? .22 : .25) ? 'take' : 'drop';
     }
     // Only offer in a race; contact and blocking need a dedicated cube model.

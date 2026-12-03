@@ -189,6 +189,7 @@ window.NarduController = (function () {
       cube_wait: 'Соперник решает, принять ли куб удвоения', cube_prompt: 'Соперник предлагает куб удвоения',
       cube_points: 'Очки', cube_stake: 'Ставка', cube_crawford: 'Кроуфорд: куб недоступен в этой партии',
       cube_owner: 'Владелец куба', cube_center: 'Куб в центре', cube_before_roll: 'Предложите удвоение или бросьте кубики',
+      match_to: 'До {target} очков', match_finished: 'Матч завершён: {white}–{dark}',
       cube_dead: 'Удвоение недоступно: ставки {value} уже достаточно для победы в матче до {target} очков.',
 
       bot_easy: 'Бот лёгкий',
@@ -299,6 +300,7 @@ window.NarduController = (function () {
       cube_wait: 'Your opponent is deciding whether to accept the cube', cube_prompt: 'Your opponent offers a double',
       cube_points: 'Points', cube_stake: 'Stake', cube_crawford: 'Crawford: no doubling in this game',
       cube_owner: 'Cube owner', cube_center: 'Centered cube', cube_before_roll: 'Offer a double or roll the dice',
+      match_to: 'To {target} points', match_finished: 'Match completed: {white}–{dark}',
       cube_dead: 'Doubling is unavailable: the current stake of {value} already suffices to win this match to {target}.',
 
       bot_easy: 'Easy bot',
@@ -1061,12 +1063,21 @@ window.NarduController = (function () {
     } else if (mode === 'bot') {
       adoptBotIdentity(state);
     }
-    if (!practiceMode && opts.matchScore && !restoredState) {
-      state.matchScore = normalizedMatchScore({ ...opts.matchScore, recordedWinner: null });
+    if (!practiceMode && !restoredState && !opts.matchScore) {
+      const target = opts.matchTarget !== undefined ? opts.matchTarget
+        : url.searchParams.has('matchTarget') ? url.searchParams.get('matchTarget') : storedBotConfig?.matchTarget;
+      state.matchScore = normalizedMatchScore({ ...state.matchScore, target });
+    }
+    const carriedMatch = opts.matchScore || (mode === 'bot' ? storedBotConfig?.matchScore : null);
+    if (!practiceMode && carriedMatch && !restoredState) {
+      state.matchScore = normalizedMatchScore({ ...carriedMatch, recordedWinner: null });
+      if (state.matchScore.target > 0 && Math.max(state.matchScore.white, state.matchScore.dark) >= state.matchScore.target) {
+        state.matchScore.white = 0; state.matchScore.dark = 0;
+      }
     }
     if (!restoredState && !practiceMode && (opts.doublingCube === true
       || url.searchParams.get('doublingCube') === 'true' || storedBotConfig?.doublingCube === true || storedBotConfig?.doublingCube === 'yes')) {
-      window.NarduCube.initialize(state, opts.previousCubeState);
+      window.NarduCube.initialize(state, opts.previousCubeState || storedBotConfig?.previousCubeState);
     }
     cubeBusy = false;
     if (cubeBotResponseTimer) clearTimeout(cubeBotResponseTimer);
@@ -1202,6 +1213,7 @@ window.NarduController = (function () {
       if (generation !== botAnalysisStartupGeneration || code !== remoteCode) return;
       roomDiceRollMode = room.rollMode === 'manual' ? 'manual' : 'auto';
       state.diceRollMode = roomDiceRollMode;
+      if (!room.gameInitialized && state.phase === 'opening') state.matchScore = normalizedMatchScore({ ...state.matchScore, target: room.matchTarget });
       if (room.doublingCube && !room.gameInitialized && state.phase === 'opening') window.NarduCube.initialize(state);
       if(roomDiceRollMode==='manual'&&window.NARDU_ENV?.fairDiceUrl){
         if(!window.NarduIndividualOpening)throw new Error('Individual opening dice unavailable');
@@ -1621,6 +1633,9 @@ window.NarduController = (function () {
       botRating: opponentRating,
       rollMode: state?.diceRollMode === 'manual' ? 'manual' : 'auto',
       doublingCube: window.NarduCube?.uses(state) === true,
+      matchTarget: state?.matchScore?.target === -1 ? null : state?.matchScore?.target ?? 5,
+      matchScore: normalizedMatchScore(state?.matchScore),
+      previousCubeState: state?.cube ? { cube: { ...state.cube } } : null,
       updatedAt: new Date().toISOString(),
     };
     if (window.NarduApp?.persistBotGameConfig) {
@@ -1635,6 +1650,7 @@ window.NarduController = (function () {
     url.searchParams.set('difficulty', botDifficulty);
     url.searchParams.set('rollMode', config.rollMode);
     url.searchParams.set('doublingCube', String(config.doublingCube));
+    url.searchParams.set('matchTarget', String(config.matchTarget === null ? -1 : config.matchTarget));
     url.searchParams.set('opp', opponentName);
     url.searchParams.set('oppR', String(opponentRating));
     if (url.href !== location.href) history.replaceState(null, '', url);
@@ -3166,6 +3182,9 @@ window.NarduController = (function () {
   function renderPlayerStats() {
     if (!state) return;
     syncTurnClock();
+    const score = normalizedMatchScore(state.matchScore);
+    const pill = document.querySelector('[data-match-target]');
+    if (pill) { pill.hidden = practiceMode || score.target < 0; pill.textContent = tr('match_to', { target: score.target }); }
     const opponentColor = playerColor === 'white' ? 'dark' : 'white';
     paintCardStats('.player.white', playerColor);
     paintCardStats('.player.dark', opponentColor);
@@ -3179,6 +3198,8 @@ window.NarduController = (function () {
       const label = card.querySelector('[data-i18n="stat_match"]');
       if (label) label.textContent = tr('cube_points');
     }
+    const matchNode = card.querySelector('[data-stat="match"]');
+    if (matchNode?.parentElement) matchNode.parentElement.hidden = normalizedMatchScore(state.matchScore).target < 0;
     const stats = {
       time: formatElapsed(turnClockMs(color)),
       onboard: String(onBoardCount(color)),
@@ -3246,14 +3267,16 @@ window.NarduController = (function () {
     return {
       white: Number(source.white) || 0,
       dark: Number(source.dark) || 0,
-      target: Number(source.target) || 5,
+      // -1 is an unlimited match. A nonzero sentinel also survives the
+      // frozen checker engine's legacy score normalization unchanged.
+      target: source.target === null || Number(source.target) === -1 ? -1 : Number(source.target) || 5,
       recordedWinner: source.recordedWinner || null,
     };
   }
 
   function formatMatchScore(color) {
     const score = normalizedMatchScore(state?.matchScore);
-    return `${score[color] || 0}/${score.target}`;
+    return score.target < 0 ? '' : `${score[color] || 0}/${score.target}`;
   }
 
   function remainingPips(color) {
@@ -3552,6 +3575,7 @@ window.NarduController = (function () {
     url.searchParams.set('opponent', 'bot');
     url.searchParams.set('access', 'open');
     url.searchParams.set('difficulty', botDifficulty);
+    url.searchParams.set('matchTarget', String(state.matchScore.target));
     location.href = url.toString();
     return nextCode;
   }
@@ -3734,7 +3758,7 @@ window.NarduController = (function () {
 
   function cubeDeadReason(color) {
     const cube = state?.cube, score = state?.matchScore;
-    if (!window.NarduCube?.uses(state) || !cube || !score || cube.pending || cube.crawford
+    if (!window.NarduCube?.uses(state) || !cube || !score || score.target < 0 || cube.pending || cube.crawford
       || (color !== 'white' && color !== 'dark')
       || (cube.owner !== null && cube.owner !== color)
       || score[color] + cube.value < score.target) return '';
@@ -6630,7 +6654,10 @@ window.NarduController = (function () {
     const subline = mode === 'hotseat'
       ? tr('pips_done', { pips: state.score[state.winner] })
       : `vs ${localizedName(opponentName)} · ${state.score.white}–${state.score.dark}`;
-    const resultBlock = (resultLabel ? `<div class="go-result">${resultLabel}</div>` : '')
+    const match = normalizedMatchScore(state.matchScore);
+    const matchFinished = match.target > 0 && Math.max(match.white, match.dark) >= match.target;
+    const resultBlock = (matchFinished ? `<div class="go-result">${tr('match_finished', match)}</div>` : '')
+      + (resultLabel ? `<div class="go-result">${resultLabel}</div>` : '')
       + (window.NarduCube?.uses(state) ? `<div class="go-result">${tr('cube_stake')}: ×${state.cube.value} · +${window.NarduCube.points(state)} ${tr('cube_points').toLowerCase()}</div>` : '');
     const ratingBlock = (rating?.rating !== null && rating?.rating !== undefined) ? `
       <div class="go-rating">
@@ -6742,6 +6769,9 @@ window.NarduController = (function () {
       rematchRestartToken = token;
     }
     const nextMatchScore = normalizedMatchScore(state.matchScore);
+    if (nextMatchScore.target > 0 && Math.max(nextMatchScore.white, nextMatchScore.dark) >= nextMatchScore.target) {
+      nextMatchScore.white = 0; nextMatchScore.dark = 0;
+    }
     const nextRollMode = manualRollMode() ? 'manual' : 'auto';
     const nextCubeMode = window.NarduCube?.uses(state) === true;
     const previousCubeState = nextCubeMode ? JSON.parse(JSON.stringify(state)) : null;

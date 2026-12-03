@@ -424,6 +424,7 @@ function publicRoom(room, includePassword = false, viewerGuestId = "") {
     variant: room.variant,
     rollMode: room.rollMode === "manual" ? "manual" : "auto",
     doublingCube: room.doublingCube === true,
+    matchTarget: room.matchTarget === undefined ? 5 : room.matchTarget,
     access: room.access,
     status: room.status,
     allowSpectators: Boolean(room.allowSpectators),
@@ -2680,6 +2681,7 @@ async function handleApi(req, res, url) {
         botDifficulty: state.botDifficulty,
         rollMode: state.diceRollMode === "manual" ? "manual" : "auto",
         doublingCube: state.cubeMode === "doubling-cube-v1",
+        matchTarget: state.matchScore?.target === -1 ? null : state.matchScore?.target ?? 5,
         variant: state.variant,
         access: "open",
         password: "",
@@ -2713,6 +2715,10 @@ async function handleApi(req, res, url) {
 
     if (method === "POST" && parts.length === 2 && parts[0] === "api" && parts[1] === "rooms") {
       const body = await readJsonBody(req);
+      if (body.matchTarget !== undefined && body.matchTarget !== null
+        && (!Number.isInteger(body.matchTarget) || body.matchTarget < 1 || body.matchTarget > 100)) {
+        sendJson(res, 400, { error: "Укажите целое число очков от 1 до 100 или оставьте поле пустым." }); return;
+      }
       const access = body.access === "closed" ? "closed" : "open";
       const password = access === "closed" ? String(body.password || "").trim() : "";
       const actor = roomActorFromRequest(req, body, "host");
@@ -2754,6 +2760,7 @@ async function handleApi(req, res, url) {
         variant: body.variant === "short" ? "short" : "long",
         rollMode: body.rollMode === "manual" ? "manual" : "auto",
         doublingCube: body.doublingCube === true,
+        matchTarget: body.matchTarget === undefined ? 5 : body.matchTarget,
         access,
         password,
         status: "waiting",
@@ -2831,6 +2838,9 @@ async function handleApi(req, res, url) {
       if (stateError) {
         sendJson(res, 422, { error: stateError, version: currentVersion });
         return;
+      }
+      if (body.state.matchScore?.target !== (room.matchTarget === null ? -1 : room.matchTarget ?? 5)) {
+        sendJson(res, 422, { error: "Нельзя менять лимит очков в созданной игре.", version: currentVersion }); return;
       }
       if (Cube.uses(body.state) !== (room.doublingCube === true)) {
         sendJson(res, 422, { error: "Нельзя менять выбор куба удвоения в созданной игре.", version: currentVersion });

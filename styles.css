@@ -2656,7 +2656,8 @@ body.board-focus .bear-pip {
   border-color: var(--accent);
   box-shadow: inset 0 0 0 1px var(--accent-soft);
 }
-.create-password-field input {
+.create-password-field input,
+.create-match-target-field input {
   width: 100%;
   min-height: 44px;
   border: 1px solid var(--line-2);
@@ -2684,7 +2685,8 @@ body.board-focus .bear-pip {
 .join-code-form input[type="password"] {
   text-transform: none;
 }
-.create-password-field input:focus {
+.create-password-field input:focus,
+.create-match-target-field input:focus {
   border-color: var(--accent);
   background: var(--panel);
 }
@@ -2692,7 +2694,9 @@ body.board-focus .bear-pip {
   border-color: var(--accent);
   background: var(--panel);
 }
-.create-password-field p {
+.create-password-field p,
+.create-match-target-field small {
+  display: block;
   margin: 7px 0 0;
   color: var(--ink-3);
   font-size: 12px;
