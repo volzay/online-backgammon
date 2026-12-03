@@ -4,7 +4,7 @@
   "composeSha256": "28e5f2e03daf618e3861504ada5373c6f65af6c06164fb7a1c227777a41b6c16",
   "files": {
     "doubling-cube.js": "b21db2c1c81a7b78fbc595c4abf082208684227d56b9a389eb1a7bc92eff21d2",
-    "lib/fair-dice-rules.js": "9a54197d4fdfac0797e7dc9aa6df03cd31d5bd428e1077aff196a8fcb4293e6d",
+    "lib/fair-dice-rules.js": "e107ca2e214f49a852ccf8947cadeb7828261af3fe9e00e86818324ba53e7b4c",
     "lib/fair-dice-service.js": "f4a29cf6a0e66de2baef557e72821a1f3ab365da0154aa3c3524b447f800f83d"
   },
   "migration": {
@@ -33,7 +33,7 @@
     "game.js": "6561996b3d148e0a10a972347474c7be4332a891437e3d6565d36020f7520623",
     "individual-opening.js": "fecee770d37b661111b31c7fa9003226a9b1a5553292f75e6e39b8a02b98ae61",
     "lib/fair-dice-crypto-entry.mjs": "d2520a0ddb19e54b2927bed03204728f06943a9e94123b0638d918b893e24742",
-    "lib/fair-dice-rules.js": "9a54197d4fdfac0797e7dc9aa6df03cd31d5bd428e1077aff196a8fcb4293e6d",
+    "lib/fair-dice-rules.js": "e107ca2e214f49a852ccf8947cadeb7828261af3fe9e00e86818324ba53e7b4c",
     "lib/fair-dice-service.js": "f4a29cf6a0e66de2baef557e72821a1f3ab365da0154aa3c3524b447f800f83d",
     "lib/fair-dice-supabase-store.js": "731815d2bf5a685b39638eb0053db7131c17fee05354a912126624fada3f309c",
     "lib/long-bot-expanded-study-confidence.js": "021a4c57c7ce44d62178d2b71b96e06963a5b2c4fd73ccad9053d05df9f7b660",
