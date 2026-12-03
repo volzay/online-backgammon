@@ -790,3 +790,73 @@ test('doubling cube: HTTP offer/take/drop uses real actor, blocks reservations a
   response=await h.request('/state',{code:CODE,version:store.version,state:taken}, {headers:{authorization:'Bearer dark.test','content-type':'application/json',origin:ORIGIN}});
   assert.equal(response.status,200);assert.equal(store.state.cube.owner,'dark');assert.equal(store.state.cube.value,2);
 });
+
+async function cubeRemoteGame(t,variant) {
+ const Cube=require('../doubling-cube'),state=Cube.initialize(Opening.initialize(initial('remote',variant)));
+ state.diceRollMode='auto';const h=await harness(t,{store:new MemoryStore(state)});
+ const proof=await issueOpening(h),opened=openingState(state,proof);
+ assert.equal((await h.request('/state',{code:CODE,version:h.store.version,state:opened})).status,200);
+ const moving=clone(h.store.state);Opening.start(moving,rules);
+ assert.equal((await h.request('/state',{code:CODE,version:h.store.version,state:moving})).status,200);
+ return h;
+}
+const cubeHeaders=color=>({headers:{origin:ORIGIN,'content-type':'application/json',authorization:`Bearer ${color}.test`}});
+for(const variant of ['long','short'])for(const action of ['take','drop'])
+test(`${variant}: cube command interrupts a human move, ${action} preserves issued dice and has an idempotent answer`,async t=>{
+ const h=await cubeRemoteGame(t,variant),turn=h.store.state.turn,by=turn==='white'?'dark':'white';
+ const played=clone(h.store.state),first=rules.bestMoveSequences(played,turn)[0][0];assert(rules.applyMove(played,first.from,first.die,{autoEnd:false}));
+ assert.equal((await h.request('/state',{code:CODE,version:h.store.version,state:played},cubeHeaders(turn))).status,200);
+ const before=clone(h.store.state),payload={code:CODE,startedAt:before.startedAt,value:1,by};
+ let r=await h.request('/cube',{...payload,action:'offer'},cubeHeaders(by));assert.equal(r.status,200);assert.equal(r.data.state.cube.pending.to,turn);
+ const version=h.store.version;
+ r=await h.request('/cube',{...payload,action:'offer'},cubeHeaders(by));assert.equal(r.status,200);assert.equal(h.store.version,version);
+ r=await h.request('/reserve',{code:CODE,label:'roll',color:turn},cubeHeaders(turn));assert.equal(r.status,409);assert.equal(h.store.allocations,1);
+ const blocked=clone(h.store.state),nextMove=rules.bestMoveSequences(blocked,turn)[0][0];assert(rules.applyMove(blocked,nextMove.from,nextMove.die,{autoEnd:false}));
+ r=await h.request('/state',{code:CODE,version:h.store.version,state:blocked},cubeHeaders(turn));assert.equal(r.status,422);
+ r=await h.request('/cube',{...payload,action},cubeHeaders(by));assert.equal(r.status,403);
+ r=await h.request('/cube',{...payload,action},cubeHeaders(turn));assert.equal(r.status,200);
+ const final=clone(h.store.state),commits=h.store.commits;
+ r=await h.request('/cube',{...payload,action},cubeHeaders(turn));assert.equal(r.status,200);assert.equal(h.store.commits,commits);
+ for(const field of ['points','bar','off','turnMoves','turn'])assert.deepEqual(final[field],before[field],field);
+ assert.deepEqual(final.history.filter(e=>e.fairDiceProof),before.history.filter(e=>e.fairDiceProof));
+ if(action==='take'){
+  assert.deepEqual(final.dice,before.dice);assert.deepEqual(final.rolled,before.rolled);assert.equal(final.phase,before.phase);
+  assert.equal(final.cube.value,2);assert.equal(final.cube.owner,turn);
+  const resumed=clone(final),move=rules.bestMoveSequences(resumed,turn)[0][0];assert(rules.applyMove(resumed,move.from,move.die,{autoEnd:false}));
+  assert.equal((await h.request('/state',{code:CODE,version:h.store.version,state:resumed},cubeHeaders(turn))).status,200);
+ }else{assert.equal(final.winner,by);assert.equal(final.matchScore[by],1);assert.equal(final.cube.value,1);}
+});
+test('a cube command waits for the same outstanding roll without cancelling, consuming or replacing its request',async t=>{
+ const h=await cubeRemoteGame(t,'long'),s=clone(h.store.state),firstTurn=s.turn;
+ for(const m of rules.bestMoveSequences(s,firstTurn)[0])assert(rules.applyMove(s,m.from,m.die,{autoEnd:false}));rules.endTurn(s);
+ assert.equal((await h.request('/state',{code:CODE,version:h.store.version,state:s},cubeHeaders(firstTurn))).status,200);
+ const turn=s.turn,by=firstTurn,payload={code:CODE,action:'offer',startedAt:s.startedAt,value:1,by};
+ const reserved=await h.request('/reserve',{code:CODE,label:'roll',color:turn},cubeHeaders(turn));assert.equal(reserved.status,202);
+ const id=reserved.data.request.id,version=h.store.version;
+ let r=await h.request('/cube',payload,cubeHeaders(by));assert.equal(r.status,202);assert.equal(r.data.pending,true);
+ assert.equal(h.store.version,version);assert.equal(h.store.pendingId,id);assert.equal(h.store.records.get(id).cancelled,false);
+ await h.service.waitForIdle();r=await h.request('/result',{code:CODE,requestId:id},cubeHeaders(turn));assert.equal(r.status,200);
+ const p=r.data.proof,next=clone(h.store.state);rules.applyRoll(next,p.dice[0]===p.dice[1]?[...p.dice,...p.dice]:p.dice);
+ next.history.unshift({color:turn,roll:p.dice.join(':'),sha256:p.sha256,sha256Input:p.sha256Input,fairDiceProof:p});
+ assert.equal((await h.request('/state',{code:CODE,version:h.store.version,state:next},cubeHeaders(turn))).status,200);
+ r=await h.request('/cube',payload,cubeHeaders(by));assert.equal(r.status,200);assert.equal(h.store.allocations,2);
+ assert.deepEqual(h.store.state.history[1].fairDiceProof,p);assert.equal(h.store.records.get(id).consumed,true);assert.equal(h.store.records.get(id).cancelled,false);
+});
+
+test('cube command rebases on a concurrently committed opponent move and rejects stale epochs and wrong actors',async t=>{
+ const h=await cubeRemoteGame(t,'long'),turn=h.store.state.turn,by=turn==='white'?'dark':'white';
+ const payload={code:CODE,action:'offer',startedAt:h.store.state.startedAt,value:1,by};
+ assert.equal((await h.request('/cube',{...payload,startedAt:payload.startedAt+1},cubeHeaders(by))).status,409);
+ assert.equal((await h.request('/cube',payload,cubeHeaders(turn))).status,403);
+ const original=h.store.commitState.bind(h.store);let raced=false,acceptedMove;
+ h.store.commitState=async(code,next,version,headers)=>{
+  if(!raced&&next.history[0]?.cubeAction==='offer'){
+   raced=true;const moved=clone(h.store.state),m=rules.bestMoveSequences(moved,turn)[0][0];assert(rules.applyMove(moved,m.from,m.die,{autoEnd:false}));
+   h.store.state=clone(moved);h.store.version++;acceptedMove=clone(moved.history[0]);throw fault('40001',409);
+  }
+  return original(code,next,version,headers);
+ };
+ const result=await h.request('/cube',payload,cubeHeaders(by));assert.equal(result.status,200);assert(raced);
+ assert.deepEqual(result.data.state.history[1],acceptedMove);assert.equal(result.data.state.cube.pending.by,by);
+ assert.equal(result.data.state.dice.length,1);
+});

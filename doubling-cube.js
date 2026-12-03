@@ -9,6 +9,8 @@
   const other = color => color === 'white' ? 'dark' : 'white';
   const colors = ['white', 'dark'];
   const uses = state => state?.cubeMode === MODE;
+  const opponentTurn = (state, color) => state?.mode === 'remote' && (state.diceRollMode ?? 'auto') === 'auto'
+    && colors.includes(state.turn) && state.turn !== color && ['roll', 'move'].includes(state.phase);
   const oneAway = score => score.target > 0 && colors.some(color => score[color] === score.target - 1);
   function initial(score, previous = null) {
     const reset = !score.white && !score.dark;
@@ -33,13 +35,15 @@
       || (c.crawford && (!c.crawfordUsed || c.value !== 1))) throw new Error('Invalid doubling cube');
     if (c.pending !== null && (!c.pending || !colors.includes(c.pending.by)
       || c.pending.to !== other(c.pending.by) || c.pending.value !== c.value * 2
-      || c.pending.value > 64 || c.crawford || c.pending.by !== state.turn || state.phase !== 'roll'))
+      || c.pending.value > 64 || c.crawford
+      || (!(c.pending.by === state.turn && state.phase === 'roll') && !opponentTurn(state, c.pending.by))))
       throw new Error('Invalid doubling offer');
   }
   function canOffer(state, color) {
     const c = state?.cube;
-    return uses(state) && colors.includes(color) && state.turn === color && state.phase === 'roll'
-      && !state.winner && !state.dice.length && c && !c.pending && !c.crawford && c.value < 64
+    return uses(state) && colors.includes(color)
+      && ((state.turn === color && state.phase === 'roll' && !state.dice.length) || opponentTurn(state, color))
+      && !state.winner && c && !c.pending && !c.crawford && c.value < 64
       && (c.owner === null || c.owner === color)
       && (state.matchScore.target < 0 || state.matchScore[color] + c.value < state.matchScore.target);
   }
@@ -53,7 +57,7 @@
       c.pending = { by: color, to: other(color), value: c.value * 2 };
       event.value = c.pending.value;
     } else {
-      if (!c.pending || c.pending.to !== color || state.phase !== 'roll') throw new Error('Only the recipient may answer the cube');
+      if (!c.pending || c.pending.to !== color) throw new Error('Only the recipient may answer the cube');
       if (action === 'take') { c.value = c.pending.value; c.owner = color; event.value = c.value; }
       else if (action === 'drop') {
         state.winner = c.pending.by;

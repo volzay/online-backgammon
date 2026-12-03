@@ -8,7 +8,7 @@ function rig(mode='remote',color='white',variant='long') {
  const state=Cube.initialize(JSON.parse(JSON.stringify(rules.initialState(variant)))),calls=[],timers=[],button={querySelector:()=>({})};
  Object.assign(state,{phase:'roll',turn:'white',diceRollMode:'auto'});
  const c=vm.createContext({state,mode,playerColor:color,window:{NarduCube:Cube},NarduGame:rules,cubeBusy:false,cubeBotResponseTimer:null,
-  practiceMode:false,roomDiceRollMode:'auto',spectatorMode:false,roomSettingsPending:false,roomSettingsError:false,botAnalysisRestorePending:false,
+  remoteCode:'TEST-CUBE',remoteVersion:0,practiceMode:false,roomDiceRollMode:'auto',spectatorMode:false,roomSettingsPending:false,roomSettingsError:false,botAnalysisRestorePending:false,
   fairDiceError:'',remoteResignation:null,botPlannerError:'',isRolling:false,isAnimating:false,isChainingMove:false,botAnalysisStartupGeneration:1,
   autoRollTimer:null,undoStack:[],document:{getElementById:()=>button},tr:x=>x,
   waitingForLongBotExperience:()=>false,practiceGuidePaused:()=>false,isMyTurn:()=>c.state.turn===color,
@@ -17,10 +17,12 @@ function rig(mode='remote',color='white',variant='long') {
   schedule:(fn,ms)=>{timers.push({fn,ms});return timers.length;},autoRoll:()=>calls.push('roll')});
  vm.runInContext(actions+'\n'+progress,c);return {c,calls,timers,button};
 }
-test('cube auto mode waits for a human click; a bot turn keeps its automatic roll',()=>{
+test('automatic remote cube games roll normally; manual remote and bot turns retain their controls',()=>{
  for(const color of ['white','dark']) {
-  const r=rig('remote',color);r.c.state.turn=color;r.c.ensureAutoProgress();assert.equal(r.timers.length,0);
-  r.c.renderRollButton();assert.equal(r.button.hidden,false);assert.equal(r.button.disabled,false);
+  const r=rig('remote',color);r.c.state.turn=color;r.c.ensureAutoProgress();assert.equal(r.timers.length,1);
+  r.c.renderRollButton();assert.equal(r.button.hidden,true);
+  r.c.state.diceRollMode='manual';r.c.roomDiceRollMode='manual';r.c.autoRollTimer=null;r.c.ensureAutoProgress();
+  assert.equal(r.timers.length,1);r.c.renderRollButton();assert.equal(r.button.hidden,false);assert.equal(r.button.disabled,false);
   r.c.rollFromButton();assert.deepEqual(r.calls,['roll']);
  }
  const r=rig('bot','white');r.c.state.turn='dark';r.c.ensureAutoProgress();assert.equal(r.timers.length,1);
@@ -37,7 +39,7 @@ function useMessages(c,language) {
 }
 for(const language of ['ru','en'])for(const variant of ['long','short'])for(const color of ['white','dark'])
 test(`${language} ${variant} ${color}: an owned cube at 8 explains a match-to-5 limit while rolling stays available`,()=>{
- const r=rig('remote',color,variant),c=r.c;c.state.turn=color;c.state.cube.value=8;c.state.cube.owner=color;
+ const r=rig('remote',color,variant),c=r.c;c.state.turn=color;c.state.diceRollMode='manual';c.roomDiceRollMode='manual';c.state.cube.value=8;c.state.cube.owner=color;
  useMessages(c,language);
  const reason=c.cubeDeadReason(color),prompt=c.cubeRollPrompt();
  assert.match(reason,/8/);assert.match(reason,/5/);
@@ -83,7 +85,25 @@ test('the active player badge never promises an automatic roll when cube choice 
   const state={phase:'roll',turn:'white'};if(cube)Object.assign(state,{cubeMode:Cube.MODE});
   const context=vm.createContext({state,window:{NarduCube:Cube},playerColor:'white',isRolling:false,pending:null,
    document:{querySelectorAll:()=>[],querySelector:()=>card},paintPlayerSideLabels(){},paintTurnStatus(){},
-   currentTurnStatus:()=>({tone:'active',text:'roll'}),tr:key=>key,manualRollMode:()=>manual});
-  vm.runInContext(render,context);context.renderTurn();assert.equal(span.textContent,cube||manual?'turn_your':'turn_auto_roll');
+   currentTurnStatus:()=>({tone:'active',text:'roll'}),tr:key=>key,manualRollMode:()=>manual,cubeRollChoiceRequired:()=>cube&&manual});
+  vm.runInContext(render,context);context.renderTurn();assert.equal(span.textContent,manual?'turn_your':'turn_auto_roll');
  }
+});
+
+test('an automatic human game can offer during incoming animation, waits for the server board and releases its busy gate',async()=>{
+ const r=rig('remote','white'),c=r.c;c.state.mode='remote';c.state.diceRollMode='auto';c.state.turn='dark';c.state.phase='move';rules.applyRoll(c.state,[3,1]);c.isAnimating=true;
+ let release,payload;const accepted=new Promise(resolve=>release=resolve),before=JSON.parse(JSON.stringify(c.state));
+ c.window.NarduRooms={configured:()=>true,cubeAction:async(code,data)=>{assert.equal(code,'TEST-CUBE');payload=data;return accepted;}};
+ c.applyRemoteState=(state,version)=>{c.state=state;c.remoteVersion=version;c.botAnalysisStartupGeneration++;};
+ const action=c.actOnCube('offer');assert.equal(c.cubeBusy,true);assert.equal(c.state.cube.pending,null);
+ const offered=JSON.parse(JSON.stringify(before));Cube.apply(offered,'offer','white');release({state:offered,version:2});await action;
+ assert.equal(payload.action,'offer');assert.equal(payload.by,'white');assert.equal(c.cubeBusy,false);
+ assert.equal(c.state.cube.pending.to,'dark');assert.deepEqual(c.state.dice,before.dice);assert.equal(c.remoteVersion,2);
+});
+test('a checker animation that was interrupted by a cube response cannot apply its delayed move',async()=>{
+ const fn=source.slice(source.indexOf('  function animateMove('),source.indexOf('  function moveSoundKind('));
+ let finish,moves=0;const state={turn:'white'},c=vm.createContext({state,botAnalysisStartupGeneration:1,isAnimating:false,
+  visualAnimationWithDeadline:()=>new Promise(resolve=>finish=resolve),NarduBoardEngine:{},NarduGame:{},CHECKER_VISUAL_TIMEOUT_MS:1000,console});
+ vm.runInContext(fn,c);c.animateMove(1,2,()=>moves++);c.botAnalysisStartupGeneration++;
+ finish();await new Promise(setImmediate);assert.equal(moves,0);assert.equal(c.state,state);
 });

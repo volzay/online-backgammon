@@ -1595,6 +1595,10 @@
     return fairDiceJson('opening-mode',{code:normalizeCode(code)});
   }
 
+  async function cubeAction(code, payload) {
+    return fairDiceJson('cube', { code: normalizeCode(code), ...payload });
+  }
+
   async function requestFairDice(code, { label, color } = {}) {
     const normalizedCode = normalizeCode(code);
     // A successful /state checkpoint returns this one-use authoritative
@@ -2454,6 +2458,7 @@
     closeOwnWaitingRooms,
     getGameState,
     rematchAction,
+    cubeAction,
     fairDiceConfigured,
     fairDicePolicy,
     requestFairDice,

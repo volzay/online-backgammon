@@ -186,7 +186,7 @@ window.NarduController = (function () {
   const UI_TEXT = {
     ru: {
       doubling_cube: 'Куб удвоения', cube_off: 'Без куба', cube_on: 'С кубом',
-      cube_roll_hint: 'С кубом перед броском нужно выбрать: удвоить или бросить кубики.',
+      cube_roll_hint: 'С ботом — бросок по кнопке. Между игроками с автоброском можно предложить куб во время хода соперника.',
       cube_offer: 'Предложить удвоение', cube_take: 'Принять куб удвоения', cube_drop: 'Сдаться',
       cube_wait: 'Соперник решает, принять ли куб удвоения', cube_prompt: 'Соперник предлагает куб удвоения',
       cube_points: 'Очки', cube_stake: 'Ставка', cube_crawford: 'Кроуфорд: куб недоступен в этой партии',
@@ -299,7 +299,7 @@ window.NarduController = (function () {
     },
     en: {
       doubling_cube: 'Doubling cube', cube_off: 'Without cube', cube_on: 'With cube',
-      cube_roll_hint: 'With the cube, choose to double or roll before each turn.',
+      cube_roll_hint: 'Bot games use the roll button. With automatic rolls between players, you can offer the cube during the opponent’s turn.',
       cube_offer: 'Offer a double', cube_take: 'Accept doubling cube', cube_drop: 'Resign',
       cube_wait: 'Your opponent is deciding whether to accept the cube', cube_prompt: 'Your opponent offers a double',
       cube_points: 'Points', cube_stake: 'Stake', cube_crawford: 'Crawford: no doubling in this game',
@@ -2473,6 +2473,12 @@ window.NarduController = (function () {
       const retryable = (!Number.isInteger(status) || status >= 500 || [408, 409, 429].includes(status))
         && (!/^FAIR_/.test(error?.code || '')
           || ['FAIR_DICE_UNAVAILABLE', 'FAIR_DICE_STORE_ERROR'].includes(error.code));
+      if (status === 409 && current.state?.startedAt === startedAt && current.state?.cube?.pending
+        && Number.isSafeInteger(current.version) && current.version >= remoteVersion) {
+        fairDiceError = '';
+        applyRemoteState(current.state, current.version);
+        return true;
+      }
       const recovered = retryable && current.state?.startedAt === startedAt
         && await verifyRestoredFairDiceState(current, policy, code);
       if (!sameGame()) return false;
@@ -2565,11 +2571,15 @@ window.NarduController = (function () {
   }
 
   async function pollRemoteState(options = {}) {
-    if (mode !== 'remote' || !remoteCode || state.phase === 'waiting' || (!options.force && (isRolling || isAnimating || isChainingMove))) return;
+    const visualBusy = isRolling || isAnimating || isChainingMove;
+    const interruptible = window.NarduCube?.uses(state) && !manualRollMode();
+    if (mode !== 'remote' || !remoteCode || state.phase === 'waiting' || (!options.force && visualBusy && !interruptible)) return;
     try {
       if (window.NarduRooms?.configured?.()) {
         const data = await window.NarduRooms.getGameState(remoteCode);
-        if (data.state && Number.isFinite(data.version) && data.version > remoteVersion) applyRemoteState(data.state, data.version);
+        if (data.state && Number.isFinite(data.version) && data.version > remoteVersion
+          && (!visualBusy || options.force || data.state.winner
+            || JSON.stringify(data.state.cube) !== JSON.stringify(state.cube))) applyRemoteState(data.state, data.version);
         receiveRemoteRematch(data.rematchControl);
         return;
       }
@@ -2582,7 +2592,9 @@ window.NarduController = (function () {
         return;
       }
       if (!response.ok) return;
-      if (data.state && Number.isFinite(data.version) && data.version > remoteVersion) applyRemoteState(data.state, data.version);
+      if (data.state && Number.isFinite(data.version) && data.version > remoteVersion
+          && (!visualBusy || options.force || data.state.winner
+            || JSON.stringify(data.state.cube) !== JSON.stringify(state.cube))) applyRemoteState(data.state, data.version);
       receiveRemoteRematch(data.rematchControl);
     } catch (err) {
       if (err?.status === 404) handleRemoteRoomMissing();
@@ -2594,6 +2606,14 @@ window.NarduController = (function () {
     isApplyingRemote = true;
     remoteVersion = version;
     let previousStateForAnimation = state;
+    const cubeChanged = Boolean(state?.cube && nextState.cube
+      && JSON.stringify(state.cube) !== JSON.stringify(nextState.cube));
+    if (cubeChanged) {
+      botAnalysisStartupGeneration += 1;
+      isRolling = false; isAnimating = false; isChainingMove = false;
+      cancelActiveDrag();
+      previousStateForAnimation = null;
+    }
     const individualDie = nextState?.individualOpening ? newIndividualOpeningDie(nextState) : null;
     if (state?.phase === 'opening-result' && state.startedAt === nextState.startedAt
       && window.NarduOpeningTurn?.isOpeningTurn(nextState)) {
@@ -2601,8 +2621,8 @@ window.NarduController = (function () {
       window.NarduOpeningTurn.start(previousStateForAnimation, NarduGame);
       previousStateForAnimation.rollToken = nextState.rollToken;
     }
-    const animateIncomingOpeningRoll = shouldAnimateIncomingRemoteOpeningRoll(nextState);
-    const animateIncomingRoll = shouldAnimateIncomingRemoteRoll(nextState);
+    const animateIncomingOpeningRoll = !cubeChanged && shouldAnimateIncomingRemoteOpeningRoll(nextState);
+    const animateIncomingRoll = !cubeChanged && shouldAnimateIncomingRemoteRoll(nextState);
     const incomingMoveSounds = collectIncomingRemoteMoveSounds(nextState);
     const incomingMoveAnimations = incomingMoveSounds.filter(canAnimateIncomingRemoteMove);
     const previousStartedAt = state?.startedAt;
@@ -2734,10 +2754,12 @@ window.NarduController = (function () {
   }
 
   function animateRemoteIncomingMoves(moves, remoteState) {
+    const generation = botAnalysisStartupGeneration;
     isAnimating = true;
     let index = 0;
 
     function finish() {
+      if (generation !== botAnalysisStartupGeneration) return;
       isAnimating = false;
       state = remoteState;
       render();
@@ -2746,6 +2768,7 @@ window.NarduController = (function () {
     }
 
     function step() {
+      if (generation !== botAnalysisStartupGeneration) return;
       if (index >= moves.length) {
         finish();
         return;
@@ -2763,6 +2786,7 @@ window.NarduController = (function () {
         color: move.color,
         destinationCount: to === 0 ? 0 : NarduGame.pointCount(state, to),
       }), CHECKER_VISUAL_TIMEOUT_MS, 'Incoming checker animation').then(() => {
+        if (generation !== botAnalysisStartupGeneration) return;
         const applied = NarduGame.applyMove(state, from, move.die, { autoEnd: false });
         if (!applied) {
           finish();
@@ -3165,7 +3189,7 @@ window.NarduController = (function () {
       if (banner) {
         banner.style.visibility = 'visible';
         banner.querySelector('span:last-child').textContent =
-          state.phase === 'opening-result' ? tr('turn_first') : (state.phase === 'roll' && !manualRollMode() && !window.NarduCube?.uses(state) ? tr('turn_auto_roll') : tr('turn_your'));
+          state.phase === 'opening-result' ? tr('turn_first') : (state.phase === 'roll' && !manualRollMode() && !cubeRollChoiceRequired() ? tr('turn_auto_roll') : tr('turn_your'));
       }
     }
   }
@@ -3775,7 +3799,7 @@ window.NarduController = (function () {
   /* ── user actions ─────────────────────────── */
   function cubeRollChoiceRequired() {
     return window.NarduCube?.uses(state) && state.phase === 'roll'
-      && (mode !== 'bot' || state.turn === playerColor);
+      && (mode === 'hotseat' || (mode === 'remote' ? manualRollMode() : state.turn === playerColor));
   }
 
   function cubeDeadReason(color) {
@@ -3795,19 +3819,42 @@ window.NarduController = (function () {
   }
 
   function cubeInteractive() {
+    const interruptible = mode === 'remote' && !manualRollMode()
+      && (state?.cube?.pending || state?.turn !== playerColor);
     return !spectatorMode && !cubeBusy && !roomSettingsPending && !botAnalysisRestorePending
-      && !fairDiceError && !remoteResignation && !botPlannerError && !isRolling && !isAnimating
-      && !isChainingMove && !waitingForLongBotExperience();
+      && !fairDiceError && !remoteResignation && !botPlannerError
+      && (interruptible || (!isRolling && !isAnimating && !isChainingMove)) && !waitingForLongBotExperience();
   }
 
   async function actOnCube(action, color = playerColor) {
     if (!cubeInteractive() || !window.NarduCube?.uses(state)) return;
     if (mode !== 'hotseat' && color !== playerColor && mode !== 'bot') return;
     cubeBusy = true;
-    const generation = botAnalysisStartupGeneration;
+    const actionEpoch = state.startedAt, actionRoom = remoteCode;
+    let generation = botAnalysisStartupGeneration;
     try {
       if (autoRollTimer) clearTimeout(autoRollTimer);
       autoRollTimer = null;
+      if (mode === 'remote' && window.NarduRooms?.cubeAction && window.NarduRooms?.configured?.()) {
+        const code = remoteCode, epoch = state.startedAt;
+        const payload = { action, startedAt: epoch, value: state.cube.value,
+          by: action === 'offer' ? color : state.cube.pending?.by };
+        const deadline = Date.now() + 10000;
+        let result;
+        do {
+          result = await window.NarduRooms.cubeAction(code, payload);
+          if (remoteCode !== code || state.startedAt !== epoch) return;
+          if (!result.pending) break;
+          if (Date.now() >= deadline) throw new Error('Current roll has not committed yet');
+          await wait(300);
+        } while (true);
+        if (result.state && Number.isFinite(result.version) && result.version >= remoteVersion) {
+          applyRemoteState(result.state, result.version);
+        }
+        generation = botAnalysisStartupGeneration;
+        undoStack = [];
+        return;
+      }
       window.NarduCube.apply(state, action, color);
       undoStack = [];
       clearSelection();
@@ -3816,9 +3863,16 @@ window.NarduController = (function () {
       if (state.winner) { onGameOver(); return; }
       await publishRemoteState({ force: true });
     } catch (error) {
+      if (mode === 'remote' && (state.startedAt !== actionEpoch || remoteCode !== actionRoom)) return;
+      if (mode === 'remote' && Number(error?.status) === 409) {
+        await pollRemoteState({ force: true });
+        generation = botAnalysisStartupGeneration;
+        return;
+      }
       await handleFairDiceFailure(error);
     } finally {
-      if (generation === botAnalysisStartupGeneration) {
+      if (generation === botAnalysisStartupGeneration
+        || (mode === 'remote' && state.startedAt === actionEpoch && remoteCode === actionRoom)) {
         cubeBusy = false;
         render();
         ensureAutoProgress(600);
@@ -4954,7 +5008,7 @@ window.NarduController = (function () {
         finishSequence(true);
         return;
       }
-      if (state.phase !== 'move' || state.winner) {
+      if (state.phase !== 'move' || state.winner || state.cube?.pending) {
         finishSequence(false);
         return;
       }
@@ -6330,6 +6384,7 @@ window.NarduController = (function () {
 
   /* ── animation: clone a flying checker from source to destination ── */
   function animateMove(from, to, done, options = {}) {
+    const generation = botAnalysisStartupGeneration;
     isAnimating = true;
     visualAnimationWithDeadline(() => NarduBoardEngine.animateCheckerMove({
       from,
@@ -6338,10 +6393,12 @@ window.NarduController = (function () {
       destinationCount: to === 0 ? 0 : NarduGame.pointCount(state, to),
       movingChecker: options.movingChecker,
     }), CHECKER_VISUAL_TIMEOUT_MS, 'Checker animation').then(() => {
+      if (generation !== botAnalysisStartupGeneration) return;
       isAnimating = false;
       done();
     }).catch(error => {
       console.warn('Checker animation failed', error?.message || error);
+      if (generation !== botAnalysisStartupGeneration) return;
       isAnimating = false;
       done();
     });
