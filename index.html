@@ -412,6 +412,11 @@
       <label><input type="radio" name="doublingCube" value="yes"> <span data-i18n="cube_on">С кубом</span></label>
       <small data-i18n="cube_roll_hint">С кубом перед броском нужно выбрать: удвоить или бросить кубики.</small>
     </fieldset>
+    <div class="create-field create-match-target-field">
+      <label for="invitation-match-target" data-i18n="match_target_label">До скольких очков</label>
+      <input id="invitation-match-target" name="matchTarget" type="number" min="1" max="100" step="1" inputmode="numeric" placeholder="Без лимита" data-i18n-ph="match_unlimited" aria-describedby="invitation-match-target-hint" />
+      <small id="invitation-match-target-hint" data-i18n="match_target_hint">Оставьте поле пустым, чтобы играть без лимита очков.</small>
+    </div>
     <fieldset>
       <legend data-i18n="spectator_access">Зрители</legend>
       <label><input type="radio" name="allowSpectators" value="no" checked> <span data-i18n="spectators_denied">Запретить</span></label>
@@ -1910,17 +1915,26 @@
   invitationForm?.addEventListener('submit', async event => {
     event.preventDefault();
     if (invitationBusy || globalThis.NarduGameInvitations?.isAnswering?.() || !invitationTarget || joinRequestPending || createRequestPending) return;
+    const values = new FormData(invitationForm);
+    const targetInput = String(values.get('matchTarget') ?? '').trim();
+    const matchTarget = targetInput === '' ? null : Number(targetInput);
+    if (matchTarget !== null && (!Number.isInteger(matchTarget) || matchTarget < 1 || matchTarget > 100)) {
+      invitationError.textContent = tt('match_target_invalid');
+      invitationError.hidden = false;
+      invitationForm.querySelector('[name="matchTarget"]').focus();
+      return;
+    }
     invitationBusy = true;
     const generation = beginLobbyAction();
     invitationError.hidden = true;
     const submit = invitationForm.querySelector('[type="submit"]');
     submit.disabled = true;
-    const values = new FormData(invitationForm);
     const variant = values.get('variant');
     const settings = {
       rollMode: values.get('rollMode'),
       doublingCube: values.get('doublingCube') === 'yes',
       allowSpectators: values.get('allowSpectators') === 'yes',
+      matchTarget,
     };
     try {
       if (!(await ensureLobbyCleanup())?.ok) throw new Error(tt('err_session'));

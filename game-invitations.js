@@ -117,7 +117,7 @@
     const status = statusKey ? t(statusKey) : '';
     if (inbox.status.textContent !== status) inbox.status.textContent = status;
     inbox.status.hidden = !statusKey;
-    const cards = new Map(snapshot.incoming.map(({ id, nickname, variant, roll_mode, doubling_cube, allow_spectators }) => {
+    const cards = new Map(snapshot.incoming.map(({ id, nickname, variant, roll_mode, doubling_cube, allow_spectators, match_target }) => {
       const card = inbox.cards.get(id) || invitationCard(id);
       const parts = [nickname, t(variant === 'short' ? 'short_backgammon' : 'long_backgammon')];
       if (roll_mode === 'auto' || roll_mode === 'manual') {
@@ -125,6 +125,8 @@
           t(doubling_cube ? 'cube_on' : 'cube_off'),
           `${t('spectator_access')}: ${t(allow_spectators ? 'spectators_allowed' : 'spectators_denied')}`);
       }
+      if (match_target !== undefined) parts.push(match_target === null
+        ? t('match_unlimited') : t('match_to').replace('{target}', String(match_target)));
       const label = parts.join(' · ');
       if (card.label.textContent !== label) card.label.textContent = label;
       for (const [index, key] of ['game_invitation_accept', 'game_invitation_decline'].entries()) {
@@ -255,6 +257,7 @@
     send: (target, variant, settings = {}) => rpc('send_lobby_game_invitation', {
       p_target: target, p_variant: variant, p_roll_mode: settings.rollMode ?? 'auto',
       p_doubling_cube: settings.doublingCube === true, p_allow_spectators: settings.allowSpectators === true,
+      p_match_target: settings.matchTarget ?? null,
     }),
     answer,
     isAnswering: () => answering,

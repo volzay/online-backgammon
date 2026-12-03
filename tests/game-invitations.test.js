@@ -87,7 +87,7 @@ function harness(rpcResult, options = {}) {
     sessionStorage: storage,
     NarduApp: {
       getUser: () => player,
-      t: key => key,
+      t: options.translate ?? (key => key),
       currentSound: () => options.soundOn !== false,
       safeStorageSet: (key, value) => storage.setItem(key, value),
     },
@@ -153,8 +153,8 @@ test('the invitation client sends the selected rules and answers by exact invita
   assert.deepEqual(calls, [
     ['list_lobby_game_invitations', undefined],
     ['list_lobby_invite_targets', undefined],
-    ['send_lobby_game_invitation', { p_target: 'recipient-2', p_variant: 'short', p_roll_mode: 'auto', p_doubling_cube: false, p_allow_spectators: false }],
-    ['send_lobby_game_invitation', { p_target: 'recipient-3', p_variant: 'long', p_roll_mode: 'auto', p_doubling_cube: false, p_allow_spectators: false }],
+    ['send_lobby_game_invitation', { p_target: 'recipient-2', p_variant: 'short', p_roll_mode: 'auto', p_doubling_cube: false, p_allow_spectators: false, p_match_target: null }],
+    ['send_lobby_game_invitation', { p_target: 'recipient-3', p_variant: 'long', p_roll_mode: 'auto', p_doubling_cube: false, p_allow_spectators: false, p_match_target: null }],
     ['answer_lobby_game_invitation', { p_invitation_id: 'invite-1', p_accept: true }],
     ['answer_lobby_game_invitation', { p_invitation_id: 'invite-2', p_accept: false }],
   ]);
@@ -164,10 +164,11 @@ for (const variant of ['long', 'short']) for (const rollMode of ['auto', 'manual
 for (const doublingCube of [false, true]) for (const allowSpectators of [false, true])
 test(`invitation options reach RPC: ${variant} ${rollMode} cube=${doublingCube} spectators=${allowSpectators}`, async () => {
   const { invitations, calls } = harness(async () => ({ data: { incoming: [], outgoing: [] } }));
-  await invitations.send('own-test-recipient', variant, { rollMode, doublingCube, allowSpectators });
+  const matchTarget = doublingCube ? 7 : null;
+  await invitations.send('own-test-recipient', variant, { rollMode, doublingCube, allowSpectators, matchTarget });
   assert.deepEqual(calls.at(-1), ['send_lobby_game_invitation', {
     p_target: 'own-test-recipient', p_variant: variant, p_roll_mode: rollMode,
-    p_doubling_cube: doublingCube, p_allow_spectators: allowSpectators,
+    p_doubling_cube: doublingCube, p_allow_spectators: allowSpectators, p_match_target: matchTarget,
   }]);
 });
 
@@ -179,15 +180,24 @@ test('the recipient sees dice, cube and spectator settings before accepting', as
   for (const key of ['short_backgammon', 'dice_roll_manual', 'cube_on', 'spectator_access', 'spectators_allowed']) assert(text.includes(key), key);
 });
 
+for (const matchTarget of [null, 7]) test(`recipient sees the points limit ${matchTarget} before accepting`, async () => {
+  const h = harness(async () => ({ data: { incoming: [{ id: 'target-test', nickname: 'Sender', variant: 'long',
+    match_target: matchTarget }], outgoing: [] } }), { translate: key => ({ match_to: 'To {target} points', match_unlimited: 'No limit' }[key] ?? key) });
+  await flush();
+  assert(h.notice().textContent.includes(matchTarget === null ? 'No limit' : 'To 7 points'));
+});
+
 for (const selected of [
-  { variant: 'long', rollMode: 'auto', doublingCube: 'no', allowSpectators: 'no' },
-  { variant: 'short', rollMode: 'manual', doublingCube: 'yes', allowSpectators: 'yes' },
-]) test(`the invitation form submits its selected ${selected.variant} settings`, async () => {
+  { variant: 'long', rollMode: 'auto', doublingCube: 'no', allowSpectators: 'no', matchTarget: '' },
+  { variant: 'short', rollMode: 'manual', doublingCube: 'yes', allowSpectators: 'yes', matchTarget: '7' },
+  { variant: 'long', rollMode: 'auto', doublingCube: 'no', allowSpectators: 'no', matchTarget: '100' },
+  ...['0', '-1', '101', '1.5', 'invalid'].map(matchTarget => ({ variant: 'long', matchTarget, invalid: true })),
+]) test(`the invitation form handles ${selected.variant} points=${selected.matchTarget}`, async () => {
   const lobby = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
   const start = lobby.indexOf("  invitationForm?.addEventListener('submit'");
   const end = lobby.indexOf("  invitationDialog?.querySelector('[data-invitation-cancel]')", start);
   assert(start >= 0 && end > start);
-  let submitHandler; const sent = [], button = {};
+  let submitHandler; const sent = [], button = { focus() { this.focused = true; } };
   const invitations = { send: async (...args) => { sent.push(args); return { room_code: 'TEST-INVT' }; } };
   const context = {
     invitationForm: { addEventListener: (_, fn) => { submitHandler = fn; }, querySelector: () => button },
@@ -199,8 +209,14 @@ for (const selected of [
   };
   vm.runInNewContext(lobby.slice(start, end), context);
   await submitHandler({ preventDefault() {} });
+  if (selected.invalid) {
+    assert.deepEqual(sent, []); assert.equal(context.invitationBusy, false);
+    assert.equal(context.invitationError.textContent, 'match_target_invalid');
+    assert.equal(context.invitationError.hidden, false); assert.equal(button.focused, true); return;
+  }
   assert.deepEqual(JSON.parse(JSON.stringify(sent)), [['own-recipient', selected.variant, {
     rollMode: selected.rollMode, doublingCube: selected.doublingCube === 'yes', allowSpectators: selected.allowSpectators === 'yes',
+    matchTarget: selected.matchTarget === '' ? null : Number(selected.matchTarget),
   }]]);
   assert.equal(button.disabled, false); assert.equal(context.invitationBusy, false);
 });
