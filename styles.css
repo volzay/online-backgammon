@@ -2702,8 +2702,11 @@ body.board-focus .bear-pip {
   font-size: 12px;
   line-height: 1.4;
 }
+.create-match-target-field small {
+  color: var(--ink);
+}
 .create-summary {
-  align-self: end;
+  grid-column: 1 / -1;
   min-height: 44px;
   display: flex;
   align-items: center;
@@ -2716,6 +2719,7 @@ body.board-focus .bear-pip {
   font-weight: 500;
 }
 .create-actions {
+  grid-column: 1 / -1;
   display: flex;
   align-items: center;
   justify-content: flex-end;
