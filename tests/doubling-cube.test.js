@@ -72,3 +72,19 @@ test('bot answers the recipient offer without changing its checker policy',()=>{
  s.points={1:{color:'white',count:15},12:{color:'dark',count:15}};
  assert.equal(C.botAction(s,'dark',rules),'drop');
 });
+
+
+test('a bot owner cannot force its opponent to drop a playable cube or forge its automatic offer',()=>{
+ const botOptions={...options,botOwner:true};
+ const before=ready();before.mode='bot';
+ const offered=copy(before);C.apply(offered,'offer','white');
+ const dropped=copy(offered);C.apply(dropped,'drop','dark');
+ assert.throws(()=>validateTransition(offered,dropped,botOptions),{code:'fair_actor_forbidden'});
+ const taken=copy(offered);C.apply(taken,'take','dark');
+ assert.equal(validateTransition(offered,taken,botOptions),true);
+ const botTurn=copy(before);botTurn.turn='dark';const fakeOffer=copy(botTurn);C.apply(fakeOffer,'offer','dark');
+ assert.throws(()=>validateTransition(botTurn,fakeOffer,botOptions),{code:'fair_actor_forbidden'});
+ const lost=copy(before);lost.points={1:{color:'white',count:15},12:{color:'dark',count:15}};
+ C.apply(lost,'offer','white');assert.equal(C.botAction(lost,'dark',rules),'drop');
+ const legalDrop=copy(lost);C.apply(legalDrop,'drop','dark');assert.equal(validateTransition(lost,legalDrop,botOptions),true);
+});
