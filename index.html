@@ -1297,8 +1297,14 @@
   });
 
   function syncCreatePanel() {
+    const botCubeManualRoll = createState.opponent === 'bot' && createState.doublingCube === 'yes';
+    if (botCubeManualRoll) createState.rollMode = 'manual';
     document.querySelectorAll('[data-create-option]').forEach(btn => {
       const key = btn.dataset.createOption;
+      if (key === 'rollMode' && btn.dataset.value === 'auto') {
+        btn.disabled = botCubeManualRoll;
+        btn.setAttribute('aria-disabled', String(btn.disabled));
+      }
       const active = createState[key] === btn.dataset.value;
       btn.classList.toggle('active', active);
       btn.setAttribute('aria-pressed', String(active));
