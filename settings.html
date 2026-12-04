@@ -134,9 +134,31 @@
               <button data-board-style-set="bone" data-i18n="bone">Кость</button>
               <button data-board-style-set="stone" data-i18n="stone">Камень</button>
             </div>
-            <div class="board-style-preview" aria-hidden="true">
+            <div class="board-style-preview checker-colors-preview" aria-hidden="true">
               <span></span><span></span><span></span><span></span>
             </div>
+          </div>
+        </div>
+
+        <div class="s-row">
+          <div>
+            <div class="s-lbl" id="light-checkers-label" data-i18n="light_checkers">Светлые шашки</div>
+            <div class="s-hint" data-i18n="checker_color_hint">Подберите контраст к выбранной доске</div>
+          </div>
+          <div class="seg" role="group" aria-labelledby="light-checkers-label">
+            <button type="button" class="active" data-checker-side="white" data-checker-style-set="board" aria-pressed="true" data-i18n="checker_board">По стилю доски</button>
+            <button type="button" data-checker-side="white" data-checker-style-set="white" aria-pressed="false" data-i18n="checker_white">Белые</button>
+          </div>
+        </div>
+
+        <div class="s-row">
+          <div>
+            <div class="s-lbl" id="dark-checkers-label" data-i18n="dark_checkers">Тёмные шашки</div>
+            <div class="s-hint" data-i18n="checker_color_hint">Подберите контраст к выбранной доске</div>
+          </div>
+          <div class="seg" role="group" aria-labelledby="dark-checkers-label">
+            <button type="button" class="active" data-checker-side="dark" data-checker-style-set="board" aria-pressed="true" data-i18n="checker_board">По стилю доски</button>
+            <button type="button" data-checker-side="dark" data-checker-style-set="black" aria-pressed="false" data-i18n="checker_black">Чёрные</button>
           </div>
         </div>
       </section>
