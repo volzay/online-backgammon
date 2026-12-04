@@ -142,12 +142,12 @@ html[data-white-checker="white"] {
   --chk-w-center: #8a8a8a;
 }
 html[data-dark-checker="black"] {
-  --chk-d-rim: #050505;
-  --chk-d-face-1: #353535;
-  --chk-d-face-2: #151515;
-  --chk-d-bowl-1: #262626;
-  --chk-d-bowl-2: #080808;
-  --chk-d-center: #000000;
+  --chk-d-rim: #3a3a3a;
+  --chk-d-face-1: #4a4a4a;
+  --chk-d-face-2: #242424;
+  --chk-d-bowl-1: #343434;
+  --chk-d-bowl-2: #151515;
+  --chk-d-center: #0c0c0c;
 }
 
 /* ───────── BASE ───────── */
