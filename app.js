@@ -12,6 +12,8 @@
   const SHOW_RATING_KEY = 'narduh-show-rating';
   const ACCENT_KEY = 'narduh-accent';
   const BOARD_STYLE_KEY = 'narduh-board-style';
+  const CHECKER_STYLE_KEYS = { white: 'narduh-checker-white-style', dark: 'narduh-checker-dark-style' };
+  const CHECKER_STYLES = { white: new Set(['board', 'white']), dark: new Set(['board', 'black']) };
   const DEFAULT_RATING = 1000;
   const GUEST_PRESENCE_MS = 30000;
   const PRESENCE_RESUME_DEBOUNCE_MS = 1000;
@@ -111,6 +113,25 @@
       b.classList.toggle('active', b.dataset.boardStyleSet === style));
   }
   applyBoardStyle(currentBoardStyle());
+
+  function currentCheckerStyle(side) {
+    if (!Object.hasOwn(CHECKER_STYLES, side)) return 'board';
+    const saved = localStorage.getItem(CHECKER_STYLE_KEYS[side]);
+    return CHECKER_STYLES[side]?.has(saved) ? saved : 'board';
+  }
+  function applyCheckerStyle(side, name) {
+    if (!Object.hasOwn(CHECKER_STYLES, side)) return;
+    const style = CHECKER_STYLES[side].has(name) ? name : 'board';
+    document.documentElement.setAttribute(`data-${side}-checker`, style);
+    safeStorageSet(CHECKER_STYLE_KEYS[side], style);
+    document.querySelectorAll(`[data-checker-side="${side}"]`).forEach(button => {
+      const active = button.dataset.checkerStyleSet === style;
+      button.classList.toggle('active', active);
+      button.setAttribute('aria-pressed', String(active));
+    });
+  }
+  applyCheckerStyle('white', currentCheckerStyle('white'));
+  applyCheckerStyle('dark', currentCheckerStyle('dark'));
 
   /* ── LANG ── */
   const dicts = {
@@ -263,6 +284,12 @@
       lilac: 'Сирень',
       board_style: 'Стиль доски',
       board_style_hint: 'Текстура и тон сукна',
+      light_checkers: 'Светлые шашки',
+      dark_checkers: 'Тёмные шашки',
+      checker_color_hint: 'Подберите контраст к выбранной доске',
+      checker_board: 'По стилю доски',
+      checker_white: 'Белые',
+      checker_black: 'Чёрные',
       wood: 'Дерево',
       bone: 'Кость',
       stone: 'Камень',
@@ -646,6 +673,12 @@
       lilac: 'Lilac',
       board_style: 'Board style',
       board_style_hint: 'Texture and felt tone',
+      light_checkers: 'Light checkers',
+      dark_checkers: 'Dark checkers',
+      checker_color_hint: 'Choose a contrasting color for your board',
+      checker_board: 'Board style',
+      checker_white: 'White',
+      checker_black: 'Black',
       wood: 'Wood',
       bone: 'Bone',
       stone: 'Stone',
@@ -1659,6 +1692,9 @@
     document.querySelectorAll('[data-board-style-set]').forEach(b => {
       b.addEventListener('click', () => applyBoardStyle(b.dataset.boardStyleSet));
     });
+    document.querySelectorAll('[data-checker-style-set]').forEach(button => {
+      button.addEventListener('click', () => applyCheckerStyle(button.dataset.checkerSide, button.dataset.checkerStyleSet));
+    });
     document.querySelectorAll('[data-sound-toggle]').forEach(b => {
       b.addEventListener('click', () => setSound(!currentSound()));
     });
@@ -1676,6 +1712,8 @@
     });
     applyAccent(currentAccent());
     applyBoardStyle(currentBoardStyle());
+    applyCheckerStyle('white', currentCheckerStyle('white'));
+    applyCheckerStyle('dark', currentCheckerStyle('dark'));
     applyLang(currentLang());
     paintUser();
     paintLobbyMessageIndicator();
@@ -1720,6 +1758,7 @@
     applyTheme, currentTheme,
     applyAccent, currentAccent,
     applyBoardStyle, currentBoardStyle,
+    applyCheckerStyle, currentCheckerStyle,
     applyLang, currentLang, dicts,
     getUser, setUser, beginGuestSession, logout, requireAuth, requireGuest,
     ratingTierFor, isRatedUser, assignProfileRating, tierLabel, formatRating,
