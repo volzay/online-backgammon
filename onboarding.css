@@ -339,17 +339,19 @@ body.practice-room {
   display: none;
 }
 
-.practice-room.board-focus .board-wrap {
-  flex: 1 1 0;
-  height: auto;
-  container-type: size;
-}
+@media (orientation: landscape) {
+  .practice-room.board-focus .board-wrap {
+    flex: 1 1 0;
+    height: auto;
+    container-type: size;
+  }
 
-.practice-room.board-focus .board {
-  height: 100%;
-  min-height: 0;
-  max-height: none;
-  max-width: min(100%, 175cqh);
+  .practice-room.board-focus .board {
+    height: 100%;
+    min-height: 0;
+    max-height: none;
+    max-width: min(100%, 175cqh);
+  }
 }
 
 /* The board dice can have positions from before the viewport resized. */
