@@ -339,21 +339,6 @@ body.practice-room {
   display: none;
 }
 
-@media (orientation: landscape) {
-  .practice-room.board-focus .board-wrap {
-    flex: 1 1 0;
-    height: auto;
-    container-type: size;
-  }
-
-  .practice-room.board-focus .board {
-    height: 100%;
-    min-height: 0;
-    max-height: none;
-    max-width: min(100%, 175cqh);
-  }
-}
-
 /* The board dice can have positions from before the viewport resized. */
 .practice-room.board-focus .center:has(.tray-die) .board-dice-layer {
   visibility: hidden;
