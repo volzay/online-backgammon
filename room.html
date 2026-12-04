@@ -2330,6 +2330,10 @@ function applyLang(lang) {
   paintWaitingRoom();
 }
 
+let boardFocusGeneration = 0;
+let boardFocusFullscreenRequest = null;
+let boardFocusScroll = { left: 0, top: 0 };
+
 function paintBoardFocusButton() {
   const active = document.body.classList.contains('board-focus');
   const text = t(active ? 'mobile_board_exit' : 'mobile_board_fullscreen');
@@ -2346,10 +2350,15 @@ function rerenderBoardAfterViewportChange(delay = 80) {
   window.setTimeout(() => window.NarduController?.render?.(), delay);
 }
 
-async function lockLandscapeOrientation() {
+async function lockPortraitOrientation(generation) {
   try {
-    if (window.screen?.orientation?.lock) {
-      await window.screen.orientation.lock('landscape');
+    if (generation === boardFocusGeneration
+        && document.body.classList.contains('board-focus')
+        && document.fullscreenElement && window.screen?.orientation?.lock) {
+      await window.screen.orientation.lock('portrait');
+      if (generation !== boardFocusGeneration && !document.body.classList.contains('board-focus')) {
+        unlockOrientation();
+      }
     }
   } catch (e) {}
 }
@@ -2361,6 +2370,12 @@ function unlockOrientation() {
 }
 
 async function enterBoardFocus() {
+  if (document.body.classList.contains('board-focus')) return;
+  const generation = ++boardFocusGeneration;
+  const preservePortrait = window.screen?.orientation?.type?.startsWith('portrait')
+    ?? window.matchMedia?.('(orientation: portrait)')?.matches
+    ?? (window.innerHeight >= window.innerWidth);
+  boardFocusScroll = { left: window.scrollX || 0, top: window.scrollY || 0 };
   document.body.classList.add('board-focus');
   paintBoardFocusButton();
   document.querySelector('.action-exit-focus')?.focus({ preventScroll: true });
@@ -2368,14 +2383,32 @@ async function enterBoardFocus() {
   rerenderBoardAfterViewportChange(40);
   try {
     if (!document.fullscreenElement && document.documentElement.requestFullscreen) {
-      await document.documentElement.requestFullscreen({ navigationUI: 'hide' });
+      const request = boardFocusFullscreenRequest
+        || Promise.resolve(document.documentElement.requestFullscreen({ navigationUI: 'hide' }));
+      boardFocusFullscreenRequest = request;
+      try {
+        await request;
+      } finally {
+        if (boardFocusFullscreenRequest === request) boardFocusFullscreenRequest = null;
+      }
     }
   } catch (e) {}
-  await lockLandscapeOrientation();
-  rerenderBoardAfterViewportChange(180);
+  if (generation !== boardFocusGeneration || !document.body.classList.contains('board-focus')) {
+    if (!document.body.classList.contains('board-focus') && document.fullscreenElement) {
+      unlockOrientation();
+      try { await document.exitFullscreen?.(); } catch (e) {}
+    }
+    return;
+  }
+  if (preservePortrait) await lockPortraitOrientation(generation);
+  if (generation === boardFocusGeneration && document.body.classList.contains('board-focus')) {
+    rerenderBoardAfterViewportChange(180);
+  }
 }
 
 async function exitBoardFocus() {
+  const generation = ++boardFocusGeneration;
+  const previousScroll = boardFocusScroll;
   document.body.classList.remove('board-focus');
   paintBoardFocusButton();
   document.querySelector('.mobile-board-toggle')?.focus({ preventScroll: true });
@@ -2383,7 +2416,10 @@ async function exitBoardFocus() {
   try {
     if (document.fullscreenElement && document.exitFullscreen) await document.exitFullscreen();
   } catch (e) {}
-  rerenderBoardAfterViewportChange(80);
+  if (generation === boardFocusGeneration && !document.body.classList.contains('board-focus')) {
+    window.scrollTo?.(previousScroll.left, previousScroll.top);
+    rerenderBoardAfterViewportChange(80);
+  }
 }
 
 document.querySelectorAll('[data-board-focus]').forEach(btn => btn.addEventListener('click', () => {
@@ -2393,11 +2429,7 @@ document.querySelectorAll('[data-board-focus]').forEach(btn => btn.addEventListe
 
 document.addEventListener('fullscreenchange', () => {
   if (!document.fullscreenElement && document.body.classList.contains('board-focus')) {
-    document.body.classList.remove('board-focus');
-    unlockOrientation();
-    paintBoardFocusButton();
-    document.querySelector('.mobile-board-toggle')?.focus({ preventScroll: true });
-    rerenderBoardAfterViewportChange(80);
+    void exitBoardFocus();
   }
 });
 
@@ -2412,7 +2444,7 @@ document.querySelectorAll('.lang-switch button').forEach(btn => {
   btn.addEventListener('click', () => applyLang(btn.dataset.langSet));
 });
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape' && practiceRoom && document.body.classList.contains('board-focus')) {
+  if (e.key === 'Escape' && document.body.classList.contains('board-focus')) {
     e.preventDefault();
     exitBoardFocus();
     return;
