@@ -2015,6 +2015,13 @@ body.board-focus .bear-pip {
   margin-left: -7px;
 }
 
+@media (orientation: portrait) {
+  body.board-focus .center {
+    grid-template-rows: auto minmax(0, 60dvh) auto;
+    align-content: center;
+  }
+}
+
 @media (orientation: landscape) {
   body.board-focus .app {
     padding:
