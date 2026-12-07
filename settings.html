@@ -1313,19 +1313,35 @@ function historyCopyText(item, index) {
 }
 
 async function copyTextToClipboard(text) {
-  if (navigator.clipboard?.writeText) {
-    await navigator.clipboard.writeText(text);
-    return;
+  if (typeof navigator.clipboard?.writeText === 'function') {
+    try {
+      await navigator.clipboard.writeText(text);
+      return;
+    } catch {
+      // Some browsers expose the API but deny access; try selection-based copying.
+    }
   }
+  const previousFocus = document.activeElement;
   const area = document.createElement('textarea');
   area.value = text;
   area.setAttribute('readonly', '');
   area.style.position = 'fixed';
-  area.style.left = '-9999px';
+  area.style.top = '0';
+  area.style.left = '0';
+  area.style.opacity = '0';
+  area.style.fontSize = '16px';
   document.body.appendChild(area);
-  area.select();
-  document.execCommand('copy');
-  area.remove();
+  try {
+    area.focus({ preventScroll: true });
+    area.select();
+    area.setSelectionRange(0, area.value.length);
+    if (!document.execCommand('copy')) throw new Error('Copy rejected');
+  } catch {
+    throw new Error(tr('copy_failed', 'Не удалось скопировать.'));
+  } finally {
+    area.remove();
+    previousFocus?.focus({ preventScroll: true });
+  }
 }
 
 async function copyAccountGame(index) {
