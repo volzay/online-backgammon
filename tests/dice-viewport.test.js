@@ -1,0 +1,164 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+
+function harness({ observer = true } = {}) {
+  const size = { width: 940, height: 540, barWidth: 30, viewColor: 'white' };
+  const frames = [];
+  const observers = [];
+  const events = new Map();
+  const raf = [];
+  const rect = () => ({ left: 20, top: 100, width: size.width, height: size.height });
+  const barRect = () => ({ left: 20 + (size.width - size.barWidth) / 2,
+    right: 20 + (size.width + size.barWidth) / 2, top: 100, bottom: 100 + size.height });
+  const board = { dataset: {}, getBoundingClientRect: rect,
+    querySelector: () => ({ getBoundingClientRect: barRect }), querySelectorAll: () => [] };
+  Object.defineProperty(board.dataset, 'viewColor', { get: () => size.viewColor });
+  const layer = { dataset: {}, classList: { add() {}, remove() {} },
+    querySelector: () => layer.canvas || null,
+    appendChild(canvas) { layer.canvas = canvas; },
+  };
+  const canvas = { width: 0, height: 0, isConnected: true, dataset: {},
+    setAttribute() {}, getBoundingClientRect: rect, closest: () => layer };
+  let pendingRoll;
+  let rollOptions;
+  const window = {
+    innerWidth: 940, innerHeight: 700, devicePixelRatio: 2,
+    matchMedia: () => ({ matches: size.width > size.height }),
+    addEventListener(name, callback) { events.set(name, callback); },
+    NarduDiceWebGL: {
+      renderDiceScene(target, bodies) { frames.push(JSON.parse(JSON.stringify(bodies))); return true; },
+      clearDiceScene() { frames.push([]); return true; },
+    },
+    NarduDiceEngine: { roll(options) {
+      rollOptions = options;
+      return new Promise(resolve => { pendingRoll = resolve; });
+    } },
+  };
+  if (observer) window.ResizeObserver = class {
+    constructor(callback) { observers.push(callback); }
+    observe(target) { assert.equal(target, layer); }
+  };
+  const context = vm.createContext({ window,
+    document: { getElementById: () => board, createElement: () => canvas,
+      body: { classList: { contains: () => false } } },
+    performance: { now: () => 100 },
+    requestAnimationFrame(callback) { raf.push(callback); return raf.length; },
+    setTimeout(callback) { callback(); },
+  });
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'board-engine.js'), 'utf8'), context);
+  const engine = window.NarduBoardEngine;
+  return { engine, size, frames, layer, canvas, window,
+    render(color = 'white', faces = [2, 5], usedMask = [false, true]) {
+      engine.placeDiceLayer(layer, { color, faces, token: 'same-roll' });
+      engine.renderDice(layer, faces, { board: true, usedMask });
+    },
+    resize() {
+      if (observer) observers.forEach(callback => callback());
+      else events.get('resize')?.();
+      while (raf.length) raf.shift()(100);
+    },
+    get rollOptions() { return rollOptions; },
+    finishRoll(bodies) { pendingRoll(bodies); },
+  };
+}
+
+function assertVisible(h, bodies, colors) {
+  assert.equal(bodies.length, colors.length);
+  bodies.forEach((body, index) => {
+    assert.ok(body.x > 20 && body.x < h.size.width - 20, `die ${index}: x=${body.x}, width=${h.size.width}`);
+    assert.ok(body.y > 20 && body.y < h.size.height - 20, `die ${index}: y=${body.y}, height=${h.size.height}`);
+    const right = colors[index] === h.size.viewColor;
+    assert.ok(right ? body.x > (h.size.width + h.size.barWidth) / 2 : body.x < (h.size.width - h.size.barWidth) / 2,
+      `die ${index} must stay in the current player's half`);
+  });
+}
+
+for (const color of ['white', 'dark']) {
+  test(`settled ${color} dice reflow after repeated portrait/landscape and fullscreen size changes`, () => {
+    const h = harness();
+    for (const [width, height] of [[940, 540], [330, 330], [900, 280], [310, 310], [940, 540]]) {
+      Object.assign(h.size, { width, height });
+      Object.assign(h.window, { innerWidth: width, innerHeight: height });
+      h.render(color);
+      const bodies = h.frames.at(-1);
+      assertVisible(h, bodies, [color, color]);
+      assert.deepEqual(bodies.map(body => body.face), [2, 5]);
+      assert.deepEqual(bodies.map(body => body.used), [false, true]);
+      assert.ok(Math.hypot(bodies[0].x - bodies[1].x, bodies[0].y - bodies[1].y) >= 40);
+    }
+    const before = h.frames.at(-1);
+    h.render(color);
+    assert.deepEqual(h.frames.at(-1), before, 'ordinary rerenders must not move settled dice');
+  });
+}
+
+test('opening dice reflow on both player halves with the same opening token', () => {
+  const h = harness();
+  const opening = { host: { color: 'white', die: 6 }, guest: { color: 'dark', die: 1 } };
+  for (const [width, height] of [[940, 540], [320, 320], [900, 280]]) {
+    Object.assign(h.size, { width, height });
+    Object.assign(h.window, { innerWidth: width, innerHeight: height });
+    h.engine.renderOpeningDice(h.layer, opening, { token: 'same-opening' });
+    assertVisible(h, h.frames.at(-1), ['white', 'dark']);
+    assert.deepEqual(h.frames.at(-1).map(body => body.face), [6, 1]);
+  }
+});
+
+for (const observer of [true, false]) {
+  test(`a board size change redraws dice without another game action (${observer ? 'ResizeObserver' : 'resize fallback'})`, () => {
+    const h = harness({ observer });
+    h.render();
+    Object.assign(h.size, { width: 320, height: 320 });
+    const before = h.frames.length;
+    h.resize();
+    assert.ok(h.frames.length > before, 'resize must repaint the dice canvas');
+    assertVisible(h, h.frames.at(-1), ['white', 'white']);
+    assert.deepEqual(h.frames.at(-1).map(body => body.used), [false, true]);
+  });
+}
+
+test('changing the viewed side invalidates placement even at the same board size', () => {
+  const h = harness();
+  h.render();
+  h.size.viewColor = 'dark';
+  h.render();
+  assertVisible(h, h.frames.at(-1), ['white', 'white']);
+});
+
+test('resizing an empty dice layer cannot resurrect a previous roll', () => {
+  const h = harness();
+  h.render();
+  h.engine.renderDice(h.layer, [], { board: true });
+  Object.assign(h.size, { width: 320, height: 320 });
+  h.resize();
+  assert.deepEqual(h.frames.at(-1), []);
+});
+
+test('a rotation during an active roll keeps its faces visible and cannot commit stale positions', async () => {
+  const h = harness();
+  const rolling = h.engine.animateDiceRoll({ layer: h.layer, color: 'white', faces: [3, 4], token: 'same-roll' });
+  const bodies = [
+    { x: 700, y: 430, targetX: 700, targetY: 430, rz: 10, face: 3, z: 0 },
+    { x: 800, y: 430, targetX: 800, targetY: 430, rz: 50, face: 4, z: 0 },
+  ];
+  h.rollOptions.onFrame(bodies);
+  Object.assign(h.size, { width: 320, height: 320 });
+  h.rollOptions.onFrame(bodies);
+  assertVisible(h, h.frames.at(-1), ['white', 'white']);
+  assert.deepEqual(h.frames.at(-1).map(body => body.face), [3, 4]);
+  const firstRotatedFrame = h.frames.at(-1);
+  h.resize();
+  h.resize();
+  assert.deepEqual(h.frames.at(-1), firstRotatedFrame, 'resize callbacks cannot project an already projected frame again');
+  assert.deepEqual(bodies.map(body => [body.x, body.y]), [[700, 430], [800, 430]],
+    'viewport projection must not mutate the running physics');
+  h.finishRoll(bodies);
+  await rolling;
+  assertVisible(h, h.frames.at(-1), ['white', 'white']);
+  h.render('white', [3, 4], [true, false]);
+  assertVisible(h, h.frames.at(-1), ['white', 'white']);
+  assert.deepEqual(h.frames.at(-1).map(body => body.used), [true, false]);
+});
