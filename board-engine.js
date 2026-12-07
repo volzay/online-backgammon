@@ -40,6 +40,19 @@ window.NarduBoardEngine = (function () {
     return Math.max(6, Math.round(DICE_GAP * diceScale()));
   }
 
+  function diceGeometry() {
+    const board = document.getElementById('board');
+    const rect = board?.getBoundingClientRect();
+    const bar = board?.querySelector('.bar')?.getBoundingClientRect();
+    if (!rect?.width || !rect.height || !bar) return null;
+    return {
+      width: rect.width,
+      height: rect.height,
+      key: [rect.width, rect.height, bar.left - rect.left, bar.right - rect.left,
+        currentDieSize(), board.dataset.viewColor || 'white'].join(':'),
+    };
+  }
+
   function createDie(face, opts = {}) {
     const die = document.createElement('div');
     die.className = 'die tray-die';
@@ -75,6 +88,7 @@ window.NarduBoardEngine = (function () {
   function renderBoardDice(layer, faces, usedMask) {
     const canvas = ensureDiceCanvas(layer);
     if (!canvas) return;
+    canvas.__diceRedraw = () => renderBoardDice(layer, faces, usedMask);
     sizeCanvas(canvas);
 
     if (!faces.length) {
@@ -82,7 +96,9 @@ window.NarduBoardEngine = (function () {
       return;
     }
 
-    if (!placement?.dice || placement.dice.length !== faces.length) {
+    const geometry = diceGeometry();
+    if (!geometry) return;
+    if (!placement?.dice || placement.dice.length !== faces.length || placement.geometryKey !== geometry.key) {
       placement = pickDicePlacement(placementColor, faces.length);
     }
 
@@ -100,10 +116,13 @@ window.NarduBoardEngine = (function () {
   function renderOpeningDice(layer, opening, opts = {}) {
     const canvas = ensureDiceCanvas(layer);
     if (!canvas || !opening) return;
+    canvas.__diceRedraw = () => renderOpeningDice(layer, opening, opts);
     sizeCanvas(canvas);
 
+    const geometry = diceGeometry();
+    if (!geometry) return;
     const token = opts.token || `opening:${opening.at || ''}:${opening.host?.die}:${opening.guest?.die}`;
-    if (!openingPlacement || openingPlacementToken !== token) {
+    if (!openingPlacement || openingPlacementToken !== token || openingPlacement.geometryKey !== geometry.key) {
       openingPlacement = pickOpeningPlacement(opening);
       openingPlacementToken = token;
     }
@@ -141,7 +160,8 @@ window.NarduBoardEngine = (function () {
     const token = opts.token || `${placementColor}:${opts.faces?.join(',') || opts.diceCount}`;
     const diceCount = opts.diceCount || opts.faces?.length || 2;
 
-    if (!placement || placementToken !== token || placement.dice?.length !== diceCount) {
+    if (!placement || placementToken !== token || placement.dice?.length !== diceCount
+        || placement.geometryKey !== diceGeometry()?.key) {
       placement = pickDicePlacement(placementColor, diceCount);
       placementToken = token;
     }
@@ -157,6 +177,8 @@ window.NarduBoardEngine = (function () {
     const canvas = ensureDiceCanvas(layer);
     if (!canvas) return Promise.resolve();
     sizeCanvas(canvas);
+    const geometry = diceGeometry();
+    const drawFrame = bodies => drawAnimatedDiceScene(canvas, bodies, geometry);
 
     const area = diceRollArea(placementColor, faces.length);
     if (!area) return Promise.resolve();
@@ -176,7 +198,7 @@ window.NarduBoardEngine = (function () {
         diceSize: currentDieSize(),
         duration,
         faces,
-        onFrame: bodies => drawDiceScene(canvas, bodies),
+        onFrame: drawFrame,
         onImpact: intensity => diceHit(intensity),
         orientationFaces,
         randomOrientation,
@@ -190,6 +212,7 @@ window.NarduBoardEngine = (function () {
         });
         diversifyRestingAngles(bodies);
         placement = {
+          geometryKey: geometry?.key,
           dice: bodies.map((body, i) => ({
             x: body.x,
             y: body.y,
@@ -202,7 +225,7 @@ window.NarduBoardEngine = (function () {
           })),
         };
         placementToken = opts.token || `${placementColor}:${faces.join(',')}:${Date.now()}`;
-        drawDiceScene(canvas, bodies);
+        renderBoardDice(layer, faces, []);
         diceHit(0.62);
 
         return new Promise(resolve => {
@@ -220,7 +243,7 @@ window.NarduBoardEngine = (function () {
     bodies.forEach((body, i) => { body.face = faces[i]; });
     const start = performance.now();
     let last = start;
-    drawDiceScene(canvas, bodies);
+    drawFrame(bodies);
 
     return new Promise(resolve => {
       function tick(now) {
@@ -230,7 +253,7 @@ window.NarduBoardEngine = (function () {
 
         if (!done) {
           stepDiceBodies(bodies, area, blockers, dt, now, settleProgress(now - start, duration));
-          drawDiceScene(canvas, bodies);
+          drawFrame(bodies);
           requestAnimationFrame(tick);
           return;
         }
@@ -244,6 +267,7 @@ window.NarduBoardEngine = (function () {
         });
 
         placement = {
+          geometryKey: geometry?.key,
           dice: bodies.map((body, i) => ({
             x: body.x,
             y: body.y,
@@ -256,7 +280,7 @@ window.NarduBoardEngine = (function () {
           })),
         };
         placementToken = opts.token || `${placementColor}:${faces.join(',')}:${Date.now()}`;
-        drawDiceScene(canvas, bodies);
+        renderBoardDice(layer, faces, []);
         diceHit(0.62);
 
         setTimeout(() => {
@@ -278,6 +302,8 @@ window.NarduBoardEngine = (function () {
     const canvas = ensureDiceCanvas(layer);
     if (!canvas) return Promise.resolve();
     sizeCanvas(canvas);
+    const geometry = diceGeometry();
+    const drawFrame = bodies => drawAnimatedDiceScene(canvas, bodies, geometry);
 
     const hostArea = diceRollArea(opening.host.color || 'white', 1);
     const guestArea = diceRollArea(opening.guest.color || 'dark', 1);
@@ -305,7 +331,7 @@ window.NarduBoardEngine = (function () {
     layer.classList.add('tumbling', 'opening-roll-active');
     layer.dataset.diceEngine = 'opening-physics-v1';
     layer.dataset.diceEngineState = 'opening-rolling';
-    drawDiceScene(canvas, bodies);
+    drawFrame(bodies);
 
     return new Promise(resolve => {
       function tick(now) {
@@ -315,7 +341,7 @@ window.NarduBoardEngine = (function () {
 
         if (!done) {
           stepDiceBodies(bodies, null, blockers, dt, now, settleProgress(now - start, duration));
-          drawDiceScene(canvas, bodies);
+          drawFrame(bodies);
           requestAnimationFrame(tick);
           return;
         }
@@ -329,6 +355,7 @@ window.NarduBoardEngine = (function () {
         });
 
         openingPlacement = {
+          geometryKey: geometry?.key,
           dice: bodies.map((body, i) => ({
             x: body.x,
             y: body.y,
@@ -341,7 +368,7 @@ window.NarduBoardEngine = (function () {
           })),
         };
         openingPlacementToken = opts.token || `opening:${opening.at || ''}:${opening.host.die}:${opening.guest.die}`;
-        drawDiceScene(canvas, bodies);
+        renderOpeningDice(layer, opening, { token: openingPlacementToken });
         diceHit(0.72);
 
         setTimeout(() => {
@@ -624,7 +651,26 @@ window.NarduBoardEngine = (function () {
     }
   }
 
+  function drawAnimatedDiceScene(canvas, bodies, originalGeometry) {
+    canvas.__diceRedraw = () => drawAnimatedDiceScene(canvas, bodies, originalGeometry);
+    const geometry = diceGeometry();
+    if (!geometry) return;
+    // Physics can finish in its original coordinate system while the viewport
+    // changes. Project only the picture; never change the roll or game state.
+    let projected = bodies;
+    if (originalGeometry && geometry.key !== originalGeometry.key) {
+      const margin = currentDieSize();
+      projected = bodies.map(body => ({
+        ...body,
+        x: clamp(body.x * geometry.width / originalGeometry.width, margin, geometry.width - margin),
+        y: clamp(body.y * geometry.height / originalGeometry.height, margin, geometry.height - margin),
+      }));
+    }
+    drawDiceScene(canvas, projected);
+  }
+
   function drawDiceScene(canvas, bodies) {
+    sizeCanvas(canvas);
     captureDiceDebug(canvas, bodies);
     if (window.NarduDiceWebGL?.renderDiceScene?.(canvas, bodies, { diceSize: currentDieSize() })) {
       return;
@@ -1006,8 +1052,28 @@ window.NarduBoardEngine = (function () {
       canvas.className = 'board-dice-canvas';
       canvas.setAttribute('aria-hidden', 'true');
       layer.appendChild(canvas);
+      observeDiceCanvas(canvas, layer);
     }
     return canvas;
+  }
+
+  function observeDiceCanvas(canvas, layer) {
+    let scheduled = false;
+    const redraw = () => {
+      if (scheduled) return;
+      scheduled = true;
+      requestAnimationFrame(() => {
+        scheduled = false;
+        if (canvas.isConnected) canvas.__diceRedraw?.();
+      });
+    };
+    if (window.ResizeObserver) {
+      canvas.__diceResizeObserver = new window.ResizeObserver(redraw);
+      canvas.__diceResizeObserver.observe(layer);
+    } else {
+      window.addEventListener?.('resize', redraw);
+      window.addEventListener?.('orientationchange', redraw);
+    }
   }
 
   function sizeCanvas(canvas) {
@@ -1261,7 +1327,8 @@ window.NarduBoardEngine = (function () {
     const boardRect = board?.getBoundingClientRect();
     const area = diceRollArea(color, diceCount);
     if (!boardRect || !area || area.xMin >= area.xMax || area.yMin >= area.yMax) {
-      return { dice: fallbackDice(boardRect || { width: 640, height: 380 }, diceCount, color) };
+      return { geometryKey: diceGeometry()?.key,
+        dice: fallbackDice(boardRect || { width: 640, height: 380 }, diceCount, color) };
     }
 
     const blockers = checkerBlockers();
@@ -1269,7 +1336,7 @@ window.NarduBoardEngine = (function () {
     for (let i = 0; i < diceCount; i++) {
       dice.push(pickRestingSpot(area, blockers, dice, i));
     }
-    return { dice: diversifyRestingAngles(dice) };
+    return { geometryKey: diceGeometry()?.key, dice: diversifyRestingAngles(dice) };
   }
 
   function pickOpeningPlacement(opening) {
@@ -1282,7 +1349,7 @@ window.NarduBoardEngine = (function () {
     const guestSpot = guestArea
       ? pickRestingSpot(guestArea, blockers, [], 0)
       : fallbackDice(document.getElementById('board')?.getBoundingClientRect() || { width: 640, height: 380 }, 1, opening.guest.color || 'dark')[0];
-    return { dice: diversifyRestingAngles([hostSpot, guestSpot]) };
+    return { geometryKey: diceGeometry()?.key, dice: diversifyRestingAngles([hostSpot, guestSpot]) };
   }
 
   function pickRestingSpot(area, blockers, placed, index) {
