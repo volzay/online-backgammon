@@ -94,7 +94,7 @@ for (const color of ['white', 'dark']) {
         assert.equal(decision.engine.choiceReason, 'near-equity-bearoff');
         assert.equal(decision.engine.selectedRank, 1);
         assert.equal(decision.engine.policyPhase, 'bearoff');
-        assert.equal(decision.engineVersion, 'short-analytic-v6-bearoff-v1');
+        assert.equal(decision.engineVersion, 'short-analytic-v7-verified-reply-v1');
         assert.equal(JSON.stringify(state), source, 'planning must preserve the input state');
       });
     }
@@ -163,8 +163,8 @@ test('experience cannot reverse a contact-free two-checker bearoff into a near-e
   const plan = decide(game, engine, state, analysis);
   const decision = engine.consumeLastDecision();
   assert.equal(decision.experienceSize, 2);
-  assert.ok(decision.selected.experienceAdjustment < 0);
-  assert.ok(decision.alternatives[0].experienceAdjustment > 0);
+  assert.equal(decision.selected.experienceAdjustment, 0);
+  assert.equal(decision.alternatives[0].experienceAdjustment, 0);
   assert.equal(play(game, state, plan).off.white - state.off.white, 2);
 });
 

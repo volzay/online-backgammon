@@ -1,0 +1,16 @@
+[Unit]
+Description=Review archived short-backgammon decisions with complete opponent dice
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/online-backgammon-short-reviewer
+ExecStart=/usr/bin/flock -n /run/lock/nardu-short-reply-review.lock /usr/bin/node scripts/short-bot-reply-worker.js 1
+Nice=19
+IOSchedulingClass=idle
+CPUQuota=10%
+MemoryMax=512M
+TimeoutStartSec=45min
+StandardOutput=journal
+StandardError=journal

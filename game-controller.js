@@ -4125,7 +4125,7 @@ window.NarduController = (function () {
       return;
     }
     if (state.turn === rollingTurn && mode === 'bot' && !isMyTurn()) {
-      scheduleBotTurn(180);
+      scheduleBotTurn(variant === 'short' && botDifficulty === 'hard' ? 60 : 180);
     } else {
       maybeScheduleAutoEndTurn();
     }
@@ -5718,9 +5718,9 @@ window.NarduController = (function () {
     return true;
   }
 
-  function normalizedBotMoves(planned, engine) {
+  function normalizedBotMoves(planned, engine, planningStartedAt) {
     if (!Array.isArray(planned)) return [];
-    rememberBotDecision(engine?.consumeLastDecision?.());
+    rememberBotDecision(engine?.consumeLastDecision?.(), planningStartedAt);
     return planned.map(move => ({ from: move.from, die: move.die }));
   }
 
@@ -5781,6 +5781,7 @@ window.NarduController = (function () {
       return { stale: !current(), moves: current() ? safeBotPlan() : [] };
     }
 
+    const planningStartedAt = botPlanningClock();
     const result = await client.plan({
       engine,
       state: sourceState,
@@ -5790,7 +5791,7 @@ window.NarduController = (function () {
     });
     if (result?.stale || !current()) return { stale: true, moves: [] };
     if (result?.fallback) return { stale: false, moves: result.planned || [] };
-    return { stale: false, moves: normalizedBotMoves(result?.planned, engine) };
+    return { stale: false, moves: normalizedBotMoves(result?.planned, engine, planningStartedAt) };
   }
 
   function compactBotExecutionBoard(source = state) {
@@ -5975,6 +5976,9 @@ window.NarduController = (function () {
     const existing = decisions.find(item => item?.id === decision.id);
     activeBotDecisionId = decision.id || '';
     if (existing) return existing;
+    if (variant === 'short' && Number.isFinite(planningStartedAt)) {
+      decision.planningElapsedMs = Math.max(0, Math.round(botPlanningClock() - planningStartedAt));
+    }
     if (variant === 'long') {
       if (decision.source === 'fallback') {
         decision.availableExperienceSize = Number(decision.experienceSize) || 0;
@@ -6365,7 +6369,7 @@ window.NarduController = (function () {
               onGameOver();
               return;
             }
-            schedule(step, 120);
+            schedule(step, variant === 'short' && botDifficulty === 'hard' ? 40 : 120);
           });
         }
         step();
@@ -6393,6 +6397,8 @@ window.NarduController = (function () {
       color: state.turn,
       destinationCount: to === 0 ? 0 : NarduGame.pointCount(state, to),
       movingChecker: options.movingChecker,
+      ...(mode === 'bot' && variant === 'short' && botDifficulty === 'hard' && !isMyTurn()
+        ? { durationMs: 260 } : {}),
     }), CHECKER_VISUAL_TIMEOUT_MS, 'Checker animation').then(() => {
       if (generation !== botAnalysisStartupGeneration) return;
       isAnimating = false;
@@ -6493,6 +6499,8 @@ window.NarduController = (function () {
       if (
         mode === 'bot' &&
         botDifficulty === 'hard' &&
+        // Short decisions receive credit only from the trusted full-reply reviewer.
+        variant === 'long' &&
         window.NarduStrongBot?.learnFromGame &&
         botLearningRecordedKey !== resultKey
       ) {

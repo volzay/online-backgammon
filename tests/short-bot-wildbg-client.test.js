@@ -211,3 +211,34 @@ test('room and Pages build include the WildBG browser runtime', () => {
   assert.match(controller, /Object\.entries\(source\?\.points \|\| \{\}\)/);
   assert.match(controller, /result\?\.stale/);
 });
+
+test('v7 plans and records decisions inside the worker, sends compact state and synchronizes evidence once', async () => {
+  const {api,worker}=await readyClient();
+  const accepted=[]; const evidence={revision:7,patterns:[],lessons:[]};
+  const engine={prepareWildbgRequest:()=>({board:Array(26).fill(0),die1:6,die2:4}),
+    experienceSnapshot:()=>evidence,compactState:s=>({turn:s.turn}),
+    acceptWorkerDecision:d=>accepted.push(d),
+    planFromWildbgAnalysis(){throw Error('Main-thread adaptation must not execute');}};
+  const state={turn:'dark',history:['large history'],analysis:{privateLedger:true}};
+  for(let turn=0;turn<2;turn++){
+    const pending=api.plan({engine,state,isCurrent:()=>true});await nextTask();
+    const request=worker.messages.at(-1);
+    assert.equal(request.type,'plan');
+    assert.equal(JSON.stringify(request.payload.state),'{"turn":"dark"}');
+    assert.equal(Boolean(request.payload.experience),turn===0);
+    worker.emit('message',{id:request.id,ok:true,result:{planned:[{from:12,die:6}],decision:{id:`turn-${turn}`,engine:{worker:true}}}});
+    assert.equal((await pending).fallback,false);
+  }
+  assert.equal(accepted.length,2);
+});
+
+test('stale worker plans never install their decisions or experience acknowledgement', async () => {
+  const {api,worker}=await readyClient(); let current=true,accepted=false;
+  const engine={prepareWildbgRequest:()=>({board:Array(26).fill(0),die1:1,die2:2}),
+    experienceSnapshot:()=>({revision:1,patterns:[],lessons:[]}),compactState:s=>s,
+    acceptWorkerDecision:()=>{accepted=true;},planFromWildbgAnalysis(){throw Error('Unexpected adaptation');}};
+  const pending=api.plan({engine,state:{turn:'white'},isCurrent:()=>current});await nextTask();
+  const request=worker.messages.at(-1);current=false;
+  worker.emit('message',{id:request.id,ok:true,result:{planned:[],decision:{id:'stale'}}});
+  assert.equal((await pending).stale,true); assert.equal(accepted,false);
+});

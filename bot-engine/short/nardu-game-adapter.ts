@@ -47,7 +47,7 @@ export function createShortNarduGameAdapter(game) {
 function shortExactMoveSequences(game, state, color) {
   const maximumDepth = Math.max(1, state.dice?.length || 0);
   let frontier = [{
-    state: JSON.parse(JSON.stringify(state || {})),
+    state: cloneShortState(state),
     sequence: [],
   }];
   const terminal = [];
@@ -92,7 +92,7 @@ function shortExactMoveSequences(game, state, color) {
 function shortTacticalMoveSequences(game, state, color, limit, fallbackSequences = []) {
   const maximumDepth = Math.max(1, state.dice?.length || 0);
   let frontier = [{
-    state: JSON.parse(JSON.stringify(state || {})),
+    state: cloneShortState(state),
     sequence: [],
     features: { hits: 0, entries: 0, offGain: 0, terminal: 0 },
     rootKey: '',
@@ -258,7 +258,7 @@ function shortTacticalStateKey(state) {
 }
 
 function applyKnownShortSequence(game, state, sequence, color) {
-  const next = JSON.parse(JSON.stringify(state || {}));
+  const next = cloneShortState(state);
   next.turn = color;
   next.phase = 'move';
   next.points ||= {};

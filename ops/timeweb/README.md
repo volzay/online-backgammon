@@ -71,3 +71,26 @@ for the dual-stack hostname. A VPN/DNS filter can therefore defeat automatic
 IPv6 selection. Verify ordinary browser access and actual sign-in from the
 administrator's network; do not disable TLS, reset passwords or weaken server
 authorization to work around transport failure.
+
+### Short bot v7 reply reviews
+
+Apply `supabase/short-bot-verified-reply-v7.sql` before publishing the v7 frontend.
+Deploy `game.js`, the generated `short-bot-engine.js`, `vendor/wildbg/`,
+`scripts/simulate-short-bot-regression.js`, `scripts/short-bot-reply-review.js`,
+and `scripts/short-bot-reply-worker.js` from the same commit to
+`/opt/online-backgammon-short-reviewer`. Install the matching
+`short-bot-reply-review.service` and `.timer` units from this directory.
+
+The reviewer takes one archived position per activation, visits previously
+unreviewed games first, then rotates by each game's last review. It checks up to
+four near-leading choices against all 21 weighted opponent dice pairs (weight
+36). A lesson needs at least 0.005 expected-point improvement over the neural
+baseline. These are complete model-based comparisons, not statistically
+confirmed terminal rollouts. No game outcome is used as per-move credit.
+
+The service is limited to 10% of one CPU, nice 19, and 512 MB; it does not run
+inside game requests. Invalid historical positions are retained with an error
+and cannot block later work. Non-lesson results retain compact summaries and
+hashes, while useful lessons retain their response evidence. Source deletion
+sets the audit reference to null and leaves useful lessons available. Only the
+read-only `get_short_bot_verified_lessons()` RPC is exposed to clients.
