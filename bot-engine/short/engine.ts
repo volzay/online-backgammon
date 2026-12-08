@@ -24,7 +24,8 @@ function clampShort(value, min, max) {
 }
 
 function cloneShortState(state) {
-  return JSON.parse(JSON.stringify(state || {}));
+  const { history, analysis, ...position } = state || {};
+  return JSON.parse(JSON.stringify({ ...position, history: [] }));
 }
 
 function shortSequenceSignature(sequence, state, color) {
@@ -187,16 +188,10 @@ export function createShortBotEngine(adapter, options = {}) {
     return { phase, contextKey, actionKey, mistakeSeverity };
   }
 
-  function experienceAdjustment(item) {
-    const pattern = experience.get(`${item.experience.contextKey}::${item.experience.actionKey}`);
-    if (!pattern) return 0;
-    const samples = Math.max(1, Number(pattern.samples) || 1);
-    const wins = Number(pattern.wins) || 0;
-    const losses = Number(pattern.losses) || 0;
-    const winWeight = Number(pattern.winWeight) || wins;
-    const lossWeight = Number(pattern.lossWeight) || losses;
-    const confidence = Math.min(1, Math.log2(samples + 1) / 4);
-    return clampShort((winWeight - lossWeight * 1.15) / samples * 13000 * confidence, -18000, 18000);
+  function experienceAdjustment() {
+    // Outcome-frequency patterns are retained for audit only. Per-move credit
+    // is applied by the browser adapter from matched, complete reply reviews.
+    return 0;
   }
 
   function baseCandidate(state, color, sequence, baseline = false, pubevalPhase = '') {

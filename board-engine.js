@@ -1145,13 +1145,14 @@ window.NarduBoardEngine = (function () {
       checker.style.opacity = '0';
     }
 
-    return animateCheckerArc(clone, source, target).then(() => {
+    return animateCheckerArc(clone, source, target, opts.durationMs).then(() => {
       clone.remove();
       return true;
     });
   }
 
-  function animateCheckerArc(clone, source, target) {
+  function animateCheckerArc(clone, source, target, durationMs) {
+    const duration = Number.isFinite(durationMs) ? Math.max(120, durationMs) : checkerMoveDuration();
     const start = {
       x: source.left,
       y: source.top,
@@ -1165,7 +1166,7 @@ window.NarduBoardEngine = (function () {
 
     return new Promise(resolve => {
       function frame(now) {
-        const t = Math.min(1, (now - startedAt) / checkerMoveDuration());
+        const t = Math.min(1, (now - startedAt) / duration);
         const eased = easeInOutCubic(t);
         const x = quadraticPoint(start.x, control.x, end.x, eased);
         const y = quadraticPoint(start.y, control.y, end.y, eased);

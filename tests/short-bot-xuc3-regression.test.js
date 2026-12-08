@@ -110,43 +110,34 @@ const XUC3_BOT16 = {
   },
 };
 
-test("XUC3-2ZA5 BOT5 rescues and protects the exposed rear checker", () => {
+function lessonFor(runtime, state, analysis, target) {
+  const request = runtime.engine.prepareWildbgRequest(state);
+  return { schema: 'short-reply-36-v1', modelSha256: runtime.engine.modelSha256,
+    id: 'a'.repeat(64), board: Array.from(request.board), dice: [request.die1, request.die2],
+    positionKey: runtime.engine.positionKey(request.board, state.dice),
+    baselinePosition: Array.from(analysis.moves[0].position), chosenPosition: Array.from(analysis.moves[target].position),
+    baselineReplyEquity: -0.5, chosenReplyEquity: -0.45,
+    sourceSamples: 1, diceOutcomes: 21, diceWeight: 36 };
+}
+
+test("XUC3 BOT5 requires complete matched reply evidence before overriding the neural move", () => {
   const runtime = simulator.loadRuntime();
   const state = archivedState(runtime, XUC3_BOT5);
   const analysis = analyze(runtime, state);
-
-  assert.deepEqual(
-    rawTopPlan(runtime, state, analysis),
-    [{ from: 12, die: 6 }, { from: 17, die: 1 }],
-    "the frozen analyzer must reproduce the archived unsafe production move",
-  );
-  assert.deepEqual(
-    plain(runtime.engine.plan(state)),
-    [{ from: 5, die: 6 }, { from: 11, die: 1 }],
-    "the lower-tail guard must move the exposed checker onto the protected 12 point",
-  );
-
-  const decision = runtime.engine.consumeLastDecision();
-  assert.equal(decision.engineVersion, "short-analytic-v6-bearoff-v1");
-  assert.equal(decision.engine.provenance, "wildbg-wasm");
-  assert.equal(decision.engine.choiceReason, "critical-rear-blot-rescue");
-  assert.equal(decision.engine.originalRank, 0);
-  assert.equal(decision.engine.selectedRank, 6);
-  assert.equal(decision.engine.candidateCount, 12);
-  assert.equal(decision.choiceCount, 12);
-  assert.equal(decision.selected.features.backmostGain, 7);
-  assert.equal(decision.selected.features.exposureDelta, -37.7);
-
-  const selectedSevere = decision.selected.wildbgProbabilities.lose_gammon;
-  const archivedSevere = decision.alternatives[0].wildbgProbabilities.lose_gammon;
-  assert.ok(selectedSevere < 0.02);
-  assert.ok(archivedSevere > 0.17);
-
-  const after = plain(state);
-  simulator.applyPlan(runtime.game, after, runtime.engine.plan(state), "hard bot");
+  assert.deepEqual(plain(runtime.engine.plan(state)), rawTopPlan(runtime,state,analysis));
   runtime.engine.consumeLastDecision();
-  assert.equal(after.points[5], undefined);
-  assert.deepEqual(after.points[12], { color: "dark", count: 6 });
+  const lesson = lessonFor(runtime,state,analysis,6);
+  runtime.engine.setVerifiedLessons([{...lesson,diceWeight:35}]);
+  assert.deepEqual(plain(runtime.engine.plan(state)), rawTopPlan(runtime,state,analysis));
+  runtime.engine.consumeLastDecision();
+  runtime.engine.setVerifiedLessons([lesson]);
+  const plan = plain(runtime.engine.plan(state));
+  const decision = runtime.engine.consumeLastDecision();
+  assert.deepEqual(plan,[{from:5,die:6},{from:11,die:1}]);
+  assert.equal(decision.engine.choiceReason,'verified-reply-experience');
+  assert.equal(decision.engine.selectedRank,6);
+  assert.equal(decision.engine.replyEvidence.diceWeight,36);
+  assert.ok(decision.engine.replyEvidence.gain>=0.005);
 });
 
 test("XUC3-2ZA5 BOT7 does not overfit the rear-checker rescue policy", () => {
@@ -165,7 +156,7 @@ test("XUC3-2ZA5 BOT7 does not overfit the rear-checker rescue policy", () => {
   assert.equal(decision.engine.candidateCount, 46);
 });
 
-test("short v6 applies loaded experience to a near-equity WildBG choice", () => {
+test("uncausal game-outcome counts cannot override a near-equity WildBG choice", () => {
   const runtime = simulator.loadRuntime();
   const state = archivedState(runtime, XUC3_BOT7);
   const analysis = plain(analyze(runtime, state));
@@ -198,45 +189,31 @@ test("short v6 applies loaded experience to a near-equity WildBG choice", () => 
     lossWeight: 0,
   }], "xuc3-regression");
 
-  assert.deepEqual(
-    plain(runtime.engine.planFromWildbgAnalysis(state, analysis)),
-    [{ from: 12, die: 5 }, { from: 19, die: 2 }],
-    "positive learned outcomes must select the rank-one alternative within the equity margin",
-  );
+  assert.deepEqual(plain(runtime.engine.planFromWildbgAnalysis(state, analysis)),
+    [{from:12,die:2},{from:12,die:5}]);
   const learned = runtime.engine.consumeLastDecision();
-  assert.equal(learned.engine.choiceReason, "near-equity-experience");
-  assert.equal(learned.engine.originalRank, 0);
-  assert.equal(learned.engine.selectedRank, 1);
-  assert.equal(learned.experienceSize, 2);
-  assert.ok(learned.selected.experienceAdjustment > 0);
-  assert.ok(learned.alternatives[0].experienceAdjustment < 0);
-  assert.deepEqual(learned.experience, learned.selected.experience);
+  assert.equal(learned.engine.choiceReason,'wildbg-top');
+  assert.equal(learned.engine.experienceApplied,false);
+  assert.equal(learned.experienceSize,2);
+
 });
 
-test("XUC3-2ZA5 BOT10 keeps a made point after entering from the bar", () => {
-  const runtime = simulator.loadRuntime();
-  const state = archivedState(runtime, XUC3_BOT10);
-  const analysis = analyze(runtime, state);
-
-  assert.deepEqual(
-    rawTopPlan(runtime, state, analysis),
-    [{ from: -1, die: 6 }, { from: 16, die: 3 }],
-    "the archived top move must still identify the structural regression",
-  );
-  assert.deepEqual(
-    plain(runtime.engine.plan(state)),
-    [{ from: -1, die: 6 }, { from: 17, die: 3 }],
-  );
-
-  const decision = runtime.engine.consumeLastDecision();
-  assert.equal(decision.engine.choiceReason, "near-equity-structural-safety");
-  assert.equal(decision.engine.originalRank, 0);
-  assert.equal(decision.engine.selectedRank, 1);
-  assert.ok(decision.engine.originalEquity - decision.engine.equity < 0.025);
-  assert.equal(decision.selected.features.madeGain, 0);
-  assert.equal(decision.selected.features.primeGain, 0);
-  assert.equal(decision.alternatives[0].features.madeGain, -1);
-  assert.equal(decision.alternatives[0].features.primeGain, -1);
+test("XUC3 BOT10 preserves the neural plan until a complete position-matched lesson is available", () => {
+  const runtime=simulator.loadRuntime();
+  const state=archivedState(runtime,XUC3_BOT10);
+  const analysis=analyze(runtime,state);
+  assert.deepEqual(plain(runtime.engine.plan(state)),rawTopPlan(runtime,state,analysis));
+  runtime.engine.consumeLastDecision();
+  const lesson=lessonFor(runtime,state,analysis,1);
+  for(const invalid of [{...lesson,modelSha256:'0'.repeat(64)},
+    {...lesson,chosenReplyEquity:-0.6}, {...lesson,positionKey:lesson.positionKey+'changed'}]) {
+    assert.equal(runtime.engine.setVerifiedLessons([invalid]),0);
+  }
+  runtime.engine.setVerifiedLessons([lesson]);
+  assert.deepEqual(plain(runtime.engine.plan(state)),[{from:-1,die:6},{from:17,die:3}]);
+  const decision=runtime.engine.consumeLastDecision();
+  assert.equal(decision.engine.choiceReason,'verified-reply-experience');
+  assert.equal(decision.selected.features.madeGain,0);
 });
 
 test("XUC3-2ZA5 BOT16 bears off two checkers when WildBG equities are tied", () => {

@@ -27,6 +27,21 @@ function ensureEngine() {
   return enginePromise;
 }
 
+let plannerPromise = null;
+function ensurePlanner() {
+  if (!plannerPromise) plannerPromise = (async () => {
+    globalThis.window = globalThis;
+    const version = new URL(import.meta.url).searchParams.get('v') || '';
+    for (const file of ['game.js', 'short-bot-engine.js']) {
+      const url = new URL(file, import.meta.url);
+      if (version) url.searchParams.set('v', version);
+      await import(url.href);
+    }
+    return globalThis.NarduShortBotEngine;
+  })();
+  return plannerPromise;
+}
+
 function normalizedAnalysisRequest(payload) {
   const values = payload?.board || payload?.pips || payload?.position;
   const pips = values instanceof Int8Array ? values : Int8Array.from(values || []);
@@ -57,6 +72,7 @@ self.addEventListener('message', async (event) => {
     const engine = await ensureEngine();
     let result;
     if (type === 'preload') {
+      await ensurePlanner();
       result = { ready: true };
     } else if (type === 'analyze') {
       const request = normalizedAnalysisRequest(payload);
@@ -66,6 +82,24 @@ self.addEventListener('message', async (event) => {
         request.dieTwo,
         request.onePointer,
       );
+    } else if (type === 'plan') {
+      const planner = await ensurePlanner();
+      if (payload?.experience) {
+        planner.setExperience(payload.experience.patterns, 'worker');
+        planner.setVerifiedLessons(payload.experience.lessons);
+      }
+      const request = normalizedAnalysisRequest(payload?.prepared);
+      const started = performance.now();
+      const analysis = engine.analyze(request.pips, request.dieOne, request.dieTwo, request.onePointer);
+      const analyzed = performance.now();
+      const planned = planner.planFromWildbgAnalysis(payload.state, analysis);
+      const decision = planner.consumeLastDecision();
+      if (!Array.isArray(planned) || !decision) throw Error('Worker could not adapt its legal plan');
+      decision.planningElapsedMs = Math.round(performance.now() - started);
+      decision.engine.worker = true;
+      decision.engine.wildbgMs = Math.round(analyzed - started);
+      decision.engine.adaptationMs = Math.round(performance.now() - analyzed);
+      result = { planned, decision };
     } else {
       throw new Error(`Unsupported WildBG worker request: ${String(type || '')}`);
     }

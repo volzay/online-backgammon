@@ -14,6 +14,7 @@
   let worker = null;
   let requestSequence = 0;
   let preloadPromise = null;
+  let workerExperienceRevision = null;
 
   function errorMessage(value, fallback = 'WildBG worker failed.') {
     if (value instanceof Error && value.message) return value.message;
@@ -41,6 +42,7 @@
     const current = worker;
     worker = null;
     preloadPromise = null;
+    workerExperienceRevision = null;
     if (current) current.terminate();
     if (reason) rejectPending(reason);
   }
@@ -143,6 +145,21 @@
     try {
       prepared = engine.prepareWildbgRequest(state);
       if (!prepared) throw new Error('The current position cannot be converted for WildBG.');
+      if (typeof engine.experienceSnapshot === 'function' && typeof engine.acceptWorkerDecision === 'function') {
+        await preload();
+        if (!current()) return stale();
+        const snapshot = engine.experienceSnapshot();
+        const includeExperience = workerExperienceRevision !== snapshot.revision;
+        const result = await request('plan', {
+          prepared, state: engine.compactState(state),
+          ...(includeExperience ? { experience: snapshot } : {}),
+        }, timeoutMs);
+        if (!current()) return stale();
+        if (!Array.isArray(result?.planned) || !result.decision) throw Error('Incomplete WildBG worker plan');
+        if (includeExperience) workerExperienceRevision = snapshot.revision;
+        engine.acceptWorkerDecision(result.decision);
+        return { stale: false, fallback: false, planned: result.planned };
+      }
       const analysis = await analyze(prepared, { timeoutMs });
       if (!current()) return stale();
       const planned = engine.planFromWildbgAnalysis(state, analysis);

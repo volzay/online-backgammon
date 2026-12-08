@@ -1,8 +1,29 @@
-const SHORT_ENGINE_VERSION = 'short-analytic-v6-bearoff-v1';
+const SHORT_ENGINE_VERSION = 'short-analytic-v7-verified-reply-v1';
 const SHORT_WILDBG_NEAR_EQUITY_MARGIN = 0.025;
-const SHORT_WILDBG_REAR_ESCAPE_EQUITY_MARGIN = 0.1;
-const SHORT_WILDBG_EXPERIENCE_EQUITY_SCALE = 900_000;
+const SHORT_WILDBG_MODEL_SHA256 = '0a120dd6657913e9eba41a821419be65e236055bbfa10d70e77d050d46b0bc53';
 const SHORT_WILDBG_EQUITY_EPSILON = 0.000001;
+
+export function shortVerifiedPositionKey(board, dice) {
+  const values = Array.from(dice || []).slice(0, 2).map(Number).sort((a, b) => a - b);
+  return `short-reply-v1|${Array.from(board || []).join(',')}|${values.join(',')}`;
+}
+
+export function validShortVerifiedLesson(lesson) {
+  if (!lesson || lesson.schema !== 'short-reply-36-v1'
+    || lesson.modelSha256 !== SHORT_WILDBG_MODEL_SHA256
+    || typeof lesson.id !== 'string' || !/^[a-f0-9]{64}$/.test(lesson.id)
+    || !validWildbgPosition(lesson.board) || !validWildbgPosition(lesson.baselinePosition)
+    || !validWildbgPosition(lesson.chosenPosition)
+    || !Array.isArray(lesson.dice) || lesson.dice.length !== 2
+    || !lesson.dice.every(n => Number.isInteger(n) && n >= 1 && n <= 6)
+    || lesson.positionKey !== shortVerifiedPositionKey(lesson.board, lesson.dice)
+    || lesson.diceOutcomes !== 21 || lesson.diceWeight !== 36
+    || !Number.isSafeInteger(lesson.sourceSamples) || lesson.sourceSamples < 1
+    || !Number.isFinite(lesson.baselineReplyEquity) || !Number.isFinite(lesson.chosenReplyEquity)
+    || Math.abs(lesson.baselineReplyEquity) > 3 || Math.abs(lesson.chosenReplyEquity) > 3
+    || lesson.chosenReplyEquity - lesson.baselineReplyEquity < 0.005) return false;
+  return true;
+}
 
 export function shortStateToWildbgBoard(game, state, color = state?.turn) {
   if (!game || !state || state.variant !== 'short' || !color) return null;
@@ -41,7 +62,7 @@ export function prepareShortWildbgRequest(game, state, color = state?.turn) {
 }
 
 function shortWildbgPlayForSequence(game, adapter, state, color, sequence) {
-  let preview = JSON.parse(JSON.stringify(state || {}));
+  let preview = cloneShortState(state);
   const play = [];
   (sequence || []).forEach(move => {
     const from = Number(move.from) === game.barPoint(color)
@@ -103,11 +124,13 @@ export function matchShortWildbgCandidates(game, state, analysis, color = state?
     sequence,
     ...shortWildbgPlayForSequence(game, rules, state, color, sequence),
   }));
+  const playIndex = new Map(candidates.map(candidate => [JSON.stringify(candidate.play), candidate]));
+  const positionIndex = new Map(candidates.map(candidate => [Array.from(candidate.position).join(','), candidate]));
   function matchMove(move, wildbgRank) {
     if (!validWildbgPlay(move?.play)) return null;
     const hasPosition = Object.prototype.hasOwnProperty.call(move, 'position');
     if (hasPosition && !validWildbgPosition(move.position)) return null;
-    const exact = candidates.find(candidate => sameWildbgPlay(candidate.play, move.play));
+    const exact = playIndex.get(JSON.stringify(move.play));
     if (exact) {
       if (hasPosition && !sameWildbgPosition(exact.position, move.position)) return null;
       return {
@@ -119,7 +142,7 @@ export function matchShortWildbgCandidates(game, state, analysis, color = state?
       };
     }
     if (!hasPosition) return null;
-    const byPosition = candidates.find(candidate => sameWildbgPosition(candidate.position, move.position));
+    const byPosition = positionIndex.get(Array.from(move.position).join(','));
     return byPosition ? {
       ...byPosition,
       match: 'position',
@@ -142,6 +165,9 @@ export function createBrowserShortBotEngine(game, options = {}) {
   const adapter = createShortNarduGameAdapter(game);
   const engine = createShortBotEngine(adapter, options);
   let lastDecision = null;
+  let experienceRevision = 0;
+  let verifiedLessons = new Map();
+  const patternSources = new Map();
 
   function analyzer() {
     return options.getWildbgAnalyzer?.() || options.wildbgAnalyzer || null;
@@ -177,63 +203,6 @@ export function createBrowserShortBotEngine(game, options = {}) {
     });
   }
 
-  function sameTacticalProgress(left, right) {
-    return ['pipsGain', 'hits', 'entries', 'offGain'].every(key => (
-      Number(left?.[key]) === Number(right?.[key])
-    ));
-  }
-
-  function structurallyDominatesWildbg(left, right) {
-    if (!sameTacticalProgress(left?.described?.features, right?.described?.features)) return false;
-    const leftFeatures = left.described.features;
-    const rightFeatures = right.described.features;
-    const maximize = ['madeGain', 'homeMadeGain', 'primeGain', 'anchorDelta', 'backmostGain'];
-    const preserves = maximize.every(key => Number(leftFeatures[key]) >= Number(rightFeatures[key]));
-    const safer = Number(leftFeatures.exposureDelta) <= Number(rightFeatures.exposureDelta)
-      && Number(leftFeatures.stackDelta) <= Number(rightFeatures.stackDelta);
-    if (!preserves || !safer) return false;
-    return maximize.some(key => Number(leftFeatures[key]) > Number(rightFeatures[key]))
-      || Number(leftFeatures.exposureDelta) < Number(rightFeatures.exposureDelta)
-      || Number(leftFeatures.stackDelta) < Number(rightFeatures.stackDelta);
-  }
-
-  function rearBlot(state, color) {
-    const own = Object.entries(state.points || {})
-      .filter(([, stack]) => stack.color === color)
-      .map(([point, stack]) => ({
-        point: Number(point),
-        count: Number(stack.count) || 0,
-        pos: game.pathPos(color, Number(point), state),
-      }))
-      .sort((left, right) => left.pos - right.pos);
-    const rear = own[0];
-    return rear?.count === 1 && rear.pos <= 5 ? rear : null;
-  }
-
-  function replyHitProbability(state, color, point) {
-    const opponent = game.opponentOf(color);
-    let hitWeight = 0;
-    let totalWeight = 0;
-    for (let first = 1; first <= 6; first += 1) {
-      for (let second = first; second <= 6; second += 1) {
-        const weight = first === second ? 1 : 2;
-        const reply = JSON.parse(JSON.stringify(state || {}));
-        reply.turn = opponent;
-        reply.phase = 'move';
-        reply.dice = first === second
-          ? [first, first, first, first]
-          : [first, second];
-        reply.rolled = [...reply.dice];
-        reply.turnMoves = [];
-        const canHit = adapter.legalSequences(reply, opponent, { limit: 0 })
-          .some(sequence => sequence.some(move => Number(move.to) === Number(point)));
-        if (canHit) hitWeight += weight;
-        totalWeight += weight;
-      }
-    }
-    return totalWeight === 36 ? hitWeight / totalWeight : 0;
-  }
-
   function chooseBearoffProgress(candidates, selected, phase) {
     if (phase !== 'bearoff' || !Number.isFinite(selected.equity)) return null;
     // Neural race estimates can prefer a home shuffle to an extra checker off
@@ -265,85 +234,13 @@ export function createBrowserShortBotEngine(game, options = {}) {
     ))[0] || null;
   }
 
-  function chooseCriticalRearEscape(state, color, candidates, selected, phase) {
-    if ((phase !== 'contact' && phase !== 'bar') || !Number.isFinite(selected.equity)) return null;
-    const rear = rearBlot(state, color);
-    if (!rear) return null;
-    const selectedHitProbability = replyHitProbability(selected.after, color, rear.point);
-    if (selectedHitProbability < 0.45) return null;
-    if (selected.after.points?.[rear.point]?.color !== color
-      || Number(selected.after.points[rear.point].count) !== 1) return null;
-    const opponent = game.opponentOf(color);
-    const own = shortMetrics(state, color);
-    const other = shortMetrics(state, opponent);
-    if (own.off > 0 || (other.off <= 0 && own.pips - other.pips < 15)) return null;
-    const selectedSevere = selected.severeLossProbability;
-    if (!Number.isFinite(selectedSevere) || selectedSevere < 0.08) return null;
-    return candidates
-      .filter(candidate => {
-        if (!Number.isFinite(candidate.equity)
-          || selected.equity - candidate.equity > SHORT_WILDBG_REAR_ESCAPE_EQUITY_MARGIN) return false;
-        if (!sameTacticalProgress(candidate.described.features, selected.described.features)) return false;
-        const features = candidate.described.features;
-        const severe = candidate.severeLossProbability;
-        const rearAfter = candidate.after.points?.[rear.point];
-        if (rearAfter?.color === color && Number(rearAfter.count) === 1) return false;
-        if (Number(features.backmostGain) < Number(selected.described.features.backmostGain) + 5
-          || Number(features.exposureDelta) > Number(selected.described.features.exposureDelta) - 25
-          || !Number.isFinite(severe)
-          || selectedSevere - severe < 0.08
-          || severe > selectedSevere * 0.35) return false;
-        const candidateRear = rearBlot(candidate.after, color);
-        const candidateHitProbability = candidateRear
-          ? replyHitProbability(candidate.after, color, candidateRear.point)
-          : 0;
-        return candidateHitProbability <= 0.1
-          && selectedHitProbability - candidateHitProbability >= 0.35;
-      })
-      .sort((left, right) => (
-        Number(left.described.features.exposureDelta) - Number(right.described.features.exposureDelta)
-        || Number(right.described.features.backmostGain) - Number(left.described.features.backmostGain)
-        || left.severeLossProbability - right.severeLossProbability
-        || right.equity - left.equity
-      ))[0] || null;
-  }
-
-  function chooseStructuralNearTie(candidates, selected, phase) {
-    if ((phase !== 'contact' && phase !== 'bar') || !Number.isFinite(selected.equity)) return null;
-    return candidates
-      .filter(candidate => (
-        Number.isFinite(candidate.equity)
-        && selected.equity - candidate.equity <= SHORT_WILDBG_NEAR_EQUITY_MARGIN
-        && structurallyDominatesWildbg(candidate, selected)
-      ))
-      .sort((left, right) => right.equity - left.equity
-        || left.matched.wildbgRank - right.matched.wildbgRank)[0] || null;
-  }
-
-  function chooseExperiencedNearTie(candidates, selected, phase) {
-    if (!Number.isFinite(selected.equity)) return null;
-    const adjusted = candidates
-      .filter(candidate => Number.isFinite(candidate.equity)
-        && selected.equity - candidate.equity <= SHORT_WILDBG_NEAR_EQUITY_MARGIN
-        && (phase !== 'bearoff' || (
-          candidate.described.features.offGain >= selected.described.features.offGain
-          && candidate.described.features.pipsGain >= selected.described.features.pipsGain
-        )))
-      .map(candidate => ({
-        candidate,
-        adjustedEquity: candidate.equity
-          + Number(candidate.described.experienceAdjustment || 0)
-            / SHORT_WILDBG_EXPERIENCE_EQUITY_SCALE,
-      }))
-      .sort((left, right) => right.adjustedEquity - left.adjustedEquity
-        || right.candidate.equity - left.candidate.equity
-        || left.candidate.matched.wildbgRank - right.candidate.matched.wildbgRank);
-    const best = adjusted[0];
-    const original = adjusted.find(item => item.candidate === selected);
-    return best && original && best.candidate !== selected
-      && best.adjustedEquity > original.adjustedEquity + 0.002
-      ? best.candidate
-      : null;
+  function verifiedExperienceChoice(state, candidates, original) {
+    const request = prepareShortWildbgRequest(game, state);
+    const lesson = request && verifiedLessons.get(shortVerifiedPositionKey(request.board, state.dice));
+    if (!lesson || !sameWildbgPosition(original.matched.position, lesson.baselinePosition)) return null;
+    const chosen = candidates.find(candidate => sameWildbgPosition(candidate.matched.position, lesson.chosenPosition));
+    if (!chosen || original.equity - chosen.equity > 0.1 + SHORT_WILDBG_EQUITY_EPSILON) return null;
+    return { chosen, lesson };
   }
 
   function selectWildbgCandidate(state, color, analysis) {
@@ -360,28 +257,12 @@ export function createBrowserShortBotEngine(game, options = {}) {
         ? 'equal-equity-bearoff'
         : 'near-equity-bearoff';
     }
-    if (reason === 'wildbg-top') {
-      const rearEscape = chooseCriticalRearEscape(state, color, candidates, chosen, phase);
-      if (rearEscape && rearEscape !== chosen) {
-        chosen = rearEscape;
-        reason = 'critical-rear-blot-rescue';
-      }
+    const experienced = verifiedExperienceChoice(state, candidates, original);
+    if (experienced) {
+      chosen = experienced.chosen;
+      reason = chosen === original ? reason : 'verified-reply-experience';
     }
-    if (reason === 'wildbg-top') {
-      const structural = chooseStructuralNearTie(candidates, chosen, phase);
-      if (structural && structural !== chosen) {
-        chosen = structural;
-        reason = 'near-equity-structural-safety';
-      }
-    }
-    if (reason === 'wildbg-top') {
-      const experienced = chooseExperiencedNearTie(candidates, chosen, phase);
-      if (experienced && experienced !== chosen) {
-        chosen = experienced;
-        reason = 'near-equity-experience';
-      }
-    }
-    return { candidates, original, chosen, reason, phase };
+    return { candidates, original, chosen, reason, phase, lesson: experienced?.lesson || null };
   }
 
   function recordWildbgDecision(state, color, selection) {
@@ -389,7 +270,7 @@ export function createBrowserShortBotEngine(game, options = {}) {
       selection.chosen,
       ...selection.candidates.filter(candidate => candidate !== selection.chosen),
     ];
-    const described = ordered.map(candidate => ({
+    const described = ordered.slice(0, 4).map(candidate => ({
       ...candidate.described,
       wildbgRank: candidate.matched.wildbgRank,
       wildbgEquity: candidate.equity,
@@ -421,6 +302,20 @@ export function createBrowserShortBotEngine(game, options = {}) {
       candidateCount: selection.candidates.length,
       choiceReason: selection.reason,
       policyPhase: selection.phase,
+      verifiedExperienceSize: verifiedLessons.size,
+      experienceApplied: selection.reason === 'verified-reply-experience',
+      ...(selection.lesson ? { replyEvidence: {
+        lessonId: selection.lesson.id,
+        positionKey: selection.lesson.positionKey,
+        modelSha256: selection.lesson.modelSha256,
+        diceOutcomes: 21, diceWeight: 36,
+        baselineEquity: selection.lesson.baselineReplyEquity,
+        chosenEquity: selection.lesson.chosenReplyEquity,
+        gain: selection.lesson.chosenReplyEquity - selection.lesson.baselineReplyEquity,
+        sourceSamples: selection.lesson.sourceSamples,
+        baselinePosition: selection.lesson.baselinePosition,
+        chosenPosition: selection.lesson.chosenPosition,
+      } } : {}),
     };
     return decision;
   }
@@ -488,7 +383,25 @@ export function createBrowserShortBotEngine(game, options = {}) {
         : null;
     },
     evaluateState: engine.evaluateState,
-    setExperience: engine.setExperience,
+    setExperience(patterns, source = 'runtime') {
+      patternSources.set(source, Array.isArray(patterns) ? patterns : []);
+      experienceRevision += 1;
+      return engine.setExperience(patterns, source);
+    },
+    setVerifiedLessons(lessons) {
+      verifiedLessons = new Map((Array.isArray(lessons) ? lessons : [])
+        .filter(validShortVerifiedLesson).map(lesson => [lesson.positionKey, JSON.parse(JSON.stringify(lesson))]));
+      experienceRevision += 1;
+      return verifiedLessons.size;
+    },
+    experienceSnapshot() {
+      return { revision: experienceRevision, patterns: [...patternSources.values()].flat(), lessons: [...verifiedLessons.values()] };
+    },
+    acceptWorkerDecision(decision) { lastDecision = decision; },
+    compactState: cloneShortState,
+    positionKey: shortVerifiedPositionKey,
+    validVerifiedLesson: validShortVerifiedLesson,
+    modelSha256: SHORT_WILDBG_MODEL_SHA256,
     experienceSize: engine.experienceSize,
     consumeLastDecision() {
       const decision = lastDecision;

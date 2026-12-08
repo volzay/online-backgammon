@@ -209,7 +209,7 @@ test('healthy roll and bot scheduling use short fixed pauses independent of arch
   for (const historyLength of [0, 1200]) {
     const scheduled = [];
     const context = { state: { phase: 'roll', turn: 'dark', history: Array(historyLength).fill({}) },
-      mode: 'bot', practiceMode: false, botAnalysisRestorePending: false, fairDiceError: '', botPlannerError: '', remoteResignation: null,
+      mode: 'bot', variant: 'long', botDifficulty: 'hard', practiceMode: false, botAnalysisRestorePending: false, fairDiceError: '', botPlannerError: '', remoteResignation: null,
       waitingForLongBotExperience: () => false, roomSettingsPending: false, manualRollMode: () => false,
       isRolling: false, isAnimating: false, isChainingMove: false, autoRollTimer: null,
       isMyTurn: () => false, isRemoteHost: () => true, render() {}, onGameOver() {},
@@ -234,6 +234,9 @@ test('healthy roll and bot scheduling use short fixed pauses independent of arch
     assert.equal(scheduled.at(-1).ms, 120, 'explicit urgent resume still has a safe minimum');
     context.finishTurnRollAnimation('dark');
     assert.equal(scheduled.at(-1).ms, 180, 'bot starts only after completed dice animation');
+    context.variant='short';
+    context.finishTurnRollAnimation('dark');
+    assert.equal(scheduled.at(-1).ms,60,'hard short bot has the reduced post-animation delay');
     const before = scheduled.length;
     for (const blocked of ['isRolling', 'isAnimating', 'isChainingMove', 'botAnalysisRestorePending']) {
       context[blocked] = true;

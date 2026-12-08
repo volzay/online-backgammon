@@ -1986,7 +1986,7 @@
         }
         return validated || [];
       });
-      if (cachedPatterns.length) {
+      if (cachedPatterns.length && typeof window.NarduShortBotEngine.setVerifiedLessons !== 'function') {
         currentPromise.catch(() => {});
         return cachedPatterns;
       }
@@ -1994,6 +1994,13 @@
     }
     const experiencePromise = (async () => {
       const client = await supabase();
+      if (typeof window.NarduShortBotEngine.setVerifiedLessons === 'function') {
+        const { data: lessons, error: lessonError } = await client.rpc("get_short_bot_verified_lessons");
+        if (lessonError) throw supabaseError(lessonError, "Could not load verified short-bot lessons.");
+        if (loadGeneration === shortBotExperienceLoadGeneration) {
+          window.NarduShortBotEngine.setVerifiedLessons(lessons);
+        }
+      }
       const { data, error } = await client.rpc("get_short_bot_experience_patterns", {
         p_player_name: resolvedPlayerName || null,
       });
@@ -2016,7 +2023,7 @@
         shortBotExperiencePromises.delete(playerKey);
       }
     }).catch(() => {});
-    if (cachedPatterns.length && !refresh) {
+    if (cachedPatterns.length && !refresh && typeof window.NarduShortBotEngine.setVerifiedLessons !== 'function') {
       experiencePromise.catch(() => {});
       return cachedPatterns;
     }
