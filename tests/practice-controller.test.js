@@ -114,7 +114,7 @@ test('practice rolls automatically on both player turns and waits for manual con
   const state = controller.getState();
   assert.equal(state.mode, 'bot');
   assert.equal(state.variant, 'long');
-  assert.equal(state.botDifficulty, 'easy');
+  assert.equal(state.botDifficulty, 'hard');
   assert.equal(state.playerColor, 'white');
   assert.equal(state.roomCode, '');
   assert.equal(state.phase, 'roll');

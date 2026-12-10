@@ -473,31 +473,52 @@ test("an internal round restart ignores the completed room snapshot and keeps ma
   assert.equal(persisted.state.phase, "opening");
 });
 
-test("another bot game opens a new room code", () => {
-  const context = controllerContext();
-  const controller = context.window.NarduController;
-  controller.init({
-    mode: "bot",
-    roomCode: "TEST-RM1",
-    variant: "long",
-    difficulty: "hard",
-    opponent: "Hard bot",
-    opponentRating: 1500,
-    skipAutoStart: true,
+for (const variant of ['long', 'short']) {
+  for (const [difficulty, rating] of [['easy', 900], ['medium', 1200], ['hard', 1500]]) {
+    test(`another bot game after ${difficulty} ${variant} starts hard in a new room`, () => {
+      const context = controllerContext();
+      context.location.href = `https://example.test/room.html?mode=bot&game=TEST-RM1&variant=${variant}&difficulty=${difficulty}`;
+      const controller = context.window.NarduController;
+      controller.init({ mode: 'bot', roomCode: 'TEST-RM1', variant, difficulty,
+        opponent: `${difficulty} bot`, opponentRating: rating, skipAutoStart: true });
+      const previousState = controller.getState();
+      assert.equal(previousState.botDifficulty, difficulty);
+      const nextCode = controller.startBotGameInNewRoom();
+      const nextUrl = new URL(context.location.href);
+      assert.match(nextCode, /^[A-Z2-9]{4}-[A-Z2-9]{4}$/);
+      assert.notEqual(nextCode, 'TEST-RM1');
+      assert.equal(nextUrl.searchParams.get('game'), nextCode);
+      assert.equal(nextUrl.searchParams.get('mode'), 'bot');
+      assert.equal(nextUrl.searchParams.get('difficulty'), 'hard');
+      assert.equal(nextUrl.searchParams.get('oppR'), '1500');
+      assert.equal(nextUrl.searchParams.get('variant'), variant);
+      const saved = JSON.parse(context.localStorage.getItem(`narduh-bot-game:${nextCode}`));
+      assert.equal(saved.game, nextCode);
+      assert.equal(saved.variant, variant);
+      assert.equal(saved.difficulty, 'hard');
+      assert.equal(saved.botRating, 1500);
+      assert.equal(previousState.botDifficulty, difficulty, 'the completed game retains its actual policy');
+    });
+  }
+  test(`a ${variant} bot room without difficulty hints defaults to hard`, () => {
+    const context = controllerContext();
+    context.location.href = `https://example.test/room.html?mode=bot&game=TEST-RM1&variant=${variant}`;
+    context.window.NarduController.init({ mode: 'bot', roomCode: 'TEST-RM1', variant, skipAutoStart: true });
+    assert.equal(context.window.NarduController.getState().botDifficulty, 'hard');
+    const saved = JSON.parse(context.localStorage.getItem('narduh-bot-game:TEST-RM1'));
+    assert.equal(saved.difficulty, 'hard');
+    assert.equal(saved.botRating, 1500);
   });
+}
 
-  const nextCode = controller.startBotGameInNewRoom();
-  const nextUrl = new URL(context.location.href);
-  assert.match(nextCode, /^[A-Z2-9]{4}-[A-Z2-9]{4}$/);
-  assert.notEqual(nextCode, "TEST-RM1");
-  assert.equal(nextUrl.searchParams.get("game"), nextCode);
-  assert.equal(nextUrl.searchParams.get("mode"), "bot");
-  assert.equal(nextUrl.searchParams.get("difficulty"), "hard");
-
-  const saved = JSON.parse(context.localStorage.getItem(`narduh-bot-game:${nextCode}`));
-  assert.equal(saved.game, nextCode);
-  assert.equal(saved.variant, "long");
-  assert.equal(saved.difficulty, "hard");
+test('removing bot selection leaves player-room metadata unchanged', () => {
+  const context = controllerContext();
+  context.location.href = 'https://example.test/room.html?mode=remote&room=TEST-RM1';
+  context.window.NarduController.init({ mode: 'remote', roomCode: 'TEST-RM1',
+    skipAutoStart: true, skipRemoteSync: true });
+  const state = context.window.NarduController.getState();
+  assert.equal(state.mode, 'remote');
+  assert.equal(state.botDifficulty, 'easy');
 });
 
 test("lobby exit is immediate and shows no saving state while rating never settles", async () => {

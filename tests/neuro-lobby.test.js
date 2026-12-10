@@ -43,18 +43,18 @@ function element(dataset = {}) {
 function harness({ cleanup } = {}) {
   const options = [
     ['opponent', 'player'], ['opponent', 'bot'],
-    ['difficulty', 'easy'], ['difficulty', 'medium'], ['difficulty', 'hard'], ['difficulty', 'hard-neuro'],
     ['variant', 'long'], ['variant', 'short'],
     ['access', 'open'], ['access', 'closed'],
     ['allowSpectators', 'yes'], ['allowSpectators', 'no'],
     ['rollMode', 'auto'], ['rollMode', 'manual'],
+    ['doublingCube', 'yes'], ['doublingCube', 'no'],
   ].map(([createOption, value]) => element({ createOption, value }));
   const ids = new Map();
   for (const id of ['create-game-panel', 'create-game-form', 'create-password', 'create-match-target', 'create-game-summary', 'create-game-error', 'join-code-panel', 'join-code-form', 'join-code', 'join-password', 'join-code-error']) {
     ids.set(id, element());
   }
   const selectors = new Map();
-  for (const selector of ['[data-bot-settings]', '[data-access-settings]', '[data-password-settings]', '[data-spectator-settings]', '[data-neuro-note]', '[data-create-close]', '[data-code-close]']) {
+  for (const selector of ['[data-access-settings]', '[data-password-settings]', '[data-spectator-settings]', '[data-create-close]', '[data-code-close]']) {
     selectors.set(selector, element());
   }
   const submit = element();
@@ -68,7 +68,6 @@ function harness({ cleanup } = {}) {
       getElementById(id) { return ids.get(id); },
       querySelectorAll(selector) { assert.equal(selector, '[data-create-option]'); return options; },
       querySelector(selector) {
-        if (selector === '[data-create-option="difficulty"].active') return options.find(btn => btn.dataset.createOption === 'difficulty' && btn.classList.contains('active'));
         assert.ok(selectors.has(selector), selector);
         return selectors.get(selector);
       },
@@ -87,16 +86,14 @@ function harness({ cleanup } = {}) {
     createLocalGameCode: () => 'NEUR-1234',
   };
   vm.createContext(context);
-  const maps = ['opponentLabelKeys', 'difficultyLabelKeys', 'variantLabelKeys', 'accessLabelKeys', 'botNameKeys', 'botDifficulties']
+  const maps = ['opponentLabelKeys', 'variantLabelKeys', 'accessLabelKeys', 'botNameKeys', 'botDifficulties']
     .map(name => lobby.match(new RegExp(`^  const ${name} = .+;$`, 'm'))?.[0]);
   assert.ok(maps.every(Boolean));
   const start = lobby.indexOf('  const createGamePanel =');
   const end = lobby.indexOf('\n  syncCreatePanel();', start) + '\n  syncCreatePanel();'.length;
   vm.runInContext([
     ...maps,
-    'const NEURAL_NEW_GAME_ENABLED = false;',
     extractFunction('function isSupportedBotVariant'),
-    extractFunction('function canCreateBotDifficulty'),
     extractFunction('function labelFor'),
     lobby.slice(start, end),
     extractFunction('function goToExistingBotRoom'),
@@ -128,104 +125,46 @@ for (const value of ['0', '101', '1.5']) test(`invalid points target '${value}' 
   assert.equal(h.cleanupCalls, 0); assert.equal(h.ids.get('create-game-error').textContent, 'match_target_invalid');
 });
 
-test('portal keeps the neural identity but hides new-game selection until its strength gate passes', () => {
-  for (const difficulty of ['easy', 'medium', 'hard', 'hard-neuro']) {
-    assert.match(lobby, new RegExp(`data-create-option="difficulty" data-value="${difficulty}"`));
-  }
-  assert.match(lobby, /data-value="hard-neuro"[^>]*hidden disabled>Сложный бот-нейро<\/button>/);
-  assert.match(lobby, /const NEURAL_NEW_GAME_ENABLED = false;/);
+test('new-game UI has no difficulty selector in either language', () => {
+  assert.doesNotMatch(lobby, /data-create-option="difficulty"|data-bot-settings|data-neuro-note/);
+  assert.doesNotMatch(lobby, /Выбрать вид нард и сложность|Choose backgammon type and difficulty/);
+  // Retain translations needed to display real identities in existing rooms.
   for (const key of ['difficulty_hard_neuro', 'bot_hard_neuro']) {
     assert.match(app, new RegExp(`${key}: 'Сложный бот-нейро'`));
     assert.match(app, new RegExp(`${key}: 'Hard neural bot'`));
   }
-  assert.match(app, /сила игры против игроков ещё не подтверждена/);
-  assert.match(app, /bot_neuro_gate_closed: 'Новые партии с нейроботом временно недоступны/);
-  assert.doesNotMatch(lobby, /62[.,]2\s*%|65\s*%|50\s*%/);
 });
 
-test('hidden neural option cannot be selected for a new long game', () => {
-  const h = harness();
-  h.click('opponent', 'bot');
-  h.click('difficulty', 'hard-neuro');
-  assert.equal(h.context.state.difficulty, 'easy');
-  assert.equal(h.selectors.get('[data-neuro-note]').hidden, true);
-  assert.doesNotMatch(h.ids.get('create-game-summary').textContent, /Сложный бот-нейро/);
-  const button = h.options.find(btn => btn.dataset.value === 'hard-neuro');
-  assert.equal(button.disabled, true);
-  assert.equal(button.hidden, true);
-  assert.equal(button.getAttribute('aria-disabled'), 'true');
-  assert.equal(button.getAttribute('aria-pressed'), 'false');
-});
-
-test('neural creation remains hidden across long and short variant switches', () => {
-  const h = harness();
-  h.click('opponent', 'bot');
-  h.click('difficulty', 'hard');
-  h.click('variant', 'short');
-  assert.equal(h.context.state.difficulty, 'hard');
-  assert.equal(h.selectors.get('[data-neuro-note]').hidden, true);
-  const button = h.options.find(btn => btn.dataset.value === 'hard-neuro');
-  assert.equal(button.disabled, true);
-  assert.equal(button.hidden, true);
-  assert.equal(button.getAttribute('aria-disabled'), 'true');
-  assert.equal(button.getAttribute('aria-pressed'), 'false');
-  assert.doesNotMatch(h.ids.get('create-game-summary').textContent, /Сложный бот-нейро/);
-  assert.doesNotMatch(lobby, /data-neuro-long-only/);
-  for (const difficulty of ['easy', 'medium', 'hard']) {
-    assert.equal(h.options.find(btn => btn.dataset.value === difficulty).hidden, false);
+for (const variant of ['long', 'short']) {
+  for (const staleDifficulty of [undefined, 'easy', 'medium', 'hard-neuro']) {
+    test(`new ${variant} game always launches hard, including stale difficulty ${staleDifficulty}`, async () => {
+      const h = harness();
+      h.click('opponent', 'bot');
+      h.click('variant', variant);
+      if (staleDifficulty) h.context.state.difficulty = staleDifficulty;
+      await h.create();
+      const url = new URL(h.context.location.href, 'https://portal.example/');
+      assert.equal(url.searchParams.get('difficulty'), 'hard');
+      assert.equal(url.searchParams.get('opp'), 'bot_hard');
+      assert.equal(url.searchParams.get('oppR'), '1500');
+      assert.equal(url.searchParams.get('variant'), variant);
+      assert.equal(h.persisted[0].difficulty, 'hard');
+      assert.equal(h.ids.get('create-game-error').textContent, '');
+    });
   }
-  h.click('difficulty', 'hard-neuro');
-  assert.equal(h.context.state.difficulty, 'hard', 'even a synthetic disabled click cannot select an unsupported bot');
-  h.click('variant', 'long');
-  assert.equal(button.disabled, true);
-  assert.equal(button.hidden, true);
-  assert.equal(h.context.state.difficulty, 'hard', 'returning to long does not silently change the selected difficulty');
-  h.click('difficulty', 'hard-neuro');
-  assert.equal(h.selectors.get('[data-neuro-note]').hidden, true);
-});
+}
 
-test('short selection hides the neural option before choosing a bot and when reopening the panel', () => {
+test('changing variant and reopening the panel keeps only the hard bot in the summary', () => {
   const h = harness();
-  h.click('variant', 'short');
   h.click('opponent', 'bot');
-  h.context.showCreatePanel();
-  assert.equal(h.options.find(btn => btn.dataset.value === 'hard-neuro').hidden, true);
-  assert.equal(h.selectors.get('[data-neuro-note]').hidden, true);
-  assert.equal(h.context.state.difficulty, 'easy');
-});
-
-test('direct neural creation is rejected before cleanup, room writes or navigation', async () => {
-  const h = harness();
-  Object.assign(h.context.state, { opponent: 'bot', difficulty: 'hard-neuro', variant: 'long' });
-  await h.create();
-  assert.equal(h.cleanupCalls, 0);
-  assert.equal(h.activeCalls, 0);
-  assert.equal(h.persisted.length, 0);
-  assert.equal(h.context.location.href, '');
-  assert.match(h.ids.get('create-game-error').textContent, /временно недоступны/);
-  assert.equal(h.submit.disabled, false);
-});
-
-test('long neural creation cannot bypass the closed strength gate', async () => {
-  const h = harness();
-  Object.assign(h.context.state, { opponent: 'bot', difficulty: 'hard-neuro', variant: 'long' });
-  await h.create();
-  assert.equal(h.cleanupCalls, 0);
-  assert.equal(h.activeCalls, 0);
-  assert.equal(h.persisted.length, 0);
-  assert.equal(h.context.location.href, '');
-  assert.match(h.ids.get('create-game-error').textContent, /временно недоступны/);
-});
-
-test('synthetic short neural creation is also rejected by the closed gate', async () => {
-  const h = harness();
-  Object.assign(h.context.state, { opponent: 'bot', difficulty: 'hard-neuro', variant: 'short' });
-  await h.create();
-  assert.equal(h.persisted.length, 0);
-  assert.equal(h.context.location.href, '');
-  assert.match(h.ids.get('create-game-error').textContent, /временно недоступны/);
-  assert.equal(h.submit.disabled, false);
-  assert.equal(h.ids.get('create-game-form').getAttribute('aria-busy'), undefined);
+  for (const variant of ['short', 'long']) {
+    h.context.state.difficulty = 'easy';
+    h.click('variant', variant);
+    h.context.showCreatePanel();
+    assert.equal(h.context.state.difficulty, 'hard');
+    assert.match(h.ids.get('create-game-summary').textContent, /bot_hard/);
+    assert.doesNotMatch(h.ids.get('create-game-summary').textContent, /easy|medium|neuro/);
+  }
 });
 
 test('returning to an existing neural room does not downgrade it to an easy or hard bot', () => {
@@ -246,19 +185,27 @@ test('an unsupported restored short neural room cannot navigate or persist a dis
   assert.equal(h.context.location.href, '');
 });
 
-test('ordinary bots still launch with their unchanged identities in short backgammon', async () => {
-  for (const [difficulty, rating] of [['easy', '900'], ['medium', '1200'], ['hard', '1500']]) {
+for (const [difficulty, rating] of [['easy', '900'], ['medium', '1200'], ['hard', '1500']]) {
+  test(`continuing an existing ${difficulty} room preserves its identity`, () => {
     const h = harness();
-    h.click('opponent', 'bot');
-    h.click('variant', 'short');
-    h.click('difficulty', difficulty);
-    await h.create();
+    assert.equal(h.context.goToExistingBotRoom({ code: 'OLDG-2345', opponent: 'bot', botDifficulty: difficulty, variant: 'short' }), true);
     const url = new URL(h.context.location.href, 'https://portal.example/');
     assert.equal(url.searchParams.get('difficulty'), difficulty);
-    assert.equal(url.searchParams.get('variant'), 'short');
     assert.equal(url.searchParams.get('oppR'), rating);
-    assert.equal(h.selectors.get('[data-neuro-note]').hidden, true);
-  }
+    assert.equal(h.persisted[0].difficulty, difficulty);
+  });
+}
+
+test('bot with doubling cube still uses manual rolls with the sole hard bot', async () => {
+  const h = harness();
+  h.click('opponent', 'bot');
+  h.click('doublingCube', 'yes');
+  assert.equal(h.options.find(button => button.dataset.createOption === 'rollMode' && button.dataset.value === 'auto').disabled, true);
+  await h.create();
+  const url = new URL(h.context.location.href, 'https://portal.example/');
+  assert.equal(url.searchParams.get('doublingCube'), 'true');
+  assert.equal(url.searchParams.get('rollMode'), 'manual');
+  assert.equal(url.searchParams.get('difficulty'), 'hard');
 });
 
 test('manual dice selection reaches a new bot game in both variants', async () => {

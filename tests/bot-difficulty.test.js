@@ -47,6 +47,7 @@ test("hard bot identity cannot be downgraded by an easy default", () => {
   const context = controllerContext();
   const resolve = context.window.NarduController.resolveBotDifficulty;
 
+  assert.equal(resolve(), "hard");
   assert.equal(resolve("easy", "hard"), "hard");
   assert.equal(resolve("easy", "Бот сложный"), "hard");
   assert.equal(resolve("easy", 1500), "hard");
