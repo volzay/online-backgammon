@@ -21,7 +21,10 @@ test('Pages build ships the frozen V2 player-test assets in dependency order wit
     previous = index;
     assert.equal(fs.readFileSync(path.join(root, 'dist', file), 'utf8'), fs.readFileSync(path.join(root, file), 'utf8'));
   }
-  assert.match(fs.readFileSync(path.join(root, 'dist/index.html'), 'utf8'), /data-value="hard-neuro"|data-value='hard-neuro'/);
+  const lobby = fs.readFileSync(path.join(root, 'dist/index.html'), 'utf8');
+  assert.doesNotMatch(lobby, /data-create-option=["']difficulty["']/,
+    'the published lobby offers only the hard bot, without legacy difficulty buttons');
+  assert.match(lobby, /difficulty: 'hard'/);
   assert.equal(fs.existsSync(path.join(root, 'dist/vendor/long-neural/model.js')), false,
     'the retired V1 model is not loaded or copied into the production site');
   for (const file of ['data/long-neural', 'experiments/long-neural', 'scripts/train-long-bot-neural.js',
