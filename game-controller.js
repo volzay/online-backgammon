@@ -1019,16 +1019,17 @@ window.NarduController = (function () {
     const roomCode = practiceMode ? '' : opts.roomCode || url.searchParams.get('room') || url.searchParams.get('game') || '';
     spectatorMode = !practiceMode && Boolean(opts.spectator || url.searchParams.get('role') === 'spectator' || url.searchParams.get('spectator') === '1');
     const waitingForOpponent = !practiceMode && (opts.waiting || url.searchParams.get('waiting') === '1');
-    opponentName = opts.opponent || url.searchParams.get('opp') || (waitingForOpponent ? tr('waiting_opponent') : (mode === 'bot' ? tr('bot_easy') : tr('opponent')));
-    opponentRating = Number(opts.opponentRating || url.searchParams.get('oppR') || 900);
+    opponentName = opts.opponent || url.searchParams.get('opp') || (waitingForOpponent ? tr('waiting_opponent') : (mode === 'bot' ? tr('bot_hard') : tr('opponent')));
+    opponentRating = Number(opts.opponentRating || url.searchParams.get('oppR') || (mode === 'bot' ? 1500 : 900));
     const storedBotConfig = practiceMode ? null : readBotGameConfig(roomCode);
-    botDifficulty = !practiceMode && mode === 'bot' ? resolveBotDifficulty(
+    botDifficulty = practiceMode ? 'hard' : mode === 'bot' ? resolveBotDifficulty(
       opts.difficulty,
       url.searchParams.get('difficulty'),
       storedBotConfig?.difficulty,
-      opponentName,
-      opponentRating,
+      opts.opponent || url.searchParams.get('opp'),
+      opts.opponentRating || url.searchParams.get('oppR'),
     ) : 'easy';
+    if (mode === 'bot') adoptBotIdentity({ botDifficulty }, true);
     variant = practiceMode ? 'long' : normalizeVariant(opts.variant || url.searchParams.get('variant') || variant);
     playerColor = practiceMode ? 'white' : opts.playerColor || url.searchParams.get('color') || (url.searchParams.get('guest') === '1' ? 'dark' : 'white');
     viewColor = spectatorMode
@@ -1060,8 +1061,8 @@ window.NarduController = (function () {
     roomSettingsPending = mode === 'remote' && !freshGame && !waitingForOpponent && !spectatorMode
       && typeof window.NarduRooms?.getRoom === 'function';
     if (practiceMode) {
-      opponentName = tr('bot_easy');
-      opponentRating = 900;
+      opponentName = tr('bot_hard');
+      opponentRating = 1500;
       state.phase = 'roll';
       state.turn = playerColor;
       state.matchScore.target = 1;
@@ -1090,12 +1091,14 @@ window.NarduController = (function () {
     cubeBotResponseTimer = null;
     attachRuntimeStateFields(roomCode);
     if (mode === 'bot') persistBotGameConfig(roomCode, url);
-    longBotExperienceStartupPending = opts.skipAutoStart !== true;
+    longBotExperienceStartupPending = !practiceMode && opts.skipAutoStart !== true;
     if (mode === 'bot' && variant === 'long'
       && (botDifficulty === 'hard' || botDifficulty === 'hard-neuro')) {
       window.NarduLongBotEngine?.beginExperienceSession?.(
         longBotExperienceSessionKey(roomCode),
       );
+      // The local tutorial has no server room or shared-experience request.
+      if (practiceMode) window.NarduLongBotEngine?.freezeExperience?.(longBotExperienceSessionKey(roomCode));
       window.NarduStrongBot?.syncLocalExperience?.();
     }
     remoteVersion = 0;
@@ -1588,7 +1591,7 @@ window.NarduController = (function () {
       else if (/easy|л[её]гк/.test(raw) || (numeric > 0 && numeric < 1100)) candidate = 'easy';
       if (candidate && (!resolved || levels[candidate] > levels[resolved])) resolved = candidate;
     });
-    return resolved || 'easy';
+    return resolved || 'hard';
   }
 
   function readBotGameConfig(roomCode) {
@@ -1630,15 +1633,15 @@ window.NarduController = (function () {
     opponentRating = botRatings[botDifficulty];
   }
 
-  function persistBotGameConfig(roomCode, url = null) {
+  function persistBotGameConfig(roomCode, url = null, identity = null) {
     if (mode !== 'bot' || !roomCode) return;
     const config = {
       game: roomCode,
       opponent: 'bot',
-      difficulty: botDifficulty,
+      difficulty: identity?.difficulty || botDifficulty,
       variant,
-      botName: opponentName,
-      botRating: opponentRating,
+      botName: identity?.botName || opponentName,
+      botRating: identity?.botRating || opponentRating,
       rollMode: state?.diceRollMode === 'manual' ? 'manual' : 'auto',
       doublingCube: window.NarduCube?.uses(state) === true,
       matchTarget: state?.matchScore?.target === -1 ? null : state?.matchScore?.target ?? 5,
@@ -3611,17 +3614,18 @@ window.NarduController = (function () {
     }
     const nextCode = createGameRoomCode();
     clearRoomSnapshots();
-    persistBotGameConfig(nextCode);
+    const nextBot = { difficulty: 'hard', botName: tr('bot_hard'), botRating: 1500 };
+    persistBotGameConfig(nextCode, null, nextBot);
     const url = new URL(location.href);
     ['room', 'host', 'guest', 'waiting', 'role', 'spectator', 'view'].forEach(key => url.searchParams.delete(key));
     url.searchParams.set('mode', 'bot');
     url.searchParams.set('game', nextCode);
-    url.searchParams.set('opp', opponentName);
-    url.searchParams.set('oppR', String(opponentRating));
+    url.searchParams.set('opp', nextBot.botName);
+    url.searchParams.set('oppR', String(nextBot.botRating));
     url.searchParams.set('variant', variant);
     url.searchParams.set('opponent', 'bot');
     url.searchParams.set('access', 'open');
-    url.searchParams.set('difficulty', botDifficulty);
+    url.searchParams.set('difficulty', nextBot.difficulty);
     url.searchParams.set('matchTarget', String(state.matchScore.target));
     location.href = url.toString();
     return nextCode;

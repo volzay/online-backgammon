@@ -184,7 +184,7 @@
       </div>
       <div class="play-body">
         <div class="play-title" data-i18n="play_bot">Играть с ботом</div>
-        <div class="play-sub" data-i18n="play_bot_sub">Выбрать вид нард и сложность</div>
+        <div class="play-sub" data-i18n="play_bot_sub">Выбрать вид нард и параметры игры</div>
       </div>
       <div class="play-arrow" aria-hidden="true">→</div>
     </button>
@@ -225,21 +225,6 @@
     </div>
 
     <form class="create-game-form" id="create-game-form" novalidate>
-      <div class="create-field" data-bot-settings hidden>
-        <label data-i18n="bot_difficulty">Сложность бота</label>
-        <div class="choice-grid three">
-          <button class="choice-btn active" type="button" data-create-option="difficulty" data-value="easy" aria-pressed="true" data-i18n="difficulty_easy">Лёгкий</button>
-          <button class="choice-btn" type="button" data-create-option="difficulty" data-value="medium" aria-pressed="false" data-i18n="difficulty_medium">Средний</button>
-          <button class="choice-btn" type="button" data-create-option="difficulty" data-value="hard" aria-pressed="false" data-i18n="difficulty_hard">Сложный</button>
-          <button class="choice-btn" type="button" data-create-option="difficulty" data-value="hard-neuro" aria-pressed="false" aria-disabled="true" data-i18n="difficulty_hard_neuro" style="grid-column: 1 / -1;" hidden disabled>Сложный бот-нейро</button>
-        </div>
-        <div data-neuro-note hidden>
-          <p><strong>V2 · PLAYER TEST</strong></p>
-          <p data-i18n="bot_neuro_experimental">Экспериментальная нейросеть для длинных нард. Обучение продолжается; сила игры против игроков ещё не подтверждена.</p>
-          <p><small>V2 frozen · самообучение / online learning: off · проверка силы / strength gate: incomplete</small></p>
-        </div>
-      </div>
-
       <div class="create-field">
         <label data-i18n="game_variant">Вид нард</label>
         <div class="choice-grid two">
@@ -438,7 +423,7 @@
     play_find_opponent: 'Найти соперника',
     play_find_opponent_sub: 'Выбрать открытую комнату в списке',
     play_bot: 'Играть с ботом',
-    play_bot_sub: 'Выбрать вид нард и сложность',
+    play_bot_sub: 'Выбрать вид нард и параметры игры',
     play_create_room: 'Создать игру',
     play_create_room_sub: 'Настроить игру с другим игроком',
     play_code: 'Войти по коду',
@@ -463,7 +448,7 @@
     play_find_opponent: 'Find an opponent',
     play_find_opponent_sub: 'Choose an open room from the list',
     play_bot: 'Play against a bot',
-    play_bot_sub: 'Choose backgammon type and difficulty',
+    play_bot_sub: 'Choose a variant and game settings',
     play_create_room: 'Create game',
     play_create_room_sub: 'Set up a game with another player',
     play_code: 'Join by code',
@@ -510,21 +495,12 @@
   const LOBBY_JOIN_RECONCILE_TIMEOUT_MS = 3000;
   const LOBBY_JOIN_RECONCILE_POLL_MS = 150;
   const opponentLabelKeys = { player: 'opponent_player', bot: 'opponent_bot' };
-  const difficultyLabelKeys = { easy: 'difficulty_easy', medium: 'difficulty_medium', hard: 'difficulty_hard', 'hard-neuro': 'difficulty_hard_neuro' };
   const variantLabelKeys = { long: 'long_backgammon', short: 'short_backgammon' };
   const accessLabelKeys = { open: 'access_open', closed: 'access_closed' };
   const botNameKeys = { easy: 'bot_easy', medium: 'bot_medium', hard: 'bot_hard', 'hard-neuro': 'bot_hard_neuro' };
   const botDifficulties = ['easy', 'medium', 'hard', 'hard-neuro'];
-  // The frozen V2 candidate has not passed the declared strength gate.
-  // Keep existing room recovery available, but fail closed for every new game
-  // entry point until a reviewed release explicitly flips this flag.
-  const NEURAL_NEW_GAME_ENABLED = false;
   function isSupportedBotVariant(difficulty, variant) {
     return difficulty !== 'hard-neuro' || variant === 'long';
-  }
-  function canCreateBotDifficulty(difficulty, variant) {
-    return isSupportedBotVariant(difficulty, variant)
-      && (difficulty !== 'hard-neuro' || NEURAL_NEW_GAME_ENABLED);
   }
   function createLocalGameCode() {
     const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -873,7 +849,7 @@
     if (!room?.code || room.opponent !== 'bot') return false;
     const difficulty = botDifficulties.includes(room.botDifficulty)
       ? room.botDifficulty
-      : 'easy';
+      : 'hard';
     if (!isSupportedBotVariant(difficulty, room.variant || 'long')) {
       createError.textContent = tt('bot_neuro_long_only');
       return false;
@@ -1256,7 +1232,7 @@
   let lobbyActionGeneration = 0;
   const createState = {
     opponent: 'player',
-    difficulty: 'easy',
+    difficulty: 'hard',
     variant: 'long',
     access: 'open',
     allowSpectators: 'no',
@@ -1289,6 +1265,7 @@
   });
 
   function syncCreatePanel() {
+    createState.difficulty = 'hard';
     const botCubeManualRoll = createState.opponent === 'bot' && createState.doublingCube === 'yes';
     if (botCubeManualRoll) createState.rollMode = 'manual';
     document.querySelectorAll('[data-create-option]').forEach(btn => {
@@ -1300,32 +1277,22 @@
       const active = createState[key] === btn.dataset.value;
       btn.classList.toggle('active', active);
       btn.setAttribute('aria-pressed', String(active));
-      if (key === 'difficulty' && btn.dataset.value === 'hard-neuro') {
-        btn.disabled = !canCreateBotDifficulty('hard-neuro', createState.variant);
-        btn.hidden = btn.disabled;
-        btn.setAttribute('aria-disabled', String(btn.disabled));
-      }
     });
 
-    const botSettings = document.querySelector('[data-bot-settings]');
     const accessSettings = document.querySelector('[data-access-settings]');
     const passwordSettings = document.querySelector('[data-password-settings]');
-    const showBotSettings = createState.opponent === 'bot';
     const showAccessSettings = createState.opponent !== 'bot';
     const showPassword = showAccessSettings && createState.access === 'closed';
     const spectatorSettings = document.querySelector('[data-spectator-settings]');
 
-    botSettings.hidden = !showBotSettings;
     accessSettings.hidden = !showAccessSettings;
     passwordSettings.hidden = !showPassword;
     spectatorSettings.hidden = !showAccessSettings;
     createPassword.disabled = !showPassword;
     createPassword.required = showPassword;
-    document.querySelector('[data-neuro-note]').hidden = !showBotSettings || createState.variant !== 'long' || createState.difficulty !== 'hard-neuro';
 
     const parts = [
-      labelFor(opponentLabelKeys, createState.opponent),
-      createState.opponent === 'bot' ? labelFor(difficultyLabelKeys, createState.difficulty) : null,
+      createState.opponent === 'bot' ? tt('bot_hard') : labelFor(opponentLabelKeys, createState.opponent),
       labelFor(variantLabelKeys, createState.variant),
       tt(createState.rollMode === 'manual' ? 'dice_roll_manual' : 'dice_roll_auto'),
       tt(createState.doublingCube === 'yes' ? 'cube_on' : 'cube_off'),
@@ -1379,9 +1346,6 @@
     btn.addEventListener('click', () => {
       if (btn.disabled) return;
       createState[btn.dataset.createOption] = btn.dataset.value;
-      if (btn.dataset.createOption === 'variant' && !canCreateBotDifficulty(createState.difficulty, createState.variant)) {
-        createState.difficulty = 'hard';
-      }
       createError.textContent = '';
       syncCreatePanel();
       if (btn.dataset.createOption === 'access' && btn.dataset.value === 'closed') {
@@ -1400,11 +1364,7 @@
       createError.textContent = tt('match_target_invalid'); createMatchTarget.focus(); return;
     }
     createState.matchTarget = target;
-    if (createState.opponent === 'bot' && !canCreateBotDifficulty(createState.difficulty, createState.variant)) {
-      createError.textContent = tt(createState.difficulty === 'hard-neuro'
-        ? 'bot_neuro_gate_closed' : 'bot_neuro_long_only');
-      return;
-    }
+    createState.difficulty = 'hard';
     const password = createPassword.value.trim();
     if (createState.opponent !== 'bot' && createState.access === 'closed' && password.length < 4) {
       createError.textContent = tt('err_closed_password_min');
@@ -1444,18 +1404,7 @@
         createGameForm.removeAttribute('aria-busy');
         return;
       }
-      const selectedDifficulty = document.querySelector('[data-create-option="difficulty"].active')?.dataset.value;
-      if (botDifficulties.includes(selectedDifficulty)) {
-        createState.difficulty = selectedDifficulty;
-      }
-      if (!canCreateBotDifficulty(createState.difficulty, createState.variant)) {
-        createError.textContent = tt(createState.difficulty === 'hard-neuro'
-          ? 'bot_neuro_gate_closed' : 'bot_neuro_long_only');
-        createRequestPending = false;
-        createSubmit.disabled = false;
-        createGameForm.removeAttribute('aria-busy');
-        return;
-      }
+      createState.difficulty = 'hard';
       const gameCode = createLocalGameCode();
       const settings = {
         ...createState,
