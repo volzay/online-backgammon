@@ -6,55 +6,74 @@
   const guideLaunch = Date.parse('2026-11-14T00:00:00+05:00');
   const lobby = 'index.html';
   const account = 'settings.html';
+  const setupSteps = [
+    [lobby, '[data-create-option="rollMode"]',
+      ['Бросок и первый ход', 'Выберите автобросок или «По кнопке». Во втором случае каждый нажимает «Бросить свой кубик» под доской. У кого больше, тот ходит обоими кубиками. При равенстве бросают снова.'],
+      ['Dice and the first turn', 'Choose Automatic or Roll button. With the button, each player selects Roll my die below the board. The player with the higher roll uses both dice. Roll again on a tie.']],
+    [lobby, '[data-create-option="doublingCube"]',
+      ['Куб удвоения', 'Чтобы предложить удвоение, нажмите куб на баре до своего броска. Если вы играете с человеком и включён автобросок, куб можно предложить и во время броска или хода соперника.'],
+      ['Doubling cube', 'Tap the cube on the center bar before you roll to offer a double. With automatic rolls against another player, you can also offer during their roll or move.']],
+    [lobby, '[data-create-option="doublingCube"][data-value="yes"]',
+      ['Принять куб или сдаться', 'В начале на кубе «64», а на кону 1 очко. Примете первое удвоение — на кону 2 очка. Куб сдвинется к вашему дому, и только вы сможете удвоить снова. Сдадитесь — соперник получит 1 очко.'],
+      ['Accept or resign', 'The cube starts on 64 with 1 point at stake. Accept the first double to play for 2 points. The cube moves to your side and only you can double next. If you resign, your opponent gets 1 point.']],
+    [lobby, '#create-match-target',
+      ['До скольких очков', 'Укажите целое число от 1 до 100. Например, в матче до 5 очков побеждает тот, кто первым наберёт 5 или больше. Оставьте поле пустым, чтобы играть без лимита.'],
+      ['Points to win', 'Enter a whole number from 1 to 100. In a 5-point match, the first player to reach at least 5 points wins. Leave the field blank to play without a points limit.']],
+  ];
   const lobbySteps = [
     [lobby, '#game-sessions-title',
-      ['Открытые партии', 'В «Игровых сессиях» можно найти открытый стол и присоединиться к партии. Фильтры помогают выбрать длинные или короткие нарды.'],
-      ['Open games', 'Find a table in Game Sessions and join it. Use the filters to find long or short backgammon.']],
+      ['Открытые партии', 'В «Игровых сессиях» выберите длинные или короткие нарды и нажмите «Войти». В разделе «В игре» можно нажать «Смотреть», если игроки разрешили зрителей.'],
+      ['Open games', 'Filter Game sessions by long or short backgammon and select Join. Under In game, select Watch to follow a game that allows spectators.']],
     [lobby, '[data-action="bot"]',
-      ['Игра с ботом', 'Выберите вид нард и параметры игры со сложным ботом. В игровой комнате подсвечиваются доступные ходы, а броски можно проверить в истории партии.'],
-      ['Play a bot', 'Choose a backgammon variant and game settings to play the hard bot. The game room can highlight legal moves, and you can verify rolls from the move history.']],
+      ['Играть с ботом', 'В длинных и коротких нардах вы играете со сложным ботом. Выберите вид нард и настройте партию. С кубом удвоения включается режим «По кнопке».'],
+      ['Play against a bot', 'You play the hard bot in both long and short backgammon. Choose a variant and set up your game. With the doubling cube on, use the button to roll.']],
     [lobby, '[data-action="create"]',
-      ['Создать игру', 'Настройте партию и выберите открытую или закрытую комнату. Для закрытой комнаты сообщите сопернику код и пароль.'],
-      ['Create a game', 'Choose the game settings and whether to make the room public or private. Share the room code and password for a private game.']],
+      ['Создать игру', 'Здесь вы играете с другим человеком. Откройте комнату для всех или задайте пароль для закрытой игры. Отдельно решите, пускать ли зрителей. Дальше посмотрим настройки без создания комнаты.'],
+      ['Create game', 'Play another person in a public room or set a password for a private one. You can also allow spectators. Next, preview the game settings without creating a room.']],
+    ...setupSteps,
     [lobby, '[data-action="code"]',
-      ['Войти по коду', 'Введите код комнаты, который прислал соперник. Для закрытой игры потребуется пароль.'],
-      ['Join by code', 'Enter the room code from your opponent. Private rooms also require a password.']],
+      ['Войти по коду', 'Введите код комнаты или откройте ссылку от соперника. По ссылке код заполнится автоматически. Для закрытой игры понадобится ещё и пароль.'],
+      ['Join by code', 'Enter the room code or open the invitation link to fill it in automatically. Private rooms also require a password.']],
     [lobby, '#online-players-title',
-      ['Игроки на сайте', 'Здесь видны игроки онлайн и открытые рейтинги. Нажмите «Пригласить» рядом с доступным игроком и выберите длинные или короткие нарды.'],
-      ['Players online', 'See who is online and view public ratings. Select Invite next to an available player and choose long or short backgammon.']],
+      ['Игроки на сайте', 'Нажмите «Пригласить» рядом со свободным игроком. Выберите вид нард, режим броска, куб, лимит очков и доступ для зрителей. Соперник увидит условия до того, как примет приглашение.'],
+      ['Players online', 'Select Invite next to an available player. Choose the variant, dice rolls, doubling cube, points limit and spectator access. Your opponent sees the settings before accepting.']],
   ];
+  const appearanceStep = [account, '#appearance .checker-colors-preview',
+    ['Доска и шашки', 'В разделе «Внешний вид» выберите стиль доски. Для контраста можно отдельно выбрать «Белые» для светлых шашек и «Чёрные» для тёмных. Результат виден на образце.'],
+    ['Board and checkers', 'Choose a board style under Appearance. For more contrast, select White for light checkers or Black for dark checkers. The preview shows each change.']];
   const accountSteps = [
     [lobby, '.topnav a[href="settings.html#account"], .user-chip[data-go="settings.html"]',
-      ['Личный кабинет', 'Откройте кабинет по ссылке в меню или через свой профиль. Гайд продолжится туда со следующего шага.'],
-      ['Your account', 'Open your account from the navigation or your profile button. The next step takes you there.']],
+      ['Личный кабинет', 'Откройте кабинет через меню или свой профиль. Нажмите «В кабинет», чтобы продолжить гайд.'],
+      ['Your account', 'Use the menu or your profile to access your account. Select Open account to continue the guide.']],
     [account, '#account .account-summary',
       ['Статистика аккаунта', 'Здесь собраны сыгранные партии, победы, поражения и особые результаты. Текущий рейтинг также виден в лобби.'],
       ['Account statistics', 'See games played, wins, losses and special results. You can also see your current rating in the lobby.']],
     [account, '#history .account-block-head',
-      ['История партий', 'Здесь можно сверить соперников, результаты и изменения рейтинга по завершённым партиям.'],
-      ['Match history', 'Review opponents, results and rating changes from completed matches.']],
+      ['История партий', 'Здесь видны соперники, результаты и изменения рейтинга. Нажмите «Копировать» справа от партии, чтобы сохранить её итог и доступные записи бросков и ходов в буфер обмена.'],
+      ['Match history', 'Review opponents, results and rating changes. Select Copy at the end of a row to copy the result and any recorded rolls and moves to your clipboard.']],
     [account, '#messages .message-source-nav',
       ['Сообщения', 'Здесь можно открыть переписку с друзьями и сообщения администрации. Индикатор рядом с разделом показывает непрочитанные сообщения.'],
       ['Messages', 'Open conversations with friends or messages from the site team. The counter shows unread messages.']],
     [account, '#friend-add-form',
       ['Друзья', 'Найдите зарегистрированного игрока по никнейму или email и отправьте заявку в друзья.'],
       ['Friends', 'Find a registered player by nickname or email and send a friend request.']],
+    appearanceStep,
     [account, '#game .s-row',
-      ['Настройки игры', 'Здесь можно включить подсветку ходов, настроить скорость анимации и звук. Тему и оформление доски можно изменить в разделе «Внешний вид».'],
-      ['Game preferences', 'Set move hints, animation speed and sound here. Use Appearance to change the theme and board style.']],
+      ['Настройки игры', 'Включите подсветку доступных ходов, выберите скорость анимации и настройте громкость кубиков и уведомлений.'],
+      ['Game preferences', 'Turn on legal move hints, adjust animation speed and set the volume for dice and notifications.']],
     [account, '#privacy .s-row',
       ['Видимость рейтинга', 'В разделе «Приватность» можно выбрать, увидят ли другие игроки ваш рейтинг.'],
       ['Rating visibility', 'Use Privacy to choose whether other players can see your rating.']],
   ];
   const practiceStep = [lobby, '#start-onboarding',
-      ['Пробная партия с ботом', 'Сыграйте два хода, попробуйте снять шашки и найдите кнопки игровой комнаты. Пробная партия без рейтинга.'],
-      ['Practice with a bot', 'Play two turns, practice bearing off, and find the game room controls. The practice game is unrated.'],
+      ['Пробная партия с ботом', 'Попробуйте длинные нарды без рейтинга и куба удвоения. Вы начнёте белыми, сыграете два хода, проверите бросок и потренируетесь снимать шашки.'],
+      ['Practice with a bot', 'Try an unrated game of long backgammon without the doubling cube. You go first as White. Play two turns, check a roll and practice bearing off.'],
   ];
   const labels = {
-    ru: { title: 'Знакомство с сайтом', guestIntro: 'Гайд покажет, как найти соперника, начать игру без регистрации и сыграть пробную партию с ботом.', intro: 'Гайд покажет, как начать партию, пригласить игрока и пользоваться личным кабинетом.',
+    ru: { title: 'Знакомство с сайтом', guestIntro: 'Узнайте, как найти соперника, настроить броски и куб удвоения. Затем попробуйте сыграть с ботом без регистрации.', intro: 'Настройте игру, узнайте, как пригласить соперника и где найти историю партий. В конце можно потренироваться с ботом.',
       start: 'Начать', launch: 'Гайд по сайту', skip: 'Пропустить', back: 'Назад', next: 'Далее', optOut: 'Больше не показывать',
       account: 'В кабинет', lobby: 'В лобби', practice: 'В пробную партию', step: 'Шаг' },
-    en: { title: 'Welcome to the site', guestIntro: 'See how to find an opponent, start a game as a guest and play a practice game with a bot.', intro: 'This guide shows how to start a game, invite a player and use your account.',
+    en: { title: 'Welcome to the site', guestIntro: 'Find an opponent, explore dice and doubling settings, then practice with a bot as a guest.', intro: 'Explore game settings, invite a player and find your match history. You can practice with a bot at the end.',
       start: 'Start', launch: 'Site guide', skip: 'Skip', back: 'Back', next: 'Next', optOut: 'Don’t show again',
       account: 'Open account', lobby: 'Back to lobby', practice: 'Play a practice game', step: 'Step' },
   };
@@ -68,6 +87,7 @@
   let dialog;
   let view;
   let anchor;
+  let previewPanel;
   let frame;
   let observer;
   let previousFocus;
@@ -117,7 +137,30 @@
 
   function setState(status, step = state?.step || 0) {
     state = { status, step };
+    if (status === 'active') state.target = steps[step][1];
     write(progressKey, state);
+  }
+
+  function readProgress() {
+    const saved = read(progressKey);
+    if (saved?.status !== 'active') return saved;
+    // Earlier tours saved only an index. Match those steps before inserting the new ones.
+    const target = saved.target ?? steps.filter(step => !setupSteps.includes(step) && step !== appearanceStep)[saved.step]?.[1];
+    return { ...saved, step: steps.findIndex(step => step[1] === target) };
+  }
+
+  // Preview the live controls without invoking lobby actions or changing a draft.
+  function showSetupPreview(show) {
+    if (show) {
+      const panel = document.getElementById('create-game-panel');
+      if (panel?.hidden) {
+        previewPanel = panel;
+        panel.hidden = false;
+      }
+    } else if (previewPanel) {
+      previewPanel.hidden = true;
+      previewPanel = null;
+    }
   }
 
   function createDialog() {
@@ -184,14 +227,20 @@
     });
     dialog.addEventListener('close', () => {
       if (dialog.open) return;
+      showSetupPreview(false);
       observer?.disconnect();
       const focusTarget = previousFocus instanceof HTMLElement && previousFocus !== document.body
         ? previousFocus : document.querySelector('[data-onboarding-start]');
       focusTarget?.focus({ preventScroll: true });
     });
-    window.addEventListener('resize', scheduleLayout);
+    const resize = () => {
+      if (!dialog.open) return;
+      revealAnchor();
+      scheduleLayout();
+    };
+    window.addEventListener('resize', resize);
     window.addEventListener('scroll', scheduleLayout, { passive: true });
-    window.visualViewport?.addEventListener('resize', scheduleLayout);
+    window.visualViewport?.addEventListener('resize', resize);
     window.visualViewport?.addEventListener('scroll', scheduleLayout);
     if (typeof ResizeObserver === 'function') observer = new ResizeObserver(scheduleLayout);
     document.body.append(dialog);
@@ -233,8 +282,12 @@
     const nextPage = steps[state.step + 1]?.[0];
     view.next.textContent = pending ? copy.start : !nextPage ? copy.practice
       : nextPage === page ? copy.next : nextPage === account ? copy.account : copy.lobby;
+    const preview = setupSteps.includes(step);
+    showSetupPreview(preview);
     anchor = step ? [...document.querySelectorAll(step[1])].find(node => node.getClientRects().length > 0) : null;
-    if (scrollToTarget && anchor) anchor.scrollIntoView({ block: 'center', behavior: 'instant' });
+    // The response example singles out “With cube” after showing the full setting.
+    if (preview && anchor && anchor.dataset.value !== 'yes') anchor = anchor.closest('.create-field') || anchor;
+    if (scrollToTarget) revealAnchor();
     if (!dialog.open) {
       previousFocus = document.activeElement;
       dialog.showModal();
@@ -247,6 +300,22 @@
     }
     layout();
     scheduleLayout();
+  }
+
+  function revealAnchor() {
+    if (!anchor) return;
+    const viewport = window.visualViewport;
+    const height = viewport?.height || document.documentElement.clientHeight;
+    if (height > 680) {
+      anchor.scrollIntoView({ block: 'center', behavior: 'instant' });
+      return;
+    }
+    // Leave one continuous space for the card on short screens, including after rotation.
+    const box = anchor.getBoundingClientRect();
+    const top = viewport?.offsetTop || 0;
+    const fitsBelow = window.scrollY + box.top + height - 12 <= document.documentElement.scrollHeight;
+    const offset = fitsBelow ? box.top - 12 : box.bottom + 12 - height;
+    window.scrollBy({ top: offset - top, behavior: 'instant' });
   }
 
   function place(node, x, y, w, h) {
@@ -279,6 +348,7 @@
     view.card.style.maxWidth = `${Math.max(0, right - left - 2 * gap)}px`;
     view.card.style.maxHeight = `${Math.max(0, bottom - top - 2 * gap)}px`;
     const { width: w, height: h } = view.card.getBoundingClientRect();
+    let cardHeight = h;
     const centerX = shown ? (x + r - w) / 2 : (left + right - w) / 2;
     const centerY = (top + bottom - h) / 2;
     let cardX = centerX;
@@ -289,10 +359,18 @@
       else if (r + w + 2 * gap <= right || x - w - 2 * gap >= left) {
         cardX = r + w + 2 * gap <= right ? r + gap : x - w - gap;
         cardY = y;
-      } else cardY = bottom - b >= y - top ? bottom - h - gap : top + gap;
+      } else {
+        const placeBelow = bottom - b >= y - top;
+        const space = (placeBelow ? bottom - b : y - top) - 2 * gap;
+        if (space >= 120) {
+          cardHeight = space;
+          view.card.style.maxHeight = `${space}px`;
+        }
+        cardY = placeBelow ? b + gap : top + gap;
+      }
     }
     view.card.style.left = `${clamp(cardX, left + gap, right - w - gap)}px`;
-    view.card.style.top = `${clamp(cardY, top + gap, bottom - h - gap)}px`;
+    view.card.style.top = `${clamp(cardY, top + gap, bottom - cardHeight - gap)}px`;
   }
 
   function scheduleLayout() {
@@ -341,11 +419,11 @@
     localize();
     const resume = async () => {
       if (page === lobby && new URLSearchParams(location.search).has('join')) return;
-      state = read(progressKey);
+      state = readProgress();
       if (page === lobby && !state && !optedOut(user)) {
         const eligible = guest || eligibleByCreationDate(user.createdAt) || await checkExistingSession(user);
         if (window.NarduApp?.getUser()?.id !== user.id || dialog?.open) return;
-        state = read(progressKey);
+        state = readProgress();
         if (eligible && !state && !optedOut(user)) setState('pending', 0);
       }
       if ((state?.status === 'pending' && !optedOut(user))
