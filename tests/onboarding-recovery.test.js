@@ -18,7 +18,7 @@ function createBrowser({ sessionUser } = {}) {
     setItem: (key, value) => data.set(key, value),
   };
 
-  function openPage(url = '/index.html', user = account) {
+  function openPage(url = '/index.html', user = account, { lang = 'ru', panelOpen = false } = {}) {
     const destination = new URL(url, 'https://example.test');
     const visits = [];
     class Element {
@@ -38,6 +38,22 @@ function createBrowser({ sessionUser } = {}) {
       focus() {}
     }
     const launcher = new Element();
+    const panel = Object.assign(new Element(), { hidden: !panelOpen });
+    let scrollY = 0;
+    const field = Object.assign(new Element(), {
+      scrollIntoView() {},
+      getBoundingClientRect: () => ({ top: 250 - scrollY, left: 40, bottom: 350 - scrollY, right: 480, width: 440, height: 100 }),
+    });
+    function visibleControls(selector) {
+      if (panel.hidden || !(selector.startsWith('[data-create-option') || selector === '#create-match-target')) return [];
+      return [Object.assign(new Element(), {
+        dataset: { value: selector.includes('data-value="yes"') ? 'yes' : 'auto' },
+        getClientRects: () => [field.getBoundingClientRect()],
+        getBoundingClientRect: field.getBoundingClientRect,
+        scrollIntoView() {},
+        closest: name => name === '.create-field' ? field : null,
+      })];
+    }
     const parts = new Map();
     function part(selector) {
       if (!parts.has(selector)) parts.set(selector, new Element());
@@ -56,18 +72,23 @@ function createBrowser({ sessionUser } = {}) {
     const document = {
       readyState: 'complete',
       body: { append() {}, classList: { contains: name => isPractice && name === 'practice-room' } },
-      documentElement: { lang: 'ru', clientWidth: 1000, clientHeight: 800 },
+      documentElement: { lang, clientWidth: 1000, clientHeight: 800, scrollHeight: 1500 },
       createElement: () => dialog,
       addEventListener() {},
       removeEventListener() {},
-      getElementById: id => id === 'practice-guide-slot' && isPractice ? practiceSlot : null,
+      getElementById: id => id === 'create-game-panel' && destination.pathname === '/index.html' ? panel
+        : id === 'practice-guide-slot' && isPractice ? practiceSlot : null,
       querySelector: () => null,
       querySelectorAll: selector => selector === '[data-onboarding-start]'
-        && ['/index.html', '/settings.html'].includes(destination.pathname) ? [launcher] : [],
+        && ['/index.html', '/settings.html'].includes(destination.pathname) ? [launcher] : visibleControls(selector),
     };
+    let onResize;
+    let pendingFrame;
     const window = {
       NarduApp: { getUser: () => user },
-      addEventListener() {},
+      get scrollY() { return scrollY; },
+      scrollBy({ top }) { scrollY += top; },
+      addEventListener(name, fn) { if (name === 'resize') onResize = fn; },
       removeEventListener() {},
     };
     if (sessionUser) window.NarduSupabase = {
@@ -86,13 +107,19 @@ function createBrowser({ sessionUser } = {}) {
       window, document, HTMLElement: Element, URLSearchParams,
       localStorage: storage,
       location: { pathname: destination.pathname, search: destination.search, assign: url => visits.push(url) },
-      requestAnimationFrame: () => 1,
+      requestAnimationFrame(fn) { pendingFrame = fn; return 1; },
       cancelAnimationFrame() {},
       MutationObserver: class { observe() {} disconnect() {} },
     });
     vm.runInContext(source('onboarding.js'), context);
     if (isPractice) vm.runInContext(source('practice-guide.js'), context);
-    return { dialog, launcher, part, visits, practiceSlot, guide: window.NarduOnboarding };
+    function resize(width, height) {
+      document.documentElement.clientWidth = width;
+      document.documentElement.clientHeight = height;
+      onResize();
+      pendingFrame?.();
+    }
+    return { dialog, launcher, part, visits, panel, practiceSlot, resize, guide: window.NarduOnboarding };
   }
 
   return {
@@ -255,4 +282,102 @@ test('an invitation landing defers the offer until the player returns to the ord
   assert.equal(invitation.launcher.hidden, false);
   assert.equal(browser.saved().status, 'pending');
   assert.equal(browser.openPage().dialog.open, true);
+});
+
+function forwardTo(page, title) {
+  for (let i = 0; i < 20 && !page.visits.length; i++) {
+    if (page.part('.onboarding-title').textContent === title) return;
+    page.part('.onboarding-next').click();
+  }
+  assert.fail('Guide step not reached: ' + title);
+}
+
+test('the setup preview highlights the form, resumes after reload and restores its previous visibility', () => {
+  for (const panelOpen of [false, true]) {
+    const browser = createBrowser();
+    const page = browser.openPage('/index.html', account, { panelOpen });
+    page.launcher.click();
+    forwardTo(page, 'Создать игру');
+    assert.equal(page.panel.hidden, !panelOpen);
+    page.part('.onboarding-next').click();
+    assert.equal(page.panel.hidden, false);
+    assert.equal(page.part('.onboarding-spotlight').hidden, false);
+    assert.match(page.part('.onboarding-text').textContent, /обоими кубиками/);
+    page.part('.onboarding-back').click();
+    assert.equal(page.panel.hidden, !panelOpen);
+    forwardTo(page, 'Куб удвоения');
+    assert.match(page.part('.onboarding-text').textContent, /до своего броска/);
+    assert.deepEqual(page.visits, []);
+    const resumed = browser.openPage();
+    assert.equal(resumed.part('.onboarding-title').textContent, 'Куб удвоения');
+    assert.equal(resumed.panel.hidden, false);
+    resumed.dialog.dispatch('cancel');
+    assert.equal(resumed.panel.hidden, true);
+    page.part('.onboarding-skip').click();
+    assert.equal(page.panel.hidden, !panelOpen);
+  }
+});
+
+test('both guest tours explain the hard bot, cube and optional score before local practice', () => {
+  for (const lang of ['ru', 'en']) {
+    const page = createBrowser().openPage('/index.html', { id: 'guest', guest: true }, { lang });
+    const titles = [];
+    const copy = [];
+    page.part('.onboarding-next').click();
+    for (let i = 0; i < 20 && !page.visits.length; i++) {
+      titles.push(page.part('.onboarding-title').textContent);
+      copy.push(page.part('.onboarding-text').textContent);
+      if (titles.length >= 4 && titles.length <= 7) {
+        assert.equal(page.panel.hidden, false);
+        assert.equal(page.part('.onboarding-spotlight').hidden, false);
+      } else assert.equal(page.panel.hidden, true);
+      page.part('.onboarding-next').click();
+    }
+    assert.equal(titles.length, 10);
+    assert.match(copy[1], lang === 'ru' ? /сложным ботом.*По кнопке/ : /hard bot.*button/);
+    assert.match(copy[3], lang === 'ru' ? /Бросить свой кубик/ : /Roll my die/);
+    assert.match(copy[5], /64.*1.*2/);
+    assert.match(copy[5], lang === 'ru' ? /соперник получит 1 очко/ : /opponent gets 1 point/);
+    assert.match(copy[6], lang === 'ru' ? /от 1 до 100.*пустым/ : /1 to 100.*blank/);
+    assert.match(copy[8], lang === 'ru' ? /Пригласить.*зрителей/ : /Invite.*spectator/);
+    assert.match(copy[9], lang === 'ru' ? /длинные нарды без рейтинга/ : /unrated game of long backgammon/);
+    assert.deepEqual(page.visits, ['room.html?practice=1']);
+  }
+});
+
+test('in-progress tours from before the settings preview resume at the same topic', () => {
+  const browser = createBrowser();
+  for (const [step, url, title] of [
+    [3, '/index.html', 'Войти по коду'],
+    [7, '/settings.html', 'История партий'],
+    [10, '/settings.html', 'Настройки игры'],
+    [12, '/index.html', 'Пробная партия с ботом'],
+  ]) {
+    browser.save({ status: 'active', step });
+    assert.equal(browser.openPage(url).part('.onboarding-title').textContent, title);
+  }
+});
+
+test('account steps cover copying available moves and previewing checker contrast in both languages', () => {
+  for (const lang of ['ru', 'en']) {
+    const page = createBrowser().openPage('/settings.html', account, { lang });
+    page.launcher.click();
+    forwardTo(page, lang === 'ru' ? 'История партий' : 'Match history');
+    assert.match(page.part('.onboarding-text').textContent, lang === 'ru' ? /Копировать.*ходов/ : /Copy.*moves/);
+    forwardTo(page, lang === 'ru' ? 'Доска и шашки' : 'Board and checkers');
+    assert.match(page.part('.onboarding-text').textContent, lang === 'ru' ? /Белые.*Чёрные/ : /White.*Black/);
+  }
+});
+
+test('rotating to landscape leaves room for the guide below the highlighted cube controls', () => {
+  const page = createBrowser().openPage();
+  page.launcher.click();
+  forwardTo(page, 'Куб удвоения');
+  page.resize(740, 360);
+  const mark = page.part('.onboarding-spotlight');
+  const card = page.part('.onboarding-card');
+  assert.equal(mark.hidden, false);
+  assert.ok(parseFloat(mark.style.top) >= 0);
+  assert.ok(parseFloat(mark.style.top) + parseFloat(mark.style.height) < parseFloat(card.style.top));
+  assert.ok(parseFloat(card.style.top) + card.getBoundingClientRect().height <= 360);
 });
