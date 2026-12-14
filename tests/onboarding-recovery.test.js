@@ -363,7 +363,9 @@ test('account steps cover copying available moves and previewing checker contras
     const page = createBrowser().openPage('/settings.html', account, { lang });
     page.launcher.click();
     forwardTo(page, lang === 'ru' ? 'История партий' : 'Match history');
-    assert.match(page.part('.onboarding-text').textContent, lang === 'ru' ? /Копировать.*ходов/ : /Copy.*moves/);
+    const history = page.part('.onboarding-text').textContent;
+    assert.match(history, lang === 'ru' ? /На смартфоне.*таблицу влево.*«Копировать»/ : /smartphone.*swipe left.*table.*Copy/);
+    assert.match(history, lang === 'ru' ? /Копировать.*ходов/ : /Copy.*moves/);
     forwardTo(page, lang === 'ru' ? 'Доска и шашки' : 'Board and checkers');
     assert.match(page.part('.onboarding-text').textContent, lang === 'ru' ? /Белые.*Чёрные/ : /White.*Black/);
   }
