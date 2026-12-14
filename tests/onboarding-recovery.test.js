@@ -78,7 +78,10 @@ function createBrowser({ sessionUser } = {}) {
       querySelector: part,
       querySelectorAll: () => Array.from({ length: 4 }, () => new Element()),
     });
-    const practiceSlot = Object.assign(new Element(), { hidden: true, firstElementChild: { querySelector: part, contains: () => false } });
+    const practiceSlot = Object.assign(new Element(), {
+      hidden: true, getBoundingClientRect: () => ({ bottom: 80 }),
+      firstElementChild: Object.assign(new Element(), { dataset: {}, querySelector: part }),
+    });
     const isPractice = destination.pathname === '/room.html' && destination.searchParams.has('practice');
     const document = {
       readyState: 'complete',
@@ -123,7 +126,26 @@ function createBrowser({ sessionUser } = {}) {
       MutationObserver: class { observe() {} disconnect() {} },
     });
     vm.runInContext(source('onboarding.js'), context);
-    if (isPractice) vm.runInContext(source('practice-guide.js'), context);
+    if (isPractice) {
+      const nodes = new Map();
+      for (const [selector, kind] of [['.bear-track.white', 'bear-track'], ['#board [data-point="5"]', 'point']]) {
+        const classes = new Set([kind]);
+        nodes.set(selector, Object.assign(part(selector), {
+          dataset: { point: '5' }, getBoundingClientRect: field.getBoundingClientRect,
+          classList: { add: c => classes.add(c), remove: c => classes.delete(c), contains: c => classes.has(c) },
+        }));
+      }
+      document.querySelector = selector => nodes.get(selector) || null;
+      window.NarduController = { getState: () => ({}) };
+      window.NarduGame = { legalNextMoves: () => [{ from: 5, bearOff: true }] };
+      const events = new Element();
+      window.addEventListener = events.addEventListener.bind(events);
+      practiceSlot.update = detail => {
+        events.dispatch('nardu:practicechange', { detail: { bearOff: true, canMove: true, offCount: 0, ...detail } });
+        pendingFrame();
+      };
+      vm.runInContext(source('practice-guide.js'), context);
+    }
     function resize(width, height) {
       document.documentElement.clientWidth = width;
       document.documentElement.clientHeight = height;
@@ -358,7 +380,33 @@ test('both guest tours explain the bot, cube and optional score before local pra
     assert.match(copy[7], lang === 'ru' ? /от 1 до 100.*пустым/ : /1 to 100.*blank/);
     assert.match(copy[9], lang === 'ru' ? /Игроки.*Пригласить.*зрителей/ : /Players.*Invite.*spectator/);
     assert.match(copy[10], lang === 'ru' ? /длинные нарды без рейтинга/ : /unrated game of long backgammon/);
+    assert.match(copy[10], lang === 'ru' ? /выберите её и нажмите на свой лоток/ : /select it and then click or tap your tray/);
     assert.deepEqual(page.visits, ['room.html?practice=1']);
+  }
+});
+
+test('both practice guides highlight the tray only after a legal selection and reset on undo', () => {
+  for (const lang of ['ru', 'en']) {
+    const { practiceSlot, part } = createBrowser().openPage('/room.html?practice=1', account, { lang });
+    const point = part('#board [data-point="5"]');
+    const tray = part('.bear-track.white');
+    const message = () => part('.onboarding-text').textContent;
+    practiceSlot.update();
+    assert.match(message(), lang === 'ru' ? /Выберите.*нажмите на лоток.*Белые/ : /Select.*click or tap the White tray/);
+    assert.ok(point.classList.contains('practice-target'));
+    assert.equal(tray.classList.contains('practice-target'), false);
+    tray.classList.add('target');
+    practiceSlot.update({ selected: 5 });
+    assert.equal(point.classList.contains('practice-target'), false);
+    assert.ok(tray.classList.contains('practice-target'));
+    assert.equal(tray.role, 'button');
+    assert.match(message(), lang === 'ru' ? /щёлкните.*лотку.*коснитесь/ : /Click or tap the highlighted tray/);
+    tray.classList.remove('target');
+    practiceSlot.update({ offCount: 1 });
+    assert.equal(tray.role, undefined);
+    assert.match(message(), lang === 'ru' ? /«Снять».*перетащить/ : /Bear off.*drag/);
+    practiceSlot.update({ offCount: 0 });
+    assert.ok(point.classList.contains('practice-target'));
   }
 });
 

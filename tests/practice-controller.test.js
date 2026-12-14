@@ -47,7 +47,7 @@ function setup(t) {
   const bear = element('bear-btn');
   element('resign-btn');
   const document = {
-    addEventListener() {},
+    addEventListener(name, fn) { listeners.set(`document:${name}`, fn); },
     getElementById(id) { return elements.get(id) || null; },
     querySelector() { return null; },
     querySelectorAll() { return []; },
@@ -86,6 +86,10 @@ function setup(t) {
   return { controller: window.NarduController, game: context.NarduGame, roll, confirm, undo, bear, events, mutations,
     setRandom: random => { math.random = random; },
     click: id => listeners.get(`${id}:click`)(),
+    clickTray(color) {
+      const tray = { classList: { contains: name => name === color } };
+      listeners.get('document:click')({ target: { closest: selector => selector === '.bear-track' ? tray : null } });
+    },
     hasClickHandler: id => listeners.has(`${id}:click`), gameOver: () => elements.get('game-over')?.innerHTML,
     get reloads() { return reloads; }, get diceSounds() { return diceSounds; } };
 }
@@ -266,6 +270,24 @@ test('a guided bear-off drill varies the position and removes two checkers throu
     assert.deepEqual(mutations, []);
   }
   assert.notEqual(boards[0], boards[1]);
+});
+
+test('clicking the player’s tray bears off the selected checker and allows undo', async t => {
+  const practice = setup(t);
+  const { controller, game, clickTray, click, mutations } = practice;
+  await openGuidedBearOff(practice, 42);
+  const move = game.legalNextMoves(controller.getState()).find(m => m.bearOff);
+  clickTray('white');
+  assert.equal(controller.getPracticeStatus().offCount, 0);
+  controller.onPointClick(move.from);
+  clickTray('dark');
+  assert.equal(controller.getPracticeStatus().selected, move.from);
+  clickTray('white');
+  await until(() => controller.getPracticeStatus().offCount === 1 && controller.getPracticeStatus().canMove);
+  assert.equal(controller.getState().turnMoves.at(-1).from, move.from);
+  click('undo-btn');
+  assert.equal(controller.getPracticeStatus().offCount, 0);
+  assert.deepEqual(mutations, []);
 });
 
 test('an exhausted bear-off drill can be retried if the player moved instead of bearing off twice', async t => {
