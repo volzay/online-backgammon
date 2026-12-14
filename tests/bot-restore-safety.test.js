@@ -158,7 +158,7 @@ function controllerHarness({
     .replace('const BOT_GAME_EXIT_WAIT_MS = 12500;', 'const BOT_GAME_EXIT_WAIT_MS = 15;')
     .replace(
       '    preferredMoveAction,\n  };',
-      '    preferredMoveAction,\n    __restoreSafetyTest: { publishBotAnalysisState, ensureBotFinalStatePublished, archiveBotTrainingGame, waitForFinishedBotPersistence, onGameOver, persistRoomSnapshot, safeBotPlan, recordBotMoveApplied, completeBotDecisionExecution, currentTurnStatus, fairDiceError: () => fairDiceError },\n  };',
+      '    preferredMoveAction,\n    __restoreSafetyTest: { finalizeBotMemory, publishBotAnalysisState, ensureBotFinalStatePublished, archiveBotTrainingGame, waitForFinishedBotPersistence, onGameOver, persistRoomSnapshot, safeBotPlan, recordBotMoveApplied, completeBotDecisionExecution, currentTurnStatus, fairDiceError: () => fairDiceError },\n  };',
     );
   vm.runInContext(source, context, { filename: 'game-controller.js' });
 
@@ -972,4 +972,268 @@ test('a lost protected-roll write acknowledgement keeps matched native bot decis
   assert.equal(restored.points[12].count, 14, 'the accepted server board remains authoritative');
   assert.equal(restored.history[0].fairDiceProof.request.id, proof.request.id);
   assert.deepEqual(Array.from(restored.analysis.botMemory.decisions, row => row.id), ['retained-after-recovery']);
+});
+
+const SHORT_SEARCH = ROOM_SEARCH.replace('variant=long', 'variant=short');
+const SHORT_KEY = `narduh-room-state:/room.html${SHORT_SEARCH}`;
+
+// Build this position through normal rules, including a hit, a blocked turn
+// on the bar and a double. Keep the compact server copy separate from storage.
+let shortFixture;
+async function shortRoomFixture() {
+  if (shortFixture) return structuredClone(shortFixture);
+  let remote;
+  const first = controllerHarness({
+    roomSearch: SHORT_SEARCH,
+    putGameState: async (_code, payload) => {
+      remote = payload;
+      return { ok: true, version: 5 };
+    },
+  });
+  const { engine } = require('../scripts/simulate-short-bot-regression').loadRuntime();
+  first.window.NarduShortBotEngine = engine;
+  first.context.NarduBot = { plan: state => engine.plan(state) };
+  init(first.controller, 'short');
+  await new Promise(setImmediate);
+  const state = first.controller.getState();
+  const game = first.window.NarduGame;
+  const controls = first.controller.__restoreSafetyTest;
+  game.decideOpeningRoll(state, { die: 1 }, { die: 2 });
+  Object.assign(state.history[0], { openingMove: true, sha256: 'a'.repeat(64) });
+  assert.equal(first.window.NarduOpeningTurn.start(state, game), true);
+  function play(moves) {
+    for (const { from, die } of moves) {
+      assert.equal(game.applyMove(state, from, die, { autoEnd: false }), true);
+    }
+    assert.equal(game.hasAnyMoves(state), false);
+    game.endTurn(state);
+  }
+  function roll(a, b) {
+    game.applyRoll(state, a === b ? [a, a, a, a] : [a, b]);
+    state.history.unshift({ color: state.turn, roll: `${a}:${b}`, at: new Date().toISOString(),
+      sha256: String(state.history.length).padStart(64, '0') });
+  }
+  play(controls.safeBotPlan());
+  roll(4, 2);
+  play([{ from: 6, die: 4 }, { from: 8, die: 2 }]);
+  assert.equal(state.bar.dark, 1);
+  roll(6, 6);
+  play([]);
+  roll(3, 1);
+  play([{ from: 8, die: 3 }, { from: 6, die: 1 }]);
+  roll(3, 3);
+  play(controls.safeBotPlan());
+  assert.equal(controls.persistRoomSnapshot(), true);
+  assert.equal(await controls.publishBotAnalysisState(), true);
+  const snapshot = JSON.parse(first.localStorage.getItem(SHORT_KEY));
+  assert.equal(snapshot.state.analysis.botMemory.decisions.length, 2);
+  assert.equal(remote.analysis.botMemory.decisions.length, 0);
+  shortFixture = { snapshot, remote };
+  return structuredClone(shortFixture);
+}
+
+async function resumeShortRoom({ snapshot, remote, roomSearch = SHORT_SEARCH, finishRoomGame }) {
+  const localStorage = memoryStorage();
+  if (snapshot) localStorage.setItem(SHORT_KEY, JSON.stringify(snapshot));
+  const harness = controllerHarness({ localStorage, roomSearch, finishRoomGame,
+    getGameState: async () => ({ state: remote, version: 5 }) });
+  for (const file of ['short-bot-engine.js', 'strong-bot.js']) {
+    vm.runInContext(fs.readFileSync(path.join(ROOT, file), 'utf8'), harness.context, { filename: file });
+  }
+  init(harness.controller, 'short');
+  await new Promise(setImmediate);
+  return harness;
+}
+
+function resignShortRoom(controller) {
+  const state = controller.getState();
+  Object.assign(state, { phase: 'over', winner: 'dark', finishedAt: Date.now() });
+  state.history.unshift({ resign: true, color: 'white', winnerColor: 'dark', at: new Date().toISOString() });
+}
+
+test('short hard reload and lobby re-entry retain matching decisions without overwriting server history', async () => {
+  const { snapshot, remote } = await shortRoomFixture();
+  const local = snapshot.state;
+  const decisions = local.analysis.botMemory.decisions;
+  local.analysis.botMemory.coverage = { complete: true, recordedBotDecisions: 999 };
+  delete decisions[0].rollEventCount; // Already-open games predate turn anchors.
+  for (const roomSearch of [SHORT_SEARCH, SHORT_SEARCH + '&color=white&opponent=bot']) {
+    const { controller, localStorage } = await resumeShortRoom({ snapshot, remote, roomSearch });
+    const state = controller.getState();
+    const memory = state.analysis.botMemory;
+    assert.deepEqual(Array.from(memory.decisions, d => d.id), decisions.map(d => d.id));
+    assert.deepEqual(JSON.parse(JSON.stringify(state.history)), JSON.parse(JSON.stringify(remote.history)));
+    assert.equal(memory.coverage, undefined);
+    assert.equal(memory.telemetryRestore.trustedEvidence, false);
+    const saved = JSON.parse(localStorage.getItem(`narduh-room-state:/room.html${roomSearch}`));
+    assert.equal(saved.state.analysis.botMemory.decisions.length, 2);
+    assert.equal(remote.analysis.botMemory.decisions.length, 0);
+  }
+});
+
+test('short hard rejects decisions for another room, round, roll or played action', async () => {
+  const { snapshot, remote } = await shortRoomFixture();
+  for (const change of [
+    local => { local.roomCode = 'ELSE-WHER'; },
+    local => { local.startedAt--; },
+    local => { local.analysis.botMemory.engineVersion = 42; },
+    local => { local.analysis.botMemory.decisions[0].rollEventCount = 99; },
+    local => { local.history.find(h => h.opening).sha256 = 'f'.repeat(64); },
+    local => { local.analysis.botMemory.decisions[0].selected.moves[0].from = 9; },
+    local => { local.analysis.botMemory.decisions[0].position.points[1].count = 9; },
+  ]) {
+    const candidate = structuredClone(snapshot);
+    change(candidate.state);
+    candidate.roomCode = candidate.state.roomCode;
+    const { controller } = await resumeShortRoom({ snapshot: candidate, remote });
+    const memory = controller.getState().analysis.botMemory;
+    assert.equal(memory.decisions.some(d => d.id === snapshot.state.analysis.botMemory.decisions[0].id), false,
+      change.toString());
+  }
+});
+
+test('short hard rebuilds only missing played turns from opening, pass and double without inventing analysis', async () => {
+  const { snapshot, remote } = await shortRoomFixture();
+  const originals = snapshot.state.analysis.botMemory.decisions;
+  for (const retained of [0, 1]) {
+    let written;
+    const { controller } = await resumeShortRoom({ remote, finishRoomGame: async (_code, final, _version, training) => {
+      written = { final, training };
+      return { ok: true, version: 6, trainingArchived: true };
+    } });
+    const state = controller.getState();
+    state.analysis.botMemory.decisions = originals.slice(2 - retained);
+    resignShortRoom(controller);
+    const controls = controller.__restoreSafetyTest;
+    controls.onGameOver();
+    assert.equal(await controls.waitForFinishedBotPersistence(), true);
+    assert.ok(written.training);
+    assert.equal(written.final.analysis.botMemory.decisions.length, 0);
+    const { decisions, coverage } = written.training.analysis.botMemory;
+    assert.equal(coverage.expectedBotDecisions, 2);
+    assert.equal(coverage.recordedBotDecisions, retained);
+    assert.equal(coverage.recoveredBotDecisions, 2 - retained);
+    assert.equal(coverage.complete, true);
+    assert.equal(decisions.length, 2);
+    for (const [i, d] of decisions.entries()) {
+      assert.deepEqual(d.position, originals[i].position);
+      assert.deepEqual(d.dice, originals[i].dice);
+      assert.deepEqual(d.selected.moves, originals[i].selected.moves);
+      if (i < 2 - retained) {
+        assert.equal(d.source, 'history-recovery');
+        assert.equal(d.engine, undefined);
+        assert.equal(d.selected.score, undefined);
+      } else {
+        assert.equal(d.id, originals[i].id);
+        assert.deepEqual(d.engine, originals[i].engine);
+      }
+    }
+    controls.finalizeBotMemory();
+    assert.equal(state.analysis.botMemory.decisions.length, 2);
+    assert.equal(state.analysis.botMemory.coverage.recoveredBotDecisions, 2 - retained);
+  }
+});
+
+test('short hard never declares incomplete history or a different final board fully covered', async () => {
+  const { remote } = await shortRoomFixture();
+  for (const damage of [
+    state => { state.history.shift(); },
+    state => { state.history[0].to = 23; },
+    state => { state.points[1].count += 1; },
+  ]) {
+    const { controller } = await resumeShortRoom({ remote });
+    const state = controller.getState();
+    damage(state);
+    resignShortRoom(controller);
+    controller.__restoreSafetyTest.finalizeBotMemory();
+    assert.equal(state.analysis.botMemory.coverage.complete, false, damage.toString());
+  }
+});
+
+test('short hard keeps committed decisions when an uncertain roll write is confirmed on the server', async () => {
+  const { snapshot, remote } = await shortRoomFixture();
+  const { controller, window } = await resumeShortRoom({ remote });
+  const expected = snapshot.state.analysis.botMemory.decisions;
+  controller.getState().analysis.botMemory.decisions = expected;
+  const proof = { protocol: 'system-csprng-v1', request: { id: 'confirmed' }, dice: [4, 3], sha256: 'b'.repeat(64) };
+  window.NarduGame.applyRoll(remote, proof.dice);
+  remote.history.unshift({ color: 'white', roll: '4:3', sha256: proof.sha256, fairDiceProof: proof });
+  window.NARDU_ENV = { fairDicePublicKey: 'c'.repeat(64) };
+  window.NarduFairDice = { verifyProof: async () => ({ reservationVerified: true, commitmentVerified: true }) };
+  window.NarduRooms.fairDicePolicy = async () => ({ required: true, gameId: 'short-game', protocol: proof.protocol });
+  window.NarduRooms.getGameState = async () => ({ state: remote, version: 6 });
+  window.NarduRooms.putGameState = async () => { throw Object.assign(new Error('Lost ACK'), { status: 503 }); };
+
+  const controls = controller.__restoreSafetyTest;
+  assert.equal(await controls.publishBotAnalysisState(), false);
+  assert.equal(controls.fairDiceError(), '');
+  const state = controller.getState();
+  assert.equal(state.history[0].fairDiceProof.request.id, 'confirmed');
+  assert.deepEqual(Array.from(state.analysis.botMemory.decisions, d => d.id), expected.map(d => d.id));
+});
+
+// Rolling 2:3 on both sides creates a cycle of hits. Change dice to break
+// the cycle, then play to a real terminal position without any local ledger.
+async function finishShortRace(playerColor, cycleEnd) {
+  const { controller, context, window } = controllerHarness({ roomSearch: SHORT_SEARCH + '&color=' + playerColor });
+  for (const file of ['short-bot-engine.js', 'strong-bot.js']) {
+    vm.runInContext(fs.readFileSync(path.join(ROOT, file), 'utf8'), context, { filename: file });
+  }
+  init(controller, 'short');
+  await new Promise(setImmediate);
+  const state = controller.getState();
+  const game = window.NarduGame;
+  game.decideOpeningRoll(state, { die: 6 }, { die: 5 });
+  state.history[0].openingMove = true;
+  window.NarduOpeningTurn.start(state, game);
+  const positions = { white: [], dark: [] };
+  for (let ply = 0; !state.winner && ply < cycleEnd + 100; ply++) {
+    if (ply) {
+      const dice = ply < cycleEnd ? [2, 3] : state.turn === 'white' ? [6, 5] : [1, 2];
+      game.applyRoll(state, dice);
+      state.history.unshift({ color: state.turn, roll: dice.join(':') });
+    }
+    const moves = game.bestMoveSequences(state, state.turn)[0] || [];
+    if (moves.length) positions[state.turn].push(JSON.stringify([state.points, state.bar, state.off, state.dice]));
+    for (const { from, die } of moves) assert.equal(game.applyMove(state, from, die, { autoEnd: false }), true);
+    if (!state.winner) game.endTurn(state);
+  }
+  assert.equal(state.winner, 'white');
+  assert.equal(state.off.white, 15);
+  controller.__restoreSafetyTest.finalizeBotMemory();
+  return { ...state.analysis.botMemory, positions };
+}
+
+test('short hard counts equal positions on separate rolls, white bear-off and the archive limit', async () => {
+  for (const cycleEnd of [80, 400]) {
+    const { decisions, coverage, positions: { white } } = await finishShortRace('dark', cycleEnd);
+    assert.ok(new Set(white).size < white.length);
+    assert.equal(coverage.expectedBotDecisions, white.length);
+    assert.equal(coverage.recordedBotDecisions, 0);
+    assert.equal(coverage.recoveredBotDecisions, decisions.length);
+    assert.equal(new Set(decisions.map(d => d.id)).size, decisions.length);
+    assert.ok(decisions.every(d => d.color === 'white'));
+    if (cycleEnd === 80) {
+      assert.equal(coverage.complete, true);
+      assert.equal(decisions.length, white.length);
+      assert.equal(decisions.at(-1).selected.moves.at(-1).to, 0);
+    } else {
+      assert.ok(decisions.length < white.length);
+      assert.equal(coverage.complete, false);
+    }
+  }
+});
+
+test('short hard loss archives the winning opponent separately from recovered bot decisions', async () => {
+  const { decisions, coverage, positions } = await finishShortRace('white', 80);
+  const bot = decisions.filter(d => d.actor === 'bot');
+  const opponent = decisions.filter(d => d.actor === 'opponent');
+  assert.equal(coverage.complete, true);
+  assert.equal(coverage.expectedBotDecisions, positions.dark.length);
+  assert.equal(coverage.recordedBotDecisions, 0);
+  assert.equal(coverage.recoveredBotDecisions, positions.dark.length);
+  assert.equal(bot.length, positions.dark.length);
+  assert.equal(opponent.length, positions.white.length);
+  assert.ok(bot.every(d => d.color === 'dark' && d.source === 'history-recovery'));
+  assert.ok(opponent.every(d => d.color === 'white'));
 });
