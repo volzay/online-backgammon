@@ -69,6 +69,13 @@
       ['Видимость рейтинга', 'В разделе «Приватность» можно выбрать, увидят ли другие игроки ваш рейтинг.'],
       ['Rating visibility', 'Use Privacy to choose whether other players can see your rating.']],
   ];
+  // The actual chat controls belong to live rooms. Preview their icons here without opening a room.
+  const chatStep = [lobby, '[data-room-tool="chat"]',
+    ['Чат в игровой комнате', 'Чат доступен зарегистрированным игрокам. Нажмите «Чат» над доской. На телефоне ищите значок диалога. Если доска на весь экран, сначала сверните её.\n\nВведите сообщение и нажмите «Отправить» (самолётик) или Enter. В пробной партии чата нет.'],
+    ['Game chat', 'Chat is available to registered players. Select Chat above the board. On a phone, look for the speech bubble. Exit full screen first if the board is expanded.\n\nType a message and select Send (the paper plane) or press Enter. Chat is unavailable in practice.']];
+  const voiceStep = [lobby, '#mic-btn',
+    ['Голосовые сообщения', 'Кнопка записи слева в чате. Если браузер запросит доступ к микрофону, разрешите его.\n\nНа телефоне удерживайте кнопку, пока говорите. Отпустите, чтобы отправить запись.\n\nНа компьютере нажмите на микрофон для записи, затем на красную кнопку с квадратом для отправки.\n\nДля отмены закройте чат кнопкой × во время записи. На телефоне при этом не отпускайте микрофон.'],
+    ['Voice messages', 'Look for the microphone on the left in chat. Allow microphone access if prompted.\n\nOn a phone, hold the button while speaking. Release to send.\n\nOn a computer, click the microphone to record. Click the red button with a square to send.\n\nTo cancel, close the chat with × while recording. On a phone, keep holding the microphone as you do this.']];
   const practiceStep = [lobby, '#start-onboarding',
       ['Пробная партия с ботом', 'Попробуйте длинные нарды без рейтинга и куба удвоения. Сыграйте два хода белыми и проверьте бросок. Чтобы снять шашку, выберите её и нажмите на свой лоток для сброса.'],
       ['Practice with a bot', 'Try an unrated game of long backgammon without the doubling cube. Play two turns as White and check a roll. To bear off a checker, select it and then click or tap your tray.'],
@@ -156,7 +163,7 @@
       '.topnav a[href="settings.html#account"], .user-chip[data-go="settings.html"]': '.user-chip',
     };
     const target = renamedTargets[saved.target] ?? saved.target
-      ?? steps.filter(step => !setupSteps.includes(step) && step !== appearanceStep && step !== newGameStep)[saved.step]?.[1];
+      ?? steps.filter(step => !setupSteps.includes(step) && ![appearanceStep, newGameStep, chatStep, voiceStep].includes(step))[saved.step]?.[1];
     return { ...saved, step: steps.findIndex(step => step[1] === target) };
   }
 
@@ -191,6 +198,12 @@
       <div class="onboarding-card">
         <div class="onboarding-card-header">
           <span class="onboarding-guide" aria-hidden="true"></span>
+          <span class="onboarding-room-icon onboarding-chat" aria-hidden="true" hidden>
+            <svg viewBox="0 0 24 24"><path d="M3 19.5 4.3 15A8 8 0 0 1 3 11c0-4.5 4-8 9-8s9 3.5 9 8-4 8-9 8c-1.6 0-3-.3-4.4-.9Z"/></svg>
+          </span>
+          <span class="onboarding-room-icon onboarding-mic" aria-hidden="true" hidden>
+            <svg viewBox="0 0 24 24"><rect x="9" y="1" width="6" height="14" rx="3"/><path d="M19 10v2a7 7 0 0 1-14 0v-2M12 19v4M8 23h8"/></svg>
+          </span>
           <div>
             <p class="onboarding-progress"></p>
             <h2 id="onboarding-title" class="onboarding-title" tabindex="-1"></h2>
@@ -210,6 +223,7 @@
     const part = name => dialog.querySelector(`.onboarding-${name}`);
     view = {
       card: part('card'), shades: [...dialog.querySelectorAll('.onboarding-shade')], spotlight: part('spotlight'),
+      guide: part('guide'), chat: part('chat'), mic: part('mic'),
       progress: part('progress'), title: part('title'), text: part('text'),
       preference: part('preference'), optOut: part('opt-out'), optOutLabel: part('opt-out-label'),
       skip: part('skip'), back: part('back'), next: part('next'),
@@ -282,6 +296,10 @@
     const pending = state.status === 'pending';
     const step = pending ? null : steps[state.step];
     const [title, text] = step ? step[lang === 'ru' ? 2 : 3] : [copy.title, guest ? copy.guestIntro : copy.intro];
+    const roomTip = step === chatStep || step === voiceStep;
+    view.guide.hidden = roomTip;
+    view.chat.hidden = step !== chatStep;
+    view.mic.hidden = step !== voiceStep;
     view.title.textContent = title;
     view.text.textContent = text;
     view.preference.hidden = !pending;
@@ -297,7 +315,7 @@
       : nextPage === page ? copy.next : nextPage === account ? copy.account : copy.lobby;
     const preview = setupSteps.includes(step);
     showSetupPreview(preview);
-    anchor = step ? [...document.querySelectorAll(step[1])].find(node => node.getClientRects().length > 0) : null;
+    anchor = step && !roomTip ? [...document.querySelectorAll(step[1])].find(node => node.getClientRects().length > 0) : null;
     // The response example singles out “With cube” after showing the full setting.
     if (preview && anchor && anchor.dataset.value !== 'yes') anchor = anchor.closest('.create-field') || anchor;
     if (!dialog.open) {
@@ -431,7 +449,7 @@
       || typeof document.createElement('dialog').showModal !== 'function') return;
     player = user;
     guest = user.guest === true;
-    steps = [...lobbySteps, ...(guest ? [] : accountSteps), practiceStep];
+    steps = [...lobbySteps, ...(guest ? [] : [...accountSteps, chatStep, voiceStep]), practiceStep];
     progressKey = keyFor(user);
     const localize = () => {
       for (const button of buttons) button.textContent = labels[language()].launch;

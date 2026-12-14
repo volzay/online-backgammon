@@ -12,7 +12,7 @@ const MARKER = 'nardu-fair-dice-v36';
 const GUEST_ID = `guest:sha256:${'41'.repeat(32)}`;
 const GUEST_PROOF = `gproof:${'52'.repeat(32)}`;
 
-async function loadClient({ guest = false, headersAvailable = true, urlAvailable = true,
+async function loadClient({ guest = false, admin = false, headersAvailable = true, urlAvailable = true,
   api = API, credential = { version: 1, guestId: GUEST_ID, proof: GUEST_PROOF } } = {}) {
   const values = new Map([
     ['narduh-user', JSON.stringify(guest ? { id: GUEST_ID, guest: true, name: 'Guest1234' }
@@ -24,7 +24,7 @@ async function loadClient({ guest = false, headersAvailable = true, urlAvailable
   const context = { window: {
     NARDU_ENV: { supabaseUrl: api, supabaseAnonKey: 'test-public-anon' },
     supabase: { createClient(_url, _key, supplied) { options = supplied; return {}; } },
-  }, document: { querySelector() { return null; }, createElement() { return {}; }, head: { appendChild() {} } },
+  }, document: { querySelector(selector) { return admin && selector === '#admin-app' ? {} : null; }, createElement() { return {}; }, head: { appendChild() {} } },
   localStorage: { getItem(key) { return values.get(key) ?? null; }, setItem(key, value) { values.set(key, String(value)); },
     removeItem(key) { values.delete(key); }, key(index) { return [...values.keys()][index] ?? null; },
     get length() { return values.size; } },
@@ -187,4 +187,15 @@ test('compatibility marker neither authenticates an invalid guest nor invents Au
   assert.equal(header(headers, 'Authorization'), undefined);
   assert.equal(header(headers, 'X-Guest-Id'), undefined);
   assert.equal(header(headers, 'X-Guest-Proof'), undefined);
+});
+
+test('the admin console does not attach a guest game identity to its message requests', async () => {
+  const client = await loadClient({ guest: true, admin: true });
+  const auth = { Authorization: 'Bearer test-admin-session' };
+  await client.fetch(API + '/rest/v1/admin_player_messages', { headers: auth });
+  const { headers } = client.calls[0].init;
+  assert.equal(header(headers, 'Authorization'), auth.Authorization);
+  assert.equal(header(headers, 'X-Guest-Id'), undefined);
+  assert.equal(header(headers, 'X-Guest-Proof'), undefined);
+  assertProtocol(headers);
 });

@@ -2622,7 +2622,10 @@ declare
   clean_client_id text := nullif(left(trim(coalesce(p_client_message_id, '')), 120), '');
   created_id uuid;
 begin
-  if auth.uid() is null then raise exception 'Auth session missing'; end if;
+  if auth.uid() is null or auth.jwt() ->> 'is_anonymous' = 'true'
+     or public.request_guest_identity() is not null then
+    raise exception 'Registered account required' using errcode = '42501';
+  end if;
   if char_length(clean_text) not between 1 and 2000 then
     raise exception 'Сообщение должно содержать от 1 до 2000 символов.';
   end if;
@@ -2759,6 +2762,36 @@ create policy "users can see own friendships"
 on public.friendships for select
 to authenticated
 using (user_id = auth.uid() or friend_user_id = auth.uid());
+
+-- Restrictive policies narrow existing permissions. FOR ALL applies USING to
+-- reads and, when WITH CHECK is omitted, to new and updated rows as well.
+-- A stale signed-in session must not grant chat access during guest play.
+drop policy if exists "registered sessions only" on public.friend_messages;
+create policy "registered sessions only" on public.friend_messages
+as restrictive for all to anon, authenticated
+using (
+  (select auth.uid()) is not null
+  and (select auth.jwt() ->> 'is_anonymous') is distinct from 'true'
+  and (select public.request_guest_identity()) is null
+);
+
+drop policy if exists "registered sessions only" on public.room_messages;
+create policy "registered sessions only" on public.room_messages
+as restrictive for all to anon, authenticated
+using (
+  (select auth.uid()) is not null
+  and (select auth.jwt() ->> 'is_anonymous') is distinct from 'true'
+  and (select public.request_guest_identity()) is null
+);
+
+drop policy if exists "registered sessions only" on public.admin_player_messages;
+create policy "registered sessions only" on public.admin_player_messages
+as restrictive for all to anon, authenticated
+using (
+  (select auth.uid()) is not null
+  and (select auth.jwt() ->> 'is_anonymous') is distinct from 'true'
+  and (select public.request_guest_identity()) is null
+);
 
 drop policy if exists "users can see own friend messages" on public.friend_messages;
 create policy "users can see own friend messages"

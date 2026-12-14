@@ -227,7 +227,8 @@
   }
 
   function withGuestRequestHeaders(input, init = {}) {
-    if (!isSupabaseRestRequest(input)) return init;
+    // The admin console has its own sign-in, independent of the current player.
+    if (!isSupabaseRestRequest(input) || document.querySelector?.("#admin-app")) return init;
     const credential = currentGuestRequestCredential();
     if (!credential) return init;
     if (typeof Headers === 'function') {

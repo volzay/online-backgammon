@@ -258,17 +258,62 @@ test("API fallback hides an active bot game from the lobby and archives its resu
   assert.equal(detail.session.game.analysis.botMemory.decisions.length, 1);
 });
 
-test("preserves a complete voice chat payload beyond the former 1.5 MB limit", async () => {
+async function chatAccount(nickname) {
+  const response = await fetch(BASE + "/api/register", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ nickname, email: nickname + "@example.test", password: "secret1" }),
+  });
+  assert.equal(response.status, 201);
+  return { cookie: response.headers.get("set-cookie").split(";")[0], "content-type": "application/json" };
+}
+
+test("a guest can play but cannot read or send messages, even with a stale account cookie", async () => {
   const code = await createRoom();
-  const guest = roomGuestCredentials.get(code);
+  const { guestId, guestProof } = roomGuestCredentials.get(code);
+  const guest = { "x-guest-id": guestId, "x-guest-proof": guestProof, "content-type": "application/json" };
+  const player = await chatAccount("ChatPlayer");
+  const outsider = await chatAccount("ChatOther");
+  const room = BASE + "/api/rooms/" + code;
+  const post = (url, headers, body) => fetch(url, { method: "POST", headers, body: JSON.stringify(body) });
+  const joined = await post(room + "/join", player, {});
+  assert.equal(joined.status, 200);
+  const { guestUserId: accountId } = (await joined.json()).room;
+  const text = { kind: "text", text: "Test", senderId: accountId, friendId: accountId };
+  const voice = { ...text, kind: "voice", audioData: "data:audio/webm;base64,AAAA", duration: 500 };
+
+  assert.equal((await post(room + "/chat", player, text)).status, 201);
+  for (const headers of [guest, { ...player, ...guest }, outsider, {}]) {
+    assert.equal((await fetch(room + "/chat", { headers })).status, 403);
+    for (const message of [text, voice]) {
+      assert.equal((await post(room + "/chat", headers, message)).status, 403);
+    }
+  }
+  for (const headers of [guest, { ...player, ...guest }]) {
+    const messages = BASE + "/api/account/messages";
+    assert.equal((await fetch(messages + "?friendId=" + accountId, { headers })).status, 401);
+    assert.equal((await post(messages, headers, text)).status, 401);
+    assert.equal((await post(messages, headers, voice)).status, 401);
+    assert.equal((await post(messages + "/read", headers, text)).status, 401);
+  }
+  const thread = await (await fetch(room + "/chat", { headers: player })).json();
+  assert.deepEqual(thread.messages.map(m => [m.text, m.color]), [["Test", "dark"]]);
+  assert.equal((await fetch(room, { headers: guest })).status, 200);
+});
+
+test("registered players can exchange complete voice chat payloads beyond the former 1.5 MB limit", async () => {
+  const host = await chatAccount("VoiceHost");
+  const other = await chatAccount("VoiceOther");
+  const created = await fetch(BASE + "/api/rooms", { method: "POST", headers: host, body: "{}" });
+  assert.equal(created.status, 201);
+  const code = (await created.json()).room.code;
+  const joined = await fetch(BASE + "/api/rooms/" + code + "/join", { method: "POST", headers: other, body: "{}" });
+  assert.equal(joined.status, 200);
+
   const audioData = `data:audio/webm;base64,${"A".repeat(5 * 1024 * 1024)}`;
   const response = await fetch(`${BASE}/api/rooms/${code}/chat`, {
     method: "POST",
-    headers: {
-      "content-type": "application/json",
-      "x-guest-id": guest.guestId,
-      "x-guest-proof": guest.guestProof,
-    },
+    headers: host,
     body: JSON.stringify({
       senderId: "voice-test",
       senderName: "Voice test",
@@ -284,6 +329,9 @@ test("preserves a complete voice chat payload beyond the former 1.5 MB limit", a
   const body = await response.json();
   assert.equal(body.message.audioData.length, audioData.length);
   assert.equal(body.message.audioData, audioData);
+  const thread = await fetch(BASE + "/api/rooms/" + code + "/chat", { headers: other });
+  assert.equal(thread.status, 200);
+  assert.equal((await thread.json()).messages[0].audioData, audioData);
 });
 
 

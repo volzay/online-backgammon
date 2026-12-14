@@ -721,6 +721,11 @@ function accountSessionFromRequest(req) {
   return user ? { user, session, token } : null;
 }
 
+// A guest tab may still send the previous account's cookie. Never use it for private messages.
+function privateAccountSession(req) {
+  return requestGuestUserId(req) ? null : accountSessionFromRequest(req);
+}
+
 function accountSessionHeaders(req, token) {
   return {
     "Set-Cookie": accountCookie(req, token, Math.floor(ACCOUNT_TOKEN_TTL_MS / 1000)),
@@ -1295,14 +1300,17 @@ function requestOwnsRoomHost(req, room) {
   return Boolean(guestId && normalizeGuestUserId(room.hostUserId) === guestId);
 }
 
+function accountRoomColor(room, userId) {
+  if (!userId) return "";
+  if (room.hostUserId === userId) return "white";
+  if (room.guestUserId === userId) return "dark";
+  return "";
+}
+
 function requestRoomParticipantColor(req, room) {
   if (!room) return "";
   const accountSession = accountSessionFromRequest(req);
-  if (accountSession?.user?.id) {
-    if (String(room.hostUserId || "") === accountSession.user.id) return "white";
-    if (String(room.guestUserId || "") === accountSession.user.id) return "dark";
-    return "";
-  }
+  if (accountSession?.user?.id) return accountRoomColor(room, accountSession.user.id);
   const guestId = requestGuestUserId(req);
   if (!guestId) return "";
   if (normalizeGuestUserId(room.hostUserId) === guestId) return "white";
@@ -2260,13 +2268,13 @@ async function handleApi(req, res, url) {
     }
 
     if (parts[0] === "api" && parts[1] === "account") {
-      const body = method === "GET" ? {} : await readJsonBody(req);
-      const accountSession = accountSessionFromRequest(req);
+      const accountSession = privateAccountSession(req);
       const user = accountSession?.user || null;
       if (!accountSession || !user) {
         sendJson(res, 401, { error: "Нужен зарегистрированный аккаунт." });
         return;
       }
+      const body = method === "GET" ? {} : await readJsonBody(req);
       ensureAccountData(user);
 
       if (method === "GET" && parts.length === 3 && parts[2] === "profile") {
@@ -2931,30 +2939,28 @@ async function handleApi(req, res, url) {
       return;
     }
 
-    if (method === "GET" && parts.length === 4 && parts[0] === "api" && parts[1] === "rooms" && parts[3] === "chat") {
+    if ((method === "GET" || method === "POST") && parts.length === 4 && parts[0] === "api" && parts[1] === "rooms" && parts[3] === "chat") {
       const room = rooms.find(item => item.code === parts[2].toUpperCase());
       if (!room) {
         sendJson(res, 404, { error: "Комната не найдена." });
         return;
       }
-      const after = Number(url.searchParams.get("after") || 0);
-      const messages = (room.chat || [])
-        .filter(message => !Number.isFinite(after) || message.id > after)
-        .map(publicChatMessage);
-      sendJson(res, 200, { messages, version: room.chatVersion || 0 });
-      return;
-    }
-
-    if (method === "POST" && parts.length === 4 && parts[0] === "api" && parts[1] === "rooms" && parts[3] === "chat") {
-      const room = rooms.find(item => item.code === parts[2].toUpperCase());
-      if (!room) {
-        sendJson(res, 404, { error: "Комната не найдена." });
+      const participantColor = accountRoomColor(room, privateAccountSession(req)?.user?.id);
+      if (!participantColor) {
+        sendJson(res, 403, { error: "Чат доступен только зарегистрированным участникам комнаты." });
+        return;
+      }
+      if (method === "GET") {
+        const after = Number(url.searchParams.get("after") || 0);
+        const messages = (room.chat || [])
+          .filter(message => !Number.isFinite(after) || message.id > after)
+          .map(publicChatMessage);
+        sendJson(res, 200, { messages, version: room.chatVersion || 0 }, { "Cache-Control": "no-store" });
         return;
       }
       const body = await readJsonBody(req);
-      const participantColor = requestRoomParticipantColor(req, room);
-      if (!participantColor || (body.color && body.color !== participantColor)) {
-        sendJson(res, 403, { error: "Отправлять сообщения могут только участники комнаты." });
+      if (body.color && body.color !== participantColor) {
+        sendJson(res, 403, { error: "Нельзя отправить сообщение от имени соперника." });
         return;
       }
       const kind = body.kind === "emoji" ? "emoji" : (body.kind === "voice" ? "voice" : "text");
