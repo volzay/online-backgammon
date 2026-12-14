@@ -167,7 +167,7 @@ test("room creation has client and database duplicate protection", () => {
   assert.ok(joinCleanup > participantReturn, 'returning to an owned room must bypass destructive cleanup');
   assert.match(lobby, /data-close-room=/);
   assert.match(lobby, /closeWaitingRoomWithTimeout\(code\)/);
-  assert.match(lobby, /if \(a === 'browse'\) \{\s+await ensureLobbyCleanup\(\);/);
+  assert.match(lobby, /if \(a === 'browse'\) \{\s+showLobbyTab\('tables'\);\s+await ensureLobbyCleanup\(\);/);
   assert.match(lobby, /a === 'bot'[\s\S]*createState\.opponent = 'bot';[\s\S]*showCreatePanel\(\)/);
   assert.match(lobby, /if \(joinRequestPending \|\| createRequestPending\) return/);
   assert.match(lobby, /joinRequestPending = false;/);

@@ -20,13 +20,17 @@
       ['До скольких очков', 'Укажите целое число от 1 до 100. Например, в матче до 5 очков побеждает тот, кто первым наберёт 5 или больше. Оставьте поле пустым, чтобы играть без лимита.'],
       ['Points to win', 'Enter a whole number from 1 to 100. In a 5-point match, the first player to reach at least 5 points wins. Leave the field blank to play without a points limit.']],
   ];
+  const newGameStep = [lobby, '[data-new-game] .variant-picker',
+    ['Новая партия', 'Выберите длинные или короткие нарды. В списке ниже появятся подходящие столы. Чтобы вернуться к незавершённой партии, нажмите «Продолжить».'],
+    ['New game', 'Choose long or short backgammon to see matching tables below. To return to an unfinished game, select Continue.']];
   const lobbySteps = [
-    [lobby, '#game-sessions-title',
-      ['Открытые партии', 'В «Игровых сессиях» выберите длинные или короткие нарды и нажмите «Войти». В разделе «В игре» можно нажать «Смотреть», если игроки разрешили зрителей.'],
-      ['Open games', 'Filter Game sessions by long or short backgammon and select Join. Under In game, select Watch to follow a game that allows spectators.']],
+    newGameStep,
+    [lobby, '#tables-tab',
+      ['Свободные столы', 'Посмотрите условия игры у каждого стола и нажмите «Войти». Чтобы понаблюдать за партией, откройте «В игре» и нажмите «Смотреть», если игроки разрешили зрителей.'],
+      ['Open tables', 'Check the settings at each table and select Join. To follow a game that allows spectators, open In game and select Watch.']],
     [lobby, '[data-action="bot"]',
-      ['Играть с ботом', 'В длинных и коротких нардах вы играете со сложным ботом. Выберите вид нард и настройте партию. С кубом удвоения включается режим «По кнопке».'],
-      ['Play against a bot', 'You play the hard bot in both long and short backgammon. Choose a variant and set up your game. With the doubling cube on, use the button to roll.']],
+      ['Играть с ботом', 'В обоих видах нард вы играете со сложным ботом. С кубом удвоения включается режим «По кнопке». Проверьте настройки и нажмите «Старт».'],
+      ['Play against a bot', 'You play the hard bot in both variants. With the doubling cube on, use the button to roll. Review your settings and select Start.']],
     [lobby, '[data-action="create"]',
       ['Создать игру', 'Здесь вы играете с другим человеком. Откройте комнату для всех или задайте пароль для закрытой игры. Отдельно решите, пускать ли зрителей. Дальше посмотрим настройки без создания комнаты.'],
       ['Create game', 'Play another person in a public room or set a password for a private one. You can also allow spectators. Next, preview the game settings without creating a room.']],
@@ -34,23 +38,23 @@
     [lobby, '[data-action="code"]',
       ['Войти по коду', 'Введите код комнаты или откройте ссылку от соперника. По ссылке код заполнится автоматически. Для закрытой игры понадобится ещё и пароль.'],
       ['Join by code', 'Enter the room code or open the invitation link to fill it in automatically. Private rooms also require a password.']],
-    [lobby, '#online-players-title',
-      ['Игроки на сайте', 'Нажмите «Пригласить» рядом со свободным игроком. Выберите вид нард, режим броска, куб, лимит очков и доступ для зрителей. Соперник увидит условия до того, как примет приглашение.'],
-      ['Players online', 'Select Invite next to an available player. Choose the variant, dice rolls, doubling cube, points limit and spectator access. Your opponent sees the settings before accepting.']],
+    [lobby, '#players-tab',
+      ['Игроки', 'Откройте вкладку «Игроки» и нажмите «Пригласить» рядом со свободным игроком. Настройте вид нард, броски, куб, лимит очков и доступ для зрителей. Соперник увидит условия до принятия приглашения.'],
+      ['Players', 'Open Players and select Invite next to an available player. Choose the variant, dice rolls, doubling cube, points limit and spectator access. Your opponent sees the settings before accepting.']],
   ];
   const appearanceStep = [account, '#appearance .checker-colors-preview',
     ['Доска и шашки', 'В разделе «Внешний вид» выберите стиль доски. Для контраста можно отдельно выбрать «Белые» для светлых шашек и «Чёрные» для тёмных. Результат виден на образце.'],
     ['Board and checkers', 'Choose a board style under Appearance. For more contrast, select White for light checkers or Black for dark checkers. The preview shows each change.']];
   const accountSteps = [
-    [lobby, '.topnav a[href="settings.html#account"], .user-chip[data-go="settings.html"]',
-      ['Личный кабинет', 'Откройте кабинет через меню или свой профиль. Нажмите «В кабинет», чтобы продолжить гайд.'],
-      ['Your account', 'Use the menu or your profile to access your account. Select Open account to continue the guide.']],
+    [lobby, '.user-chip',
+      ['Личный кабинет', 'Нажмите на свой аватар вверху страницы, чтобы открыть личный кабинет. Для продолжения гайда нажмите «В кабинет».'],
+      ['Your account', 'Select your avatar at the top of the page to open your account. To continue the guide, select Open account.']],
     [account, '#account .account-summary',
-      ['Статистика аккаунта', 'Здесь собраны сыгранные партии, победы, поражения и особые результаты. Текущий рейтинг также виден в лобби.'],
-      ['Account statistics', 'See games played, wins, losses and special results. You can also see your current rating in the lobby.']],
+      ['Статистика аккаунта', 'После первой партии здесь появится доля побед. Для графика нужны хотя бы две записи рейтинга в истории.'],
+      ['Account statistics', 'See your win rate after your first games. The rating chart appears once there are at least two recorded ratings.']],
     [account, '#history .account-block-head',
-      ['История партий', 'Здесь видны соперники, результаты и изменения рейтинга. Нажмите «Копировать» справа от партии, чтобы сохранить её итог и доступные записи бросков и ходов в буфер обмена.'],
-      ['Match history', 'Review opponents, results and rating changes. Select Copy at the end of a row to copy the result and any recorded rolls and moves to your clipboard.']],
+      ['История партий', 'На смартфоне действия доступны в карточке партии. Нажмите «Копировать», чтобы сохранить итог и доступные записи бросков и ходов. Если есть данные для проверки, нажмите «Проверить броски».'],
+      ['Match history', 'On a phone, find the actions on each game card. Select Copy to copy the result and any recorded rolls and moves. Select Check rolls when verification data is available.']],
     [account, '#messages .message-source-nav',
       ['Сообщения', 'Здесь можно открыть переписку с друзьями и сообщения администрации. Индикатор рядом с разделом показывает непрочитанные сообщения.'],
       ['Messages', 'Open conversations with friends or messages from the site team. The counter shows unread messages.']],
@@ -87,6 +91,7 @@
   let dialog;
   let view;
   let anchor;
+  let highlighted;
   let previewPanel;
   let frame;
   let observer;
@@ -144,8 +149,14 @@
   function readProgress() {
     const saved = read(progressKey);
     if (saved?.status !== 'active') return saved;
-    // Earlier tours saved only an index. Match those steps before inserting the new ones.
-    const target = saved.target ?? steps.filter(step => !setupSteps.includes(step) && step !== appearanceStep)[saved.step]?.[1];
+    // Keep old deep links and the original index-only progress valid after the lobby redesign.
+    const renamedTargets = {
+      '#game-sessions-title': '#tables-tab',
+      '#online-players-title': '#players-tab',
+      '.topnav a[href="settings.html#account"], .user-chip[data-go="settings.html"]': '.user-chip',
+    };
+    const target = renamedTargets[saved.target] ?? saved.target
+      ?? steps.filter(step => !setupSteps.includes(step) && step !== appearanceStep && step !== newGameStep)[saved.step]?.[1];
     return { ...saved, step: steps.findIndex(step => step[1] === target) };
   }
 
@@ -155,10 +166,12 @@
       const panel = document.getElementById('create-game-panel');
       if (panel?.hidden) {
         previewPanel = panel;
+        panel.setAttribute('data-onboarding-preview', '');
         panel.hidden = false;
       }
     } else if (previewPanel) {
       previewPanel.hidden = true;
+      previewPanel.removeAttribute('data-onboarding-preview');
       previewPanel = null;
     }
   }
@@ -287,7 +300,6 @@
     anchor = step ? [...document.querySelectorAll(step[1])].find(node => node.getClientRects().length > 0) : null;
     // The response example singles out “With cube” after showing the full setting.
     if (preview && anchor && anchor.dataset.value !== 'yes') anchor = anchor.closest('.create-field') || anchor;
-    if (scrollToTarget) revealAnchor();
     if (!dialog.open) {
       previousFocus = document.activeElement;
       dialog.showModal();
@@ -295,6 +307,7 @@
       observer?.observe(view.card);
     }
     if (scrollToTarget) {
+      revealAnchor();
       view.card.scrollTop = 0;
       view.title.focus({ preventScroll: true });
     }
@@ -302,16 +315,28 @@
     scheduleLayout();
   }
 
+  // The rating chart loads asynchronously. Highlight just that part when available
+  // so the guide fits beside the statistics even on a phone in landscape.
+  function spotlightTarget() {
+    const insights = anchor?.querySelector?.('.account-insights:not([hidden])');
+    if (!insights) return anchor;
+    const height = window.visualViewport?.height || document.documentElement.clientHeight;
+    if (insights.getBoundingClientRect().height + 210 > height) return insights.querySelector('#rating-series') || insights;
+    return insights;
+  }
+
   function revealAnchor() {
-    if (!anchor) return;
+    const target = spotlightTarget();
+    highlighted = target;
+    if (!target) return;
     const viewport = window.visualViewport;
     const height = viewport?.height || document.documentElement.clientHeight;
     if (height > 680) {
-      anchor.scrollIntoView({ block: 'center', behavior: 'instant' });
+      target.scrollIntoView({ block: 'center', behavior: 'instant' });
       return;
     }
     // Leave one continuous space for the card on short screens, including after rotation.
-    const box = anchor.getBoundingClientRect();
+    const box = target.getBoundingClientRect();
     const top = viewport?.offsetTop || 0;
     const fitsBelow = window.scrollY + box.top + height - 12 <= document.documentElement.scrollHeight;
     const offset = fitsBelow ? box.top - 12 : box.bottom + 12 - height;
@@ -330,7 +355,8 @@
     const right = left + (viewport?.width || document.documentElement.clientWidth);
     const bottom = top + (viewport?.height || document.documentElement.clientHeight);
     const clamp = (n, min, max) => Math.max(min, Math.min(n, max));
-    const box = anchor?.getBoundingClientRect();
+    if (highlighted !== spotlightTarget()) revealAnchor();
+    const box = highlighted?.getBoundingClientRect();
     const shown = box && box.width && box.height && box.right > left && box.left < right && box.bottom > top && box.top < bottom;
     const x = shown ? clamp(box.left - 5, left, right) : right;
     const y = shown ? clamp(box.top - 5, top, bottom) : bottom;

@@ -36,7 +36,7 @@ function element(dataset = {}) {
     setAttribute(name, value) { attributes.set(name, String(value)); },
     getAttribute(name) { return attributes.get(name); },
     removeAttribute(name) { attributes.delete(name); },
-    focus() {}, scrollIntoView() {},
+    focus() {}, showModal() { this.open = true; }, close() { this.open = false; this.handlers.close?.(); },
   };
 }
 

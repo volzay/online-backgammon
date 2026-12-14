@@ -9,20 +9,9 @@
 <link href="https://fonts.googleapis.com/css2?family=Geist:wght@300;400;500;600;700&family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
 <link rel="stylesheet" href="styles.css" />
 <link rel="stylesheet" href="onboarding.css" />
+<link rel="stylesheet" href="lobby.css" />
 <style>
   html.auth-pending body { visibility: hidden; }
-  .play-grid.lobby-actions-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-  .lobby-grid { grid-template-columns: minmax(0, 1fr) 280px; }
-  .online-players-panel h3 { margin: 0; white-space: normal; }
-  .online-players-labels, .online-player-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: center; }
-  .online-players-labels[hidden] { display: none; }
-  .online-players-labels { margin-top: 16px; font-size: 12px; }
-  .online-players-list { margin: 8px 0 0; padding: 0 4px 0 0; list-style: none; max-height: 24rem; overflow: auto; scrollbar-gutter: stable; }
-  .online-player-row { padding: 9px 0; border-top: 1px solid var(--line); font-size: 13px; }
-  .online-player-name { overflow-wrap: anywhere; }
-  .online-player-rating { text-align: right; font-variant-numeric: tabular-nums; }
-  .online-player-invite { justify-self: start; grid-column: 1 / -1; height: 26px; padding: 0 10px; font-size: 11px; }
-  .online-players-status { margin: 12px 0 0; font-size: 12px; }
   .game-invitations[hidden] { display: none; }
   .game-invitations { margin-bottom: 14px; }
   .game-invitation-dialog { width: min(420px, calc(100vw - 28px)); max-height: calc(100dvh - 28px); overflow-y: auto; color: var(--ink); }
@@ -30,15 +19,6 @@
   .game-invitation-dialog fieldset { margin: 12px 0 18px; padding: 0; border: 0; }
   .game-invitation-dialog label { display: block; padding: 6px 0; }
   .game-invitation-dialog label input { accent-color: var(--accent); }
-  @media (max-width: 1200px) {
-    .lobby-grid { grid-template-columns: minmax(0, 1fr); }
-  }
-  @media (max-width: 1080px) {
-    .play-grid.lobby-actions-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  }
-  @media (max-width: 640px) {
-    .play-grid.lobby-actions-grid { grid-template-columns: minmax(0, 1fr); }
-  }
 </style>
 <script>
   /* Keep the lobby private until the visitor explicitly signs in or chooses guest mode. */
@@ -95,7 +75,7 @@
   }, 8000);
 </script>
 </head>
-<body>
+<body class="lobby">
 
 <div class="app">
 
@@ -110,8 +90,10 @@
     </a>
 
     <nav class="topnav">
-      <a class="navlink active" href="index.html" data-i18n="nav_lobby">Лобби</a>
-      <a class="navlink" href="settings.html#account" data-i18n="nav_account">Личный кабинет</a>
+      <a class="navlink active" href="index.html" aria-current="page" data-i18n="play_nav">Играть</a>
+      <a class="navlink history-nav" href="settings.html#history" data-i18n-aria="match_history_title" aria-label="История партий">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11a9 9 0 1 1 2.5 7M3 4v7h7M12 7v5l3 2"/></svg><span data-i18n="history_nav">История</span>
+      </a>
       <a class="nav-message-indicator" href="settings.html#messages" data-message-notification
          aria-label="Сообщения" title="Сообщения" data-i18n-aria="messages" data-i18n-title="messages">
         <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -124,99 +106,74 @@
 
     <div class="spacer"></div>
 
-    <button class="user-chip" data-go="settings.html" title="Профиль" data-i18n-title="profile">
+    <button class="user-chip" data-go="settings.html" aria-label="Личный кабинет" data-i18n-aria="nav_account" title="Профиль" data-i18n-title="profile">
       <div class="av" data-user-initial>A</div>
       <span class="nm" data-user-name>—</span>
       <span class="tier" data-user-tier>Bronze</span>
       <span class="rt" data-user-rating>—</span>
     </button>
 
-    <div class="theme-switch" role="tablist">
+    <div class="theme-switch">
       <button data-theme-set="day"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg><span data-i18n="day">День</span></button>
       <button data-theme-set="night" class="active"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg><span data-i18n="night">Ночь</span></button>
     </div>
-    <div class="theme-switch lang-switch">
-      <button data-lang-set="ru" class="active"><span>RU</span></button>
-      <button data-lang-set="en"><span>EN</span></button>
-    </div>
+    <button type="button" class="guide-trigger" id="start-onboarding" data-onboarding-start hidden>Гайд по сайту</button>
+    <details class="lobby-menu">
+      <summary aria-label="Меню" data-i18n-aria="lobby_menu">
+        <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+      </summary>
+      <div class="lobby-menu-body">
+        <a class="navlink" href="settings.html#account" data-i18n="nav_account">Личный кабинет</a>
+        <div class="theme-switch lang-switch">
+          <button data-lang-set="ru" class="active"><span>RU</span></button>
+          <button data-lang-set="en"><span>EN</span></button>
+        </div>
 
-    <button class="iconbtn" data-sound-toggle aria-label="Звук" data-i18n-aria="sound">
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.5 5.5a9 9 0 0 1 0 13"/></svg>
-    </button>
-    <button class="iconbtn lobby-logout" type="button" data-logout
-            aria-label="Выйти" title="Выйти" data-i18n-aria="logout" data-i18n-title="logout">
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/>
-        <path d="m16 17 5-5-5-5"/>
-        <path d="M21 12H9"/>
-      </svg>
-    </button>
+        <button class="iconbtn" data-sound-toggle aria-label="Звук" data-i18n-aria="sound">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.5 5.5a9 9 0 0 1 0 13"/></svg>
+        </button>
+        <button class="iconbtn lobby-logout" type="button" data-logout
+                aria-label="Выйти" title="Выйти" data-i18n-aria="logout" data-i18n-title="logout">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/>
+            <path d="m16 17 5-5-5-5"/>
+            <path d="M21 12H9"/>
+          </svg>
+        </button>
+      </div>
+    </details>
   </header>
 
-  <!-- LOBBY HEAD -->
-  <div class="lobby-head">
-    <div>
-      <h1 class="lobby-h1"><span data-i18n="lobby_ready_prefix">Готовы к партии, </span><em data-user-name>—</em><span data-i18n="lobby_ready_suffix">?</span></h1>
-      <p class="lobby-sub" data-i18n="lobby_sub">Выберите открытую комнату, бота или создайте свою игру.</p>
+  <section class="panel game-invitations" id="game-invitations" aria-labelledby="game-invitations-title" hidden>
+    <h3 id="game-invitations-title" data-i18n="game_invitation_inbox">Приглашения на партию</h3>
+    <div id="game-invitations-list" aria-live="polite"></div>
+    <p class="online-players-status muted" id="game-invitations-status" role="status" hidden></p>
+  </section>
+
+  <section class="resume-game" id="resume-game" aria-label="Ваша партия" data-i18n-aria="your_game" hidden></section>
+  <section class="new-game" data-new-game data-variant="long" aria-labelledby="new-game-title">
+    <h1 id="new-game-title" data-i18n="new_game">Новая партия</h1>
+    <div class="variant-picker" role="group" aria-label="Вид нард" data-i18n-aria="game_variant">
+      <button type="button" data-lobby-variant="long" aria-pressed="true"><span class="wide-label" data-i18n="long_backgammon">Длинные нарды</span><span class="compact-label" data-i18n="filters_long">Длинные</span></button>
+      <button type="button" data-lobby-variant="short" aria-pressed="false"><span class="wide-label" data-i18n="short_backgammon">Короткие нарды</span><span class="compact-label" data-i18n="filters_short">Короткие</span></button>
     </div>
-    <div class="lobby-quickstat">
-      <button class="ghostbtn onboarding-launch" type="button" id="start-onboarding" data-onboarding-start hidden>Гайд по сайту</button>
-      <div class="qs"><span class="qs-n" id="qs-myrating" data-user-rating>—</span><span class="qs-l" data-i18n="qs_rating">ваш рейтинг</span></div>
+    <div class="new-actions">
+      <button type="button" data-action="create">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+        <span data-i18n="play_create_room">Создать игру</span>
+      </button>
+      <button type="button" data-action="bot">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="7" width="16" height="12" rx="3"/><path d="M9 12h.01M15 12h.01M9 16h6M12 7V4M10 4h4"/></svg>
+        <span data-i18n="play_bot">Играть с ботом</span>
+      </button>
     </div>
-  </div>
-
-  <!-- PLAY CARDS -->
-  <section class="play-grid lobby-actions-grid" aria-label="Выбор игры" data-i18n-aria="lobby_actions">
-    <button class="play-card primary" type="button" data-action="browse">
-      <div class="play-ico">
-        <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>
-      </div>
-      <div class="play-body">
-        <div class="play-title" data-i18n="play_find_opponent">Найти соперника</div>
-        <div class="play-sub" data-i18n="play_find_opponent_sub">Выбрать открытую комнату в списке</div>
-      </div>
-      <div class="play-arrow" aria-hidden="true">→</div>
-    </button>
-
-    <button class="play-card" type="button" data-action="bot">
-      <div class="play-ico">
-        <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="7" width="16" height="12" rx="3"/><path d="M9 12h.01M15 12h.01M9 16h6M12 7V4M10 4h4"/></svg>
-      </div>
-      <div class="play-body">
-        <div class="play-title" data-i18n="play_bot">Играть с ботом</div>
-        <div class="play-sub" data-i18n="play_bot_sub">Выбрать вид нард и параметры игры</div>
-      </div>
-      <div class="play-arrow" aria-hidden="true">→</div>
-    </button>
-
-    <button class="play-card" type="button" data-action="create">
-      <div class="play-ico">
-        <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="12" y1="8" x2="12" y2="16"/><line x1="8" y1="12" x2="16" y2="12"/></svg>
-      </div>
-      <div class="play-body">
-        <div class="play-title" data-i18n="play_create_room">Создать игру</div>
-        <div class="play-sub" data-i18n="play_create_room_sub">Настроить игру с другим игроком</div>
-      </div>
-      <div class="play-arrow" aria-hidden="true">→</div>
-    </button>
-
-    <button class="play-card" type="button" data-action="code">
-      <div class="play-ico">
-        <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
-      </div>
-      <div class="play-body">
-        <div class="play-title" data-i18n="play_code">Войти по коду</div>
-        <div class="play-sub" data-i18n="play_code_sub">Сыграть с другом по приглашению</div>
-      </div>
-      <div class="play-arrow" aria-hidden="true">→</div>
-    </button>
   </section>
 
   <!-- CREATE GAME -->
-  <section class="create-game-panel" id="create-game-panel" hidden>
+  <dialog class="create-game-panel" id="create-game-panel" aria-labelledby="create-game-title" hidden>
     <div class="create-game-head">
       <div>
-        <h2 data-i18n="create_game_title">Создать игру</h2>
+        <h2 id="create-game-title" data-i18n="create_game_title">Создать игру</h2>
         <p data-i18n="create_game_text">Выберите параметры партии перед переходом на игровую доску.</p>
       </div>
       <button class="ghostbtn" type="button" data-create-close>
@@ -287,13 +244,13 @@
         <button class="joinbtn create-submit" type="submit" data-i18n="create_game_title">Создать игру</button>
       </div>
     </form>
-  </section>
+  </dialog>
 
   <!-- JOIN BY CODE -->
-  <section class="join-code-panel" id="join-code-panel" hidden>
+  <dialog class="join-code-panel" id="join-code-panel" aria-labelledby="join-code-title" hidden>
     <div class="create-game-head">
       <div>
-        <h2 data-i18n="join_by_code_title">Войти по коду</h2>
+        <h2 id="join-code-title" data-i18n="join_by_code_title">Войти по коду</h2>
         <p data-i18n="join_by_code_text">Введите код закрытой или открытой комнаты, который сообщил соперник.</p>
       </div>
       <button class="ghostbtn" type="button" data-code-close>
@@ -314,37 +271,20 @@
         <button class="joinbtn create-submit" type="submit" data-i18n="join">Войти</button>
       </div>
     </form>
-  </section>
+  </dialog>
 
-  <section class="panel game-invitations" id="game-invitations" aria-labelledby="game-invitations-title" hidden>
-    <h3 id="game-invitations-title" data-i18n="game_invitation_inbox">Приглашения на партию</h3>
-    <div id="game-invitations-list" aria-live="polite"></div>
-    <p class="online-players-status muted" id="game-invitations-status" role="status" hidden></p>
-  </section>
-
-  <!-- TABLES + SIDEBAR -->
   <section class="lobby-grid">
-
-    <div class="panel tables-panel">
-      <div class="between" style="margin-bottom: 14px;">
-        <h3 id="game-sessions-title" style="margin:0;" tabindex="-1" data-i18n="open_tables">ИГРОВЫЕ СЕССИИ</h3>
-        <div class="filters">
-          <button class="filter active" type="button" data-session-filter="all" data-i18n="filters_all">Все</button>
-          <button class="filter" type="button" data-session-filter="long" data-i18n="filters_long">Длинные</button>
-          <button class="filter" type="button" data-session-filter="short" data-i18n="filters_short">Короткие</button>
-          <button class="filter" type="button" data-session-filter="in-game" data-i18n="filters_in_game">В игре</button>
-        </div>
-      </div>
-
-      <div class="table-head" aria-hidden="true">
-        <span data-i18n="player">Игрок</span>
-        <span data-i18n="game_variant">Вид нард</span>
-        <span data-i18n="access">Доступ</span>
-        <span data-i18n="password">Пароль</span>
-        <span data-i18n="session_state">Статус</span>
-        <span data-i18n="spectators">Зрители</span>
-        <span data-i18n="action">Действие</span>
-      </div>
+    <div class="lobby-tabs">
+      <button type="button" id="tables-tab" data-action="browse" aria-controls="tables-panel" aria-pressed="true"><span class="wide-label" data-i18n="free_tables">Свободные столы</span><span class="compact-label" data-i18n="table_nav">Столы</span></button>
+      <button type="button" id="players-tab" aria-controls="players-panel" aria-pressed="false" data-i18n="players_nav">Игроки</button>
+      <button type="button" id="watch-tab" aria-controls="tables-panel" aria-pressed="false" data-i18n="filters_in_game">В игре</button>
+      <button type="button" data-action="code" data-i18n-aria="play_code" aria-label="Войти по коду">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="16" cy="8" r="6"/><path d="m12 12-9 9m2-2 3 3m0-6 2 2"/></svg>
+        <span class="wide-label" data-i18n="play_code">Войти по коду</span><span class="compact-label" data-i18n="by_code">По коду</span>
+      </button>
+    </div>
+    <div class="panel tables-panel" id="tables-panel" aria-labelledby="game-sessions-title">
+      <h3 id="game-sessions-title" class="visually-hidden" tabindex="-1" data-i18n="open_tables">Игровые сессии</h3>
       <div class="tables-list" id="tables-list">
         <!-- rendered by JS -->
       </div>
@@ -355,8 +295,8 @@
       </div>
     </div>
 
-    <aside class="panel online-players-panel" aria-labelledby="online-players-title">
-      <h3 id="online-players-title" data-i18n="online_players_title">Игроки на сайте</h3>
+    <aside class="panel online-players-panel" id="players-panel" hidden aria-labelledby="online-players-title">
+      <h3 class="visually-hidden" id="online-players-title" data-i18n="online_players_title">Игроки на сайте</h3>
       <div class="online-players-labels muted" id="online-players-labels" aria-hidden="true" hidden>
         <span data-i18n="player">Игрок</span>
         <span data-i18n="rating">Рейтинг</span>
@@ -418,14 +358,13 @@
   const tt = (key) => NarduApp.t(key);
 
   Object.assign(NarduApp.dicts.ru, {
-    lobby_sub: 'Выберите открытую комнату, бота или создайте свою игру.',
-    lobby_actions: 'Выбор игры',
-    play_find_opponent: 'Найти соперника',
-    play_find_opponent_sub: 'Выбрать открытую комнату в списке',
+    play_nav: 'Играть', history_nav: 'История', lobby_menu: 'Меню', new_game: 'Новая партия',
+    table_nav: 'Столы', free_tables: 'Свободные столы', players_nav: 'Игроки', by_code: 'По коду',
+    your_game: 'Ваша партия', resume_game: 'Продолжить', to_points: 'до {target}',
+    no_tables: 'Свободных столов пока нет. Создайте игру или пригласите игрока.',
+    no_live_tables: 'Сейчас нет партий этого вида.',
     play_bot: 'Играть с ботом',
-    play_bot_sub: 'Выбрать вид нард и параметры игры',
     play_create_room: 'Создать игру',
-    play_create_room_sub: 'Настроить игру с другим игроком',
     play_code: 'Войти по коду',
     close_room: 'Закрыть',
     closing_room: 'Закрываем…',
@@ -443,14 +382,13 @@
     game_invitation_send_failed: 'Не удалось отправить приглашение.',
   });
   Object.assign(NarduApp.dicts.en, {
-    lobby_sub: 'Choose an open room, a bot, or create your own game.',
-    lobby_actions: 'Game options',
-    play_find_opponent: 'Find an opponent',
-    play_find_opponent_sub: 'Choose an open room from the list',
+    play_nav: 'Play', history_nav: 'History', lobby_menu: 'Menu', new_game: 'New game',
+    table_nav: 'Tables', free_tables: 'Open tables', players_nav: 'Players', by_code: 'By code',
+    your_game: 'Your game', resume_game: 'Continue', to_points: 'to {target}',
+    no_tables: 'No open tables yet. Create a game or invite a player.',
+    no_live_tables: 'No games of this type in progress.',
     play_bot: 'Play against a bot',
-    play_bot_sub: 'Choose a variant and game settings',
     play_create_room: 'Create game',
-    play_create_room_sub: 'Set up a game with another player',
     play_code: 'Join by code',
     close_room: 'Close',
     closing_room: 'Closing…',
@@ -473,15 +411,15 @@
   }
 
   function isRatingValue(value) {
-    return Number.isFinite(Number(value));
+    return value != null && Number.isFinite(Number(value));
   }
 
   function ratingMeta(rating, tier = '') {
     if (!isRatingValue(rating)) {
       return `<span class="tier-pill muted">${escapeHtml(tt('unrated'))}</span><span class="muted">—</span>`;
     }
-    const tierCode = tier || tierFor(rating);
-    return `<span class="tier-pill ${tierCode.toLowerCase()}">${escapeHtml(NarduApp.tierLabel(tierCode))}</span><span class="muted">${escapeHtml(rating)}</span>`;
+    const tierCode = String(tier || tierFor(rating));
+    return `<span class="tier-pill ${escapeHtml(tierCode.toLowerCase())}">${escapeHtml(NarduApp.tierLabel(tierCode))}</span><span class="muted">${escapeHtml(rating)}</span>`;
   }
 
   const ACTIVE_ROOM_KEY = 'narduh-active-room';
@@ -524,7 +462,8 @@
   let activeLobbyRoomCode = '';
   const pendingStaleRoomCodes = new Set();
   const closingRoomCodes = new Set();
-  let activeSessionFilter = 'all';
+  let activeSessionFilter = 'tables';
+  let lobbyVariant = 'long';
 
   function readPlayerRooms() {
     return playerRooms;
@@ -549,7 +488,6 @@
   }
 
   async function refreshPlayerRooms() {
-    if (document.activeElement?.matches('[data-room-password-input]')) return;
     const generation = ++roomsRefreshGeneration;
     try {
       const data = await NarduRooms.listRooms();
@@ -893,8 +831,11 @@
   }
 
   function tableRows() {
+    // Read the stored profile once per refresh, even in a full lobby.
+    const user = NarduApp.getUser();
     const playerRooms = readPlayerRooms()
       .map(room => ({
+        participant: isRoomParticipant(room, user),
         host: room.status === 'joined'
           ? `${room.hostName} ${tt('vs') || 'vs'} ${room.guestName || tt('room_opponent')}`
           : room.hostName,
@@ -903,32 +844,26 @@
         guestName: room.guestName || '',
         guestUserId: room.guestUserId || '',
         opponent: room.opponent || 'player',
-        bot: room.opponent === 'bot',
-        botDifficulty: room.botDifficulty || '',
-        playerColor: room.playerColor || '',
         rating: room.hostRating,
         tier: room.hostTier || '',
-        mode: labelFor(variantLabelKeys, room.variant || 'long', 'long_backgammon'),
         variant: room.variant || 'long',
-        timer: room.status === 'joined' ? tt('in_game') : tt('waiting'),
+        matchTarget: room.matchTarget,
+        doublingCube: room.doublingCube === true,
         access: room.access || 'open',
-        stakes: labelFor(accessLabelKeys, room.access || 'open', 'access_open'),
         watchers: Number(room.spectators || 0),
         allowSpectators: room.allowSpectators === true,
         roomCode: room.code,
-        localRoom: true,
-        playing: room.status === 'joined',
         status: room.status || 'waiting',
       }));
-    return playerRooms.filter(matchesSessionFilter);
+    return {
+      ownRows: playerRooms.filter(room => room.participant),
+      rows: playerRooms.filter(matchesSessionFilter),
+    };
   }
 
   function matchesSessionFilter(row) {
-    if (activeSessionFilter === 'all') return true;
-    if (activeSessionFilter === 'long') return row.variant === 'long';
-    if (activeSessionFilter === 'short') return row.variant === 'short';
-    if (activeSessionFilter === 'in-game') return row.status === 'joined' || row.playing === true;
-    return true;
+    if (row.variant !== lobbyVariant || row.participant) return false;
+    return row.status === (activeSessionFilter === 'watch' ? 'joined' : 'waiting');
   }
 
   function lockIcon(access) {
@@ -938,30 +873,15 @@
       : '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="10" rx="2"/><path d="M9 10V7a4 4 0 0 1 7.5-2"/></svg>';
   }
 
-  function passwordCell(t) {
-    if (t.status === 'joined' || !t.localRoom || t.access !== 'closed') {
-      return '<span class="session-pass-empty" aria-hidden="true"></span>';
-    }
-    return `
-      <label class="session-password-field">
-        <input class="session-password-input" data-room-password-input type="password" autocomplete="off" placeholder="${escapeHtml(tt('password'))}" aria-label="${escapeHtml(tt('closed_game_password'))}" />
-        <span class="session-password-error" data-room-error></span>
-      </label>
-    `;
-  }
-
   function accessCell(t, access) {
     if (t.status === 'joined') {
       return `<span class="session-status in-game">${escapeHtml(tt('in_game'))}</span>`;
     }
-    if (!t.localRoom) {
-      return `<span class="session-status waiting">${escapeHtml(tt('waiting'))}</span>`;
-    }
     return `<span class="session-access ${access === 'closed' ? 'closed' : 'open'}">${lockIcon(access)}<span>${escapeHtml(labelFor(accessLabelKeys, access, 'access_open'))}</span></span>`;
   }
 
-  function isRoomParticipant(rowOrRoom) {
-    const currentUser = NarduApp.getUser() || {};
+  function isRoomParticipant(rowOrRoom, user = NarduApp.getUser()) {
+    const currentUser = user || {};
     const currentUserId = String(currentUser.id || '');
     const hostUserId = String(rowOrRoom.hostUserId || '');
     const guestUserId = String(rowOrRoom.guestUserId || '');
@@ -1011,40 +931,47 @@
   }
 
   function row(t) {
-    const initial = (t.host[0] || '?').toUpperCase();
+    const initial = (Array.from(t.host || "")[0] || '?').toUpperCase();
     const access = t.access || 'open';
     const status = t.status || 'waiting';
-    const canReturn = t.roomCode && isRoomParticipant(t) && (status === 'joined' || status === 'waiting');
+    const canReturn = t.roomCode && (t.participant ?? isRoomParticipant(t)) && (status === 'joined' || status === 'waiting');
     const canClose = t.roomCode && isRoomHost(t) && (
       status === 'waiting'
       || (status === 'joined' && t.opponent === 'bot')
     );
-    const canJoin = t.roomCode ? (status === 'waiting' || canReturn) : true;
+    const canJoin = t.roomCode && (status === 'waiting' || canReturn);
     const canWatch = t.roomCode && status === 'joined' && t.allowSpectators === true && !canReturn;
-    const actionLabel = canReturn ? tt('return_to_room') : (status === 'joined' ? tt('in_game') : tt('join'));
-    const hostLabel = escapeHtml(t.hostKey ? tt(t.hostKey) : t.host);
-    const modeLabel = t.mode || labelFor(variantLabelKeys, t.variant || 'long', 'long_backgammon');
-    const meta = t.status === 'joined'
-      ? `<span class="session-versus">${escapeHtml(t.hostName)} · ${escapeHtml(t.guestName || tt('room_opponent'))}</span>`
-      : ratingMeta(t.rating, t.tier);
+    const actionLabel = canReturn
+      ? tt(status === 'joined' ? 'resume_game' : 'return_to_room')
+      : tt('join');
+    const target = t.matchTarget == null ? tt('match_unlimited') : tt('to_points').replace('{target}', t.matchTarget);
+    const mode = tt(t.variant === 'short' ? 'filters_short' : 'filters_long');
+    const subline = canReturn
+      ? escapeHtml(t.roomCode)
+      : status === 'joined'
+        ? `${escapeHtml(tt('spectators'))} · ${Number(t.watchers || 0)}`
+        : ratingMeta(t.rating, t.tier);
     return `
-      <div class="table-row ${status === 'joined' ? 'in-game' : ''} ${canReturn ? 'returnable' : ''}" data-host="${escapeHtml(t.host)}" data-access="${access}" data-status="${status}" data-opponent="${escapeHtml(t.opponent || 'player')}" data-variant="${t.variant || ''}" ${t.roomCode ? `data-room-code="${t.roomCode}"` : ''}>
+      <div class="table-row ${status === 'joined' ? 'in-game' : ''} ${canReturn ? 'returnable' : ''}"
+           data-access="${escapeHtml(access)}" data-status="${escapeHtml(status)}" data-opponent="${escapeHtml(t.opponent || 'player')}"
+           data-variant="${escapeHtml(t.variant)}" data-room-code="${escapeHtml(t.roomCode)}">
         <div class="t-host">
-          <div class="t-av ${t.bot ? 'bot' : ''}">${initial}</div>
-          <div>
-            <div class="t-name">${hostLabel}${t.bot ? ' <span class="bot-pill">BOT</span>' : ''}${t.localRoom && status !== 'joined' ? ' <span class="bot-pill">ROOM</span>' : ''}</div>
-            <div class="t-meta">${meta}</div>
+          <div class="t-av" aria-hidden="true">${escapeHtml(initial)}</div>
+          <div class="player-details">
+            <div class="t-name">${escapeHtml(t.host)}</div>
+            <div class="t-meta">${subline}</div>
           </div>
         </div>
-        <div class="t-cell" data-label="${escapeHtml(tt('game_variant'))}"><span class="t-pill">${escapeHtml(modeLabel)}</span></div>
-        <div class="t-cell session-access-cell" data-label="${escapeHtml(tt('access'))}">${accessCell(t, access)}</div>
-        <div class="t-cell session-password-cell" data-label="${escapeHtml(tt('password'))}">${passwordCell({ ...t, access })}</div>
-        <div class="t-cell session-time-cell" data-label="${escapeHtml(tt('session_state'))}"><span class="t-pill">${escapeHtml(t.timer)}</span></div>
-        <div class="t-cell session-watchers-cell mono muted" data-label="${escapeHtml(tt('spectators'))}"><span class="watchers-pill" title="${escapeHtml(tt('spectators'))}">👁 ${Number(t.watchers || 0)}</span></div>
-        <div class="t-cell session-actions-cell" data-label="${escapeHtml(tt('action'))}">
-          ${canWatch ? `<button class="joinbtn secondary" data-watch-room="${escapeHtml(t.roomCode)}">${escapeHtml(tt('watch'))}</button>` : ''}
-          ${canClose ? `<button class="joinbtn secondary" data-close-room="${escapeHtml(t.roomCode)}">${escapeHtml(tt('close_room'))}</button>` : ''}
-          <button class="joinbtn" ${canJoin ? `data-join="${escapeHtml(t.host)}"` : 'disabled'}>${actionLabel}</button>
+        <div class="terms">
+          <span>${escapeHtml(mode)} · ${escapeHtml(target)}</span>
+          <span>${escapeHtml(tt(t.doublingCube ? 'cube_on' : 'cube_off'))}</span>
+          ${access === 'closed' && status === 'waiting' ? accessCell(t, access) : ''}
+        </div>
+        <div class="room-actions">
+          ${canWatch ? `<button type="button" class="joinbtn" data-watch-room="${escapeHtml(t.roomCode)}">${escapeHtml(tt('watch'))}</button>` : ''}
+          ${canClose ? `<button type="button" class="joinbtn secondary" data-close-room="${escapeHtml(t.roomCode)}">${escapeHtml(tt('close_room'))}</button>` : ''}
+          ${canJoin ? `<button type="button" class="joinbtn" data-join="${escapeHtml(t.host)}">${escapeHtml(actionLabel)}</button>` : ''}
+          ${!canJoin && !canWatch ? accessCell(t, access) : ''}
         </div>
       </div>
     `;
@@ -1065,12 +992,20 @@
       setStatus(loadingText);
       return;
     }
-    const rows = tableRows();
-    const renderKey = JSON.stringify([document.documentElement.lang, activeSessionFilter, roomsLoadFailed, rows]);
+    // A player's active game stays reachable even when browsing another variant or players.
+    const { rows, ownRows } = tableRows();
+    const resume = document.getElementById('resume-game');
+    const ownKey = JSON.stringify([document.documentElement.lang, ownRows]);
+    if (renderTables.ownKey !== ownKey) {
+      resume.innerHTML = ownRows.map(row).join('');
+      resume.hidden = !ownRows.length;
+      renderTables.ownKey = ownKey;
+    }
+    const renderKey = JSON.stringify([document.documentElement.lang, lobbyVariant, activeSessionFilter, roomsLoadFailed, rows]);
     if (renderTables.key !== renderKey) {
       document.getElementById('tables-list').innerHTML = rows.length
         ? rows.map(row).join('')
-        : `<div class="sessions-empty">${escapeHtml(tt('no_sessions'))}</div>`;
+        : `<div class="sessions-empty">${escapeHtml(tt(activeSessionFilter === 'watch' ? 'no_live_tables' : 'no_tables'))}</div>`;
       renderTables.key = renderKey;
     }
     setStatus(tt(roomsLoadFailed ? 'sessions_load_failed' : 'updated_now'));
@@ -1110,31 +1045,46 @@
   runLobbyCleanup();
   window.addEventListener('pageshow', event => {
     if (!event.persisted) return;
+    // Back navigation must not obscure the current game with an old form.
+    if (createGamePanel.open) createGamePanel.close();
+    if (joinCodePanel.open) joinCodePanel.close();
     runLobbyCleanup();
   });
   setInterval(refreshPlayerRooms, 2500);
 
-  document.querySelectorAll('[data-session-filter]').forEach(btn => {
-    btn.addEventListener('click', () => {
-      activeSessionFilter = btn.dataset.sessionFilter || 'all';
-      document.querySelectorAll('[data-session-filter]').forEach(item => {
-        const active = item === btn;
-        item.classList.toggle('active', active);
-        item.setAttribute('aria-pressed', String(active));
-      });
-      renderTables();
-    });
+  function showLobbyTab(tab) {
+    activeSessionFilter = tab;
+    document.getElementById('tables-panel').hidden = tab === 'players';
+    document.getElementById('players-panel').hidden = tab !== 'players';
+    for (const id of ['tables', 'watch', 'players']) {
+      document.getElementById(id + '-tab').setAttribute('aria-pressed', String(tab === id));
+    }
+    renderTables();
+  }
+
+  document.getElementById('players-tab').addEventListener('click', () => showLobbyTab('players'));
+  document.getElementById('watch-tab').addEventListener('click', () => showLobbyTab('watch'));
+
+  const menu = document.querySelector('.lobby-menu');
+  document.addEventListener('click', e => {
+    if (!menu.contains(e.target)) menu.open = false;
+  });
+  menu.addEventListener('keydown', e => {
+    if (e.key === 'Escape') {
+      menu.open = false;
+      menu.querySelector('summary').focus();
+    }
   });
 
   document.querySelector('.tables-foot .ghostbtn')?.addEventListener('click', refreshPlayerRooms);
 
-  document.getElementById('tables-list').addEventListener('click', async (e) => {
+  document.getElementById('tables-list').addEventListener('click', handleTableClick);
+  document.getElementById('resume-game').addEventListener('click', handleTableClick);
+  async function handleTableClick(e) {
     const watchBtn = e.target.closest('[data-watch-room]');
     const closeBtn = e.target.closest('[data-close-room]');
-    const btn = e.target.closest('[data-join]');
     const row = e.target.closest('.table-row');
     if (!row) return;
-    if (e.target.closest('[data-room-password-input]')) return;
     if (createRequestPending || joinRequestPending) return;
     if (globalThis.NarduGameInvitations?.isAnswering?.()) return;
 
@@ -1196,25 +1146,20 @@
     const actionGeneration = beginLobbyAction();
     const cleanup = await ensureLobbyCleanup();
     if (!isLobbyActionCurrent(actionGeneration) || !cleanup?.ok) return;
-    if (row.dataset.roomCode) {
-      const passwordInput = row.querySelector('[data-room-password-input]');
-      const error = row.querySelector('[data-room-error]');
-      if (!btn && row.dataset.access === 'closed') {
-        passwordInput?.focus();
-        return;
-      }
-      if (error) error.textContent = '';
-      row.classList.remove('row-error');
-      const result = await joinPlayerRoom(row.dataset.roomCode, passwordInput?.value || '');
-      if (!isLobbyActionCurrent(actionGeneration)) return;
-      if (!result.ok) {
-        if (error) error.textContent = result.message;
-        row.classList.add('row-error');
-        passwordInput?.focus();
-      }
+    if (!row.dataset.roomCode) return;
+    if (row.dataset.access === 'closed') {
+      joinCodeInput.value = row.dataset.roomCode;
+      joinPasswordInput.value = '';
+      showJoinCodePanel();
+      joinPasswordInput.focus();
       return;
     }
-  });
+    const result = await joinPlayerRoom(row.dataset.roomCode, '');
+    if (isLobbyActionCurrent(actionGeneration) && !result.ok && !result.redirected) {
+      row.classList.add('row-error');
+      document.getElementById('sessions-status').textContent = result.message;
+    }
+  }
 
   const createGamePanel = document.getElementById('create-game-panel');
   const createHeading = createGamePanel.querySelector('h2');
@@ -1315,14 +1260,16 @@
     createGamePanel.classList.add('is-open');
     joinCodePanel.hidden = true;
     syncCreatePanel();
-    createGamePanel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    createGamePanel.showModal();
+    createGamePanel.scrollTop = 0;
   }
 
   function showJoinCodePanel() {
     joinCodePanel.hidden = false;
     createGamePanel.hidden = true;
     joinCodeError.textContent = '';
-    joinCodePanel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    joinCodePanel.showModal();
+    joinCodePanel.scrollTop = 0;
     joinCodeInput.focus();
   }
 
@@ -1340,14 +1287,18 @@
     showJoinCodePanel();
   }
 
-  document.querySelector('[data-create-close]').addEventListener('click', () => {
-    createGamePanel.hidden = true;
-    createGamePanel.classList.remove('is-open');
-  });
-
-  document.querySelector('[data-code-close]').addEventListener('click', () => {
-    joinCodePanel.hidden = true;
-  });
+  for (const [panel, close] of [[createGamePanel, '[data-create-close]'], [joinCodePanel, '[data-code-close]']]) {
+    const busy = () => createRequestPending || joinRequestPending;
+    document.querySelector(close).addEventListener('click', () => {
+      if (!busy()) panel.close();
+    });
+    panel.addEventListener('cancel', event => { if (busy()) event.preventDefault(); });
+    panel.addEventListener('close', () => {
+      if (panel.open) return;
+      panel.hidden = true;
+      panel.classList.remove('is-open');
+    });
+  }
 
   document.querySelectorAll('[data-create-option]').forEach(btn => {
     btn.addEventListener('click', () => {
@@ -1506,6 +1457,21 @@
 
   syncCreatePanel();
 
+  function selectVariant(variant) {
+    lobbyVariant = variant;
+    createState.variant = variant;
+    document.querySelector('[data-new-game]').dataset.variant = variant;
+    for (const btn of document.querySelectorAll('[data-lobby-variant]')) {
+      btn.setAttribute('aria-pressed', String(btn.dataset.lobbyVariant === variant));
+    }
+    syncCreatePanel();
+    renderTables();
+  }
+  for (const btn of document.querySelectorAll('[data-lobby-variant]')) {
+    btn.addEventListener('click', () => selectVariant(btn.dataset.lobbyVariant));
+  }
+  createGamePanel.addEventListener('close', () => selectVariant(createState.variant));
+
   function lobbyJoinTimeoutError() {
     const error = new Error(tt('err_session'));
     error.code = 'LOBBY_JOIN_TIMEOUT';
@@ -1648,13 +1614,10 @@
       const actionGeneration = beginLobbyAction();
       const a = b.dataset.action;
       if (a === 'browse') {
+        showLobbyTab('tables');
         await ensureLobbyCleanup();
         if (!isLobbyActionCurrent(actionGeneration)) return;
         await refreshPlayerRooms();
-        if (!isLobbyActionCurrent(actionGeneration)) return;
-        const sessionsTitle = document.getElementById('game-sessions-title');
-        sessionsTitle.scrollIntoView({ behavior: 'smooth', block: 'start' });
-        sessionsTitle.focus({ preventScroll: true });
       } else if (a === 'bot') {
         createState.opponent = 'bot';
         createError.textContent = '';
@@ -1664,6 +1627,7 @@
         createError.textContent = '';
         showCreatePanel();
       } else if (a === 'code') {
+        joinPasswordInput.value = '';
         showJoinCodePanel();
       }
     });
@@ -1836,6 +1800,7 @@
     invitationTargetName.textContent = nickname;
     invitationError.hidden = true;
     invitationForm.reset();
+    invitationForm.elements.variant.value = lobbyVariant;
     invitationDialog.showModal();
   }
 

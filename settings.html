@@ -9,6 +9,89 @@
 <link href="https://fonts.googleapis.com/css2?family=Geist:wght@300;400;500;600;700&family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
 <link rel="stylesheet" href="styles.css" />
 <link rel="stylesheet" href="onboarding.css" />
+<link rel="stylesheet" href="roll-verification.css" />
+<style>
+  #account { --success-ink: #88dbb6; --loss-ink: #ffaba0; }
+  [data-theme="day"] #account { --success-ink: #146448; --loss-ink: #a63224; }
+  #account .account-stat-label { color: var(--ink-2); }
+  #account .account-summary { margin-bottom: 20px; }
+  #account .account-insights {
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+    gap: 20px;
+    align-items: center;
+    padding: 18px;
+    border: 1px solid var(--line-2);
+    border-radius: var(--r-lg);
+    font-variant-numeric: tabular-nums;
+    font-size: 13px;
+  }
+  #account .account-insights[hidden] { display: none; }
+  #account .win-overview { display: grid; gap: 9px; }
+  #account #win-share { font-size: 28px; color: var(--success-ink); line-height: 1; }
+  #account .win-track { height: 7px; background: var(--line); border-radius: 6px; overflow: hidden; }
+  #account .win-track span { display: block; height: 100%; background: var(--success-ink); }
+  #account .rating-line { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+  #account #rating-series { width: 100%; display: block; color: var(--success-ink); margin-top: 6px; }
+  #account .rating-plot { display: block; width: 100%; height: 52px; }
+  #account .rating-legend { color: var(--ink-2); margin-top: 4px; font-size: 12px; }
+  #account .rating-placeholder { display: block; color: var(--ink-2); }
+  #account .result-pill.win { color: var(--success-ink); }
+  #account .result-pill.loss { color: var(--loss-ink); }
+  #account .account-controls { padding: 12px 0; border-top: 1px solid var(--line-2); }
+  #account .account-controls summary { font-size: 14px; cursor: pointer; padding: 8px 0; }
+  #account .account-controls summary::marker { color: var(--accent); }
+  #history { scroll-margin-block-start: 16px; }
+  #history .account-table { table-layout: auto; min-width: 0; }
+  #history .account-table td { overflow-wrap: anywhere; }
+  #history .game-meta { display: block; color: var(--ink-2); margin-top: 3px; font-size: 12px; }
+  #history .game-actions { display: flex; gap: 6px; justify-content: flex-end; flex-wrap: wrap; }
+  #history .game-actions button, #history .roll-check-dialog button { min-height: 40px; justify-content: center; font-size: 13px; white-space: normal; }
+  #history th:last-child { text-align: right; }
+  #history { margin-bottom: 16px; }
+  #history .game-actions [data-verify-game] { color: var(--success-ink); }
+  #history .roll-check-dialog {
+    color: var(--ink); background: var(--panel); border: 1px solid var(--line);
+    border-radius: var(--r-lg); width: min(460px, calc(100vw - 28px)); padding: 20px;
+  }
+  #history .roll-check-dialog::backdrop { background: rgb(0 20 16 / 55%); }
+  #history .roll-check-dialog h3 { font-size: 18px; margin: 0 0 6px; }
+  #history .roll-check-dialog p { margin: 0; color: var(--ink-2); font-size: 14px; overflow-wrap: anywhere; }
+  #history .roll-check-dialog form { display: flex; justify-content: flex-end; margin-top: 14px; }
+  @media (max-width: 1150px) {
+    #history .account-table-wrap { border: 0; overflow: visible; }
+    #history .account-table thead {
+      position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%);
+    }
+    #history .account-table, #history .account-table tbody { display: block; }
+    #history tr[data-game-key] {
+      display: grid; gap: 8px 10px; align-items: center; padding: 13px; margin-bottom: 10px;
+      border: 1px solid var(--line); border-radius: var(--r-lg);
+      grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "opponent date" "result type" "rating rating" "actions actions";
+    }
+    #history tr[data-game-key] td { padding: 0; border: 0; font-size: 14px; min-width: 0; }
+    #history tr[data-game-key] .game-date { grid-area: date; text-align: right; color: var(--ink-2); font-size: 12px; }
+    #history .game-opponent { grid-area: opponent; font-weight: 600; }
+    #history .game-result { grid-area: result; }
+    #history .game-type { grid-area: type; text-align: right; }
+    #history .game-rating { grid-area: rating; color: var(--ink-2); }
+    #history .game-rating::before { content: attr(data-label) " "; font-family: inherit; }
+    #history .game-buttons { grid-area: actions; }
+    #history .game-actions button { min-height: 44px; flex: 1 1 auto; padding: 6px 9px; }
+  }
+  @media (max-width: 600px) {
+    #account { padding: 16px 13px; }
+    #account .account-insights { padding: 14px; grid-template-columns: minmax(0,1fr); gap: 18px; }
+    #account .win-overview { grid-template-columns: 1fr auto; align-items: center; }
+    #account .win-track { grid-column: 1 / -1; }
+    #account #win-share { font-size: 22px; }
+    #account .account-readonly-value { min-width: 0; width: 100%; max-width: none; text-align: left; }
+    #history .account-block-head { flex-flow: row wrap; gap: 8px; align-items: center; }
+    #history .account-block-head div { flex: 1 1 150px; }
+    #history #refresh-account { min-height: 44px; }
+  }
+</style>
 </head>
 <body>
 
@@ -225,6 +308,20 @@
             <span class="account-stat-value" id="account-special-wins">0</span>
             <span class="account-stat-label" data-i18n="account_stat_special">марс/кокс</span>
           </div>
+          <div class="account-insights" hidden>
+            <div class="win-overview">
+              <span data-i18n="win_share">Доля побед</span>
+              <strong id="win-share"></strong>
+              <div class="win-track" aria-hidden="true"><span></span></div>
+            </div>
+            <div>
+              <div class="rating-line">
+                <span data-i18n="rating_trend">Динамика рейтинга</span>
+                <strong id="rating-change"></strong>
+              </div>
+              <div id="rating-series"></div>
+            </div>
+          </div>
         </div>
 
         <div class="s-row account-readonly-row">
@@ -243,6 +340,8 @@
           <div class="account-readonly-value" id="acc-email">—</div>
         </div>
 
+        <details class="account-controls">
+          <summary data-i18n="manage_account">Управление аккаунтом</summary>
         <div class="s-row" data-registered-only>
           <div>
             <div class="s-lbl" data-i18n="password">Пароль</div>
@@ -271,6 +370,7 @@
           </div>
           <button class="dangerbtn outline" id="delete-account-open" type="button" data-i18n="delete">Удалить</button>
         </div>
+        </details>
 
         <div class="account-block" id="history">
           <div class="account-block-head">
@@ -289,7 +389,7 @@
                   <th data-i18n="result">Результат</th>
                   <th data-i18n="type">Тип</th>
                   <th data-i18n="rating">Рейтинг</th>
-                  <th data-i18n="copy">Копировать</th>
+                  <th data-i18n="game_actions">Действия</th>
                 </tr>
               </thead>
               <tbody id="match-history-list">
@@ -297,6 +397,12 @@
               </tbody>
             </table>
           </div>
+          <dialog class="roll-check-dialog" aria-labelledby="roll-check-title">
+            <h3 id="roll-check-title" data-i18n="verify_rolls">Проверить броски</h3>
+            <p id="roll-check-match"></p>
+            <div class="roll-verify-status" data-game-result role="status" aria-live="polite" hidden></div>
+            <form method="dialog"><button class="ghostbtn" data-i18n="close_roll_check" autofocus>Закрыть</button></form>
+          </dialog>
         </div>
 
         <div class="account-messages-hub" id="messages" data-registered-only>
@@ -425,8 +531,23 @@
 <script src="rooms-client.js"></script>
 <script src="sound.js"></script>
 <script src="game-invitations.js"></script>
+<script src="fair-dice-crypto.js"></script>
+<script src="individual-opening.js"></script>
+<script src="fair-dice.js"></script>
+<script src="game-verifier.js"></script>
+<script src="roll-verification-ui.js"></script>
 <script>
 NarduApp.requireAuth();
+Object.assign(NarduApp.dicts.ru, {
+  win_share: 'Доля побед', rating_trend: 'Динамика рейтинга', manage_account: 'Управление аккаунтом',
+  rating_samples: 'Последние записи рейтинга', no_ratings: 'Пока нет записей рейтинга.',
+  game_actions: 'Действия', verify_rolls: 'Проверить броски', close_roll_check: 'Закрыть',
+});
+Object.assign(NarduApp.dicts.en, {
+  win_share: 'Win rate', rating_trend: 'Rating trend', manage_account: 'Manage account',
+  rating_samples: 'Latest rating records', no_ratings: 'No rating records yet.',
+  game_actions: 'Actions', verify_rolls: 'Check rolls', close_roll_check: 'Close',
+});
 document.querySelector('.settings-main')?.prepend(document.getElementById('account'));
 
 const accountState = {
@@ -857,37 +978,16 @@ function roomHistoryFromRow(row = {}, userId = '') {
 
 function attachRoomHistoriesToGames(games = [], roomHistories = []) {
   if (!roomHistories.length) return games;
-  const byKey = new Map();
-  roomHistories.forEach(item => {
-    if (item.resultKey && item.resultKey !== '::normal') byKey.set(item.resultKey, item);
-  });
   return games.map(game => {
     if (Array.isArray(game.history) && game.history.length) return game;
-    const exact = byKey.get(game.resultKey);
-    const fallback = exact || bestRoomHistoryMatch(game, roomHistories);
-    return fallback?.history?.length ? { ...game, history: fallback.history, roomCode: fallback.code || game.roomCode } : game;
+    // A neighbouring game can be minutes away, even against the same bot.
+    // Its signatures would verify but would say nothing about this game.
+    if (typeof game.resultKey !== 'string' || !game.resultKey || game.resultKey.startsWith(':')) return game;
+    const code = game.roomCode || game.score?.roomCode || game.score?.finalState?.roomCode;
+    const matches = roomHistories.filter(item => item.resultKey === game.resultKey && (!code || code === item.code));
+    if (matches.length !== 1 || !matches[0].history?.length) return game;
+    return { ...game, history: matches[0].history, roomCode: matches[0].code || code };
   });
-}
-
-function bestRoomHistoryMatch(game = {}, roomHistories = []) {
-  const gameTs = Number(game.ts || Date.parse(game.at || '')) || 0;
-  const gameOpponent = String(game.opponent || '').trim().toLowerCase();
-  let best = null;
-  let bestScore = Infinity;
-  roomHistories.forEach(item => {
-    const itemTs = Number(item.finishedAt || 0);
-    if (!itemTs || !gameTs) return;
-    const delta = Math.abs(itemTs - gameTs);
-    if (delta > 10 * 60 * 1000) return;
-    const itemOpponent = String(item.opponent || '').trim().toLowerCase();
-    const opponentPenalty = itemOpponent && gameOpponent && itemOpponent !== gameOpponent ? 90 * 1000 : 0;
-    const score = delta + opponentPenalty;
-    if (score < bestScore) {
-      best = item;
-      bestScore = score;
-    }
-  });
-  return best;
 }
 
 function statsForGames(games = []) {
@@ -913,7 +1013,7 @@ function localGames() {
     resultType: item.resultType || '',
     score: item.score || null,
     delta: Number(item.delta || 0),
-    ratingAfter: item.ratingAfter ?? currentUser().rating,
+    ratingAfter: item.ratingAfter,
     history: Array.isArray(item.history) ? item.history : [],
   }));
 }
@@ -1020,6 +1120,53 @@ function displayAccountEmail(value) {
   return /@(?:nickname\.local|local\.nardy)$/i.test(email) ? '' : email;
 }
 
+function accountTrend(games) {
+  // mergeGames returns newest first. Only plot recorded values, never today's
+  // rating in place of a missing historical value.
+  const ratings = games.map(game => Number(game.ratingAfter))
+    .filter(value => Number.isSafeInteger(value) && value > 0).slice(0, 20).reverse();
+  const low = Math.min(...ratings);
+  const high = Math.max(...ratings);
+  const points = ratings.map((value, i) => {
+    const x = 1 + 298 * i / Math.max(1, ratings.length - 1);
+    const y = high === low ? 26 : 48 - 44 * (value - low) / (high - low);
+    return `${x.toFixed(1)},${y.toFixed(1)}`;
+  });
+  return { ratings, points: points.join(' ') };
+}
+
+function renderAccountInsights(games, wins) {
+  const insights = document.querySelector('#account .account-insights');
+  insights.hidden = games.length === 0;
+  if (!games.length) return;
+  const share = wins / games.length;
+  document.getElementById('win-share').textContent = share.toLocaleString(NarduApp.currentLang(), {
+    style: 'percent', maximumFractionDigits: 1,
+  });
+  insights.querySelector('.win-track span').style.width = `${100 * share}%`;
+  const { ratings, points } = accountTrend(games);
+  const change = document.getElementById('rating-change');
+  const plot = document.getElementById('rating-series');
+  const first = ratings[0];
+  const last = ratings.at(-1);
+  if (ratings.length < 2) {
+    change.textContent = '';
+    plot.innerHTML = `<span class="rating-placeholder">${last ?? tr('no_ratings')}</span>`;
+    return;
+  }
+  const delta = last - first;
+  change.textContent = `${first} → ${last} (${delta > 0 ? '+' : ''}${delta})`;
+  plot.innerHTML = `
+    <svg class="rating-plot" viewBox="0 0 300 52" preserveAspectRatio="none" role="img"
+         aria-label="${tr('rating_trend')} · ${ratings.join(', ')}">
+      <polygon points="1,52 ${points} 299,52" fill="currentColor" opacity=".1"></polygon>
+      <polyline points="${points}" fill="none" stroke="currentColor" stroke-width="2.5"
+                stroke-linejoin="round" vector-effect="non-scaling-stroke"></polyline>
+    </svg>
+    <div class="rating-line rating-legend"><span>${tr('rating_samples')} · ${ratings.length}</span>
+      <span>${Math.min(...ratings)} – ${Math.max(...ratings)}</span></div>`;
+}
+
 function renderAccount() {
   const profile = accountState.profile || fallbackProfile();
   const user = profile.user || currentUser();
@@ -1038,6 +1185,7 @@ function renderAccount() {
   document.getElementById('account-wins').textContent = String(wins);
   document.getElementById('account-losses').textContent = String(losses);
   document.getElementById('account-special-wins').textContent = String(games.filter(game => game.resultType === 'mars' || game.resultType === 'koks').length);
+  renderAccountInsights(games, wins);
   renderGames(games);
   renderFriendRequests(profile.friendRequests || { incoming: [], outgoing: [] });
   renderFriends(profile.friends || []);
@@ -1227,28 +1375,45 @@ function repaintAccountLanguage() {
   renderAccount();
 }
 
+function accountGameContext(game) {
+  const roomCode = game.roomCode || game.score?.roomCode || game.score?.finalState?.roomCode;
+  const variant = game.variant || game.score?.finalState?.variant;
+  return { roomCode, variant, history: game.history };
+}
+
 function renderGames(games) {
   const tbody = document.getElementById('match-history-list');
   if (!tbody) return;
-  if (!games.length) {
-    tbody.innerHTML = `<tr><td colspan="6" class="empty-cell">${tr('match_history_empty', 'История партий пока пуста.')}</td></tr>`;
-    return;
-  }
-  tbody.innerHTML = games.slice(0, 50).map((game, index) => {
+  const markup = games.slice(0, 50).map((game, index) => {
     const score = game.score ? ` · ${Number(game.score.white || 0)}-${Number(game.score.dark || 0)}` : '';
     const rating = game.ratingAfter ? `${game.ratingAfter} (${game.delta >= 0 ? '+' : ''}${game.delta || 0})` : '—';
     const key = escapeHtml(game.resultKey || '');
+    const roomCode = accountGameContext(game).roomCode;
+    const hasRolls = Array.isArray(game.history)
+      && game.history.some(item => item?.opening || item?.roll || item?.fairDiceProof);
+    const verify = hasRolls && window.NarduVerifyUI && window.NarduVerify
+      ? `<button class="ghostbtn tiny" type="button" data-verify-game="${index}" aria-haspopup="dialog">${tr('verify_rolls')}</button>`
+      : '';
     return `
       <tr data-game-key="${key}">
-        <td>${formatDate(game.ts || game.at)}</td>
-        <td>${escapeHtml(localizedOpponentName(game.opponent))}</td>
-        <td><span class="result-pill ${game.didWin ? 'win' : 'loss'}">${resultText(game)}</span>${score}</td>
-        <td>${resultTypeText(game.resultType)}</td>
-        <td class="mono">${escapeHtml(rating)}</td>
-        <td><button class="ghostbtn tiny" type="button" data-copy-account-game="${index}">${tr('copy', 'Копировать')}</button></td>
+        <td class="game-date">${formatDate(game.ts || game.at)}</td>
+        <td class="game-opponent">${escapeHtml(localizedOpponentName(game.opponent))}
+          ${roomCode ? `<span class="game-meta mono">${escapeHtml(roomCode)}</span>` : ''}</td>
+        <td class="game-result"><span class="result-pill ${game.didWin ? 'win' : 'loss'}">${resultText(game)}</span>${score}</td>
+        <td class="game-type">${resultTypeText(game.resultType)}</td>
+        <td class="game-rating mono" data-label="${tr('rating', 'Рейтинг')}">${escapeHtml(rating)}</td>
+        <td class="game-buttons"><div class="game-actions">
+          <button class="ghostbtn tiny" type="button" data-copy-account-game="${index}">${tr('copy', 'Копировать')}</button>${verify}
+        </div></td>
       </tr>
     `;
-  }).join('');
+  }).join('') || `<tr><td colspan="6" class="empty-cell">${tr('match_history_empty', 'История партий пока пуста.')}</td></tr>`;
+  // Keep the focused action and the native dialog's focus return target
+  // through the automatic seven-second profile refresh.
+  if (accountState.historyMarkup !== markup) {
+    tbody.innerHTML = markup;
+    accountState.historyMarkup = markup;
+  }
 }
 
 function gameExportText(game = {}) {
@@ -1269,7 +1434,7 @@ function gameExportText(game = {}) {
     `${tr('rating', 'Рейтинг')}: ${rating}`,
     `${tr('mode', 'Режим')}: ${game.mode || '-'}`,
     `${tr('winner', 'Победитель')}: ${winner}`,
-    game.roomCode ? `${tr('room_code', 'Комната')}: ${game.roomCode}` : '',
+    game.roomCode || game.score?.roomCode ? `${tr('room_code', 'Комната')}: ${game.roomCode || game.score.roomCode}` : '',
     '',
     tr('match_log', 'Ход партии').toUpperCase(),
   ].filter(line => line !== '');
@@ -2370,6 +2535,21 @@ document.addEventListener('keydown', event => {
 });
 document.getElementById('refresh-account').addEventListener('click', () => loadAccountProfile());
 document.getElementById('match-history-list')?.addEventListener('click', event => {
+  const verify = event.target.closest('[data-verify-game]');
+  if (verify) {
+    const game = accountState.profile?.games?.[Number(verify.dataset.verifyGame)];
+    if (!game) { event.stopPropagation(); return; }
+    // Bind before the event reaches the shared verifier. The dialog stays
+    // mounted when background profile updates replace the rows.
+    const panel = document.getElementById('history');
+    const context = accountGameContext(game);
+    window.NarduVerifyUI.setGameContext(panel, context);
+    document.getElementById('roll-check-match').textContent = [
+      localizedOpponentName(game.opponent), context.roomCode, formatDate(game.ts || game.at),
+    ].filter(Boolean).join(' · ');
+    panel.querySelector('dialog').showModal();
+    return;
+  }
   const button = event.target.closest('[data-copy-account-game]');
   if (!button) return;
   copyAccountGame(button.dataset.copyAccountGame)
