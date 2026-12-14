@@ -265,6 +265,7 @@
       settings_sub: 'Личные предпочтения и параметры партий',
       account_cabinet_title: 'Личный кабинет',
       account_cabinet_sub: 'Профиль, история, сообщения и настройки',
+      account_cabinet_guest_sub: 'Профиль, история и настройки',
       cabinet_overview: 'Обзор',
       cabinet_preferences: 'Настройки',
       sec_appearance: 'Внешний вид',
@@ -430,7 +431,7 @@
       mars_result: 'Марс',
       koks_result: 'Кокс',
       normal_result: 'Обычная',
-      account_guest_notice: 'История друзей и сообщений доступна после регистрации. Гостевая история хранится только в этом браузере.',
+      account_guest_notice: 'Чат и голосовые сообщения доступны после регистрации. История гостевых партий хранится только в этом браузере.',
       account_supabase_notice: 'Supabase-профиль подключён. История друзей и сообщений переносится в Supabase.',
       account_profile_load_failed: 'Не удалось загрузить профиль. Показаны локальные данные.',
       account_login_again: 'Войдите в аккаунт заново.',
@@ -494,7 +495,7 @@
       auth_login_headline: 'Играй с друзьями или ищи сильного соперника по рейтингу.',
       auth_login_headline_html: 'Играй с друзьями <em>или ищи</em> сильного соперника по рейтингу.',
       auth_bullet_fair: 'Провабли-фейр кубики с публикуемыми хэшами',
-      auth_bullet_chat: 'Голосовой и текстовый чат за партией',
+      auth_bullet_chat: 'Чат и голосовые сообщения после регистрации',
       auth_bullet_rating: 'Рейтинг ELO + сезоны и трофеи',
       auth_bullet_variants: 'Поддержка длинных и коротких нард',
       login: 'Войти',
@@ -662,6 +663,7 @@
       settings_sub: 'Personal preferences and match settings',
       account_cabinet_title: 'Account',
       account_cabinet_sub: 'Profile, history, messages, and settings',
+      account_cabinet_guest_sub: 'Profile, history, and settings',
       cabinet_overview: 'Overview',
       cabinet_preferences: 'Settings',
       sec_appearance: 'Appearance',
@@ -827,7 +829,7 @@
       mars_result: 'Mars',
       koks_result: 'Koks',
       normal_result: 'Normal',
-      account_guest_notice: 'Friend history and messages are available after registration. Guest history is stored only in this browser.',
+      account_guest_notice: 'Register to use chat and voice messages. Guest game history is stored only in this browser.',
       account_supabase_notice: 'Supabase profile connected. Friend history and messages are synced to Supabase.',
       account_profile_load_failed: 'Could not load the profile. Local data is shown.',
       account_login_again: 'Sign in to your account again.',
@@ -890,7 +892,7 @@
       auth_login_headline: 'Play with friends or find a strong rated opponent.',
       auth_login_headline_html: 'Play with friends <em>or find</em> a strong rated opponent.',
       auth_bullet_fair: 'Provably fair dice with published hashes',
-      auth_bullet_chat: 'Voice and text chat during the match',
+      auth_bullet_chat: 'Text and voice chat for registered players',
       auth_bullet_rating: 'ELO rating, seasons, and trophies',
       auth_bullet_variants: 'Long and short backgammon support',
       login: 'Sign in',
@@ -1261,6 +1263,9 @@
     if (!Number.isFinite(value)) return 'Bronze';
     return RATING_TIERS.find(tier => value >= tier.min)?.name || 'Bronze';
   }
+  function isRegisteredUser(user = getUser()) {
+    return Boolean(user?.id && !user.guest && !/^guest:/i.test(user.id));
+  }
   function isRatedUser(user = getUser()) {
     return Boolean(user && !user.guest && user.ratingEligible !== false && (user.id || user.email || user.nickname));
   }
@@ -1411,8 +1416,12 @@
   let lobbyUnreadMessageCount = 0;
   let lobbyMessageRefreshBusy = false;
   function paintLobbyMessageIndicator(count = lobbyUnreadMessageCount) {
-    lobbyUnreadMessageCount = Math.max(0, Number(count) || 0);
-    document.querySelectorAll('[data-message-notification]').forEach(indicator => {
+    const indicators = document.querySelectorAll('[data-message-notification]');
+    if (!indicators.length) return;
+    const registered = isRegisteredUser();
+    lobbyUnreadMessageCount = registered ? Math.max(0, Number(count) || 0) : 0;
+    indicators.forEach(indicator => {
+      indicator.hidden = !registered;
       const badge = indicator.querySelector('[data-message-notification-count]');
       const hasUnread = lobbyUnreadMessageCount > 0;
       const label = hasUnread
@@ -1428,12 +1437,13 @@
     });
   }
   async function refreshLobbyMessageIndicator() {
-    if (!document.querySelector('[data-message-notification]') || lobbyMessageRefreshBusy) return;
+    if (!document.querySelector('[data-message-notification]')) return;
     const localUser = getUser();
-    if (!localUser || localUser.guest) {
+    if (!isRegisteredUser(localUser)) {
       paintLobbyMessageIndicator(0);
       return;
     }
+    if (lobbyMessageRefreshBusy) return;
     lobbyMessageRefreshBusy = true;
     try {
       if (!window.NarduSupabase?.configured?.()) {
@@ -1453,7 +1463,7 @@
       const client = await window.NarduSupabase.client();
       const { data: authData, error: authError } = await client.auth.getUser();
       const userId = authData?.user?.id;
-      if (authError || !userId) {
+      if (authError || userId !== localUser.id || !isRegisteredUser() || getUser()?.id !== localUser.id) {
         paintLobbyMessageIndicator(0);
         return;
       }
@@ -1808,7 +1818,10 @@
     applyLang(currentLang());
     refreshLobbyMessageIndicator();
     if (document.querySelector('[data-message-notification]')) {
-      setInterval(refreshLobbyMessageIndicator, 5000);
+      window.addEventListener('storage', event => {
+        if ((event.key === USER_KEY || event.key === null) && !isRegisteredUser()) paintLobbyMessageIndicator(0);
+      });
+      if (isRegisteredUser()) setInterval(refreshLobbyMessageIndicator, 5000);
       window.addEventListener('focus', refreshLobbyMessageIndicator);
       document.addEventListener('visibilitychange', () => {
         if (!document.hidden) refreshLobbyMessageIndicator();
@@ -1842,7 +1855,7 @@
     applyCheckerStyle, currentCheckerStyle,
     applyLang, currentLang, dicts,
     getUser, setUser, beginGuestSession, logout, requireAuth, requireGuest,
-    ratingTierFor, isRatedUser, assignProfileRating, tierLabel, formatRating,
+    ratingTierFor, isRegisteredUser, isRatedUser, assignProfileRating, tierLabel, formatRating,
     botDisplayName, formatMatchTarget, gameEndReason, gameResultSummary,
     shouldShowRatingToOthers, publicRating, syncLobbyRatingVisibility,
     createGuestUser, createGuestCredential, readGuestCredential, guestRequestHeaders, clearGuestCredential,

@@ -35,7 +35,8 @@ function harness({ practiceRoom = false, chatSpectator = false } = {}) {
     createDocumentFragment: () => ({ appendChild() {} }),
   };
   const context = vm.createContext({
-    document, stream, window: { matchMedia: () => sheet }, chatSpectator, practiceRoom,
+    document, stream, window: { matchMedia: () => sheet, addEventListener() {} }, practiceRoom,
+    canUseRoomChat: () => !chatSpectator && !practiceRoom,
     sessionStorage: { getItem: () => '1', setItem() {} }, chatRoomCode: 'TEST-ROOM', chatPlayerColor: 'white',
     chatPollAfterId: 0, chatSeenIds: new Set(), chatNearBottom: () => true,
     buildChatMessage: msg => ({ classList: { contains: cls => msg.side === cls } }),

@@ -131,7 +131,7 @@
   <!-- HEAD -->
   <div class="settings-head">
     <h1 class="settings-h1" data-i18n="account_cabinet_title">Личный кабинет</h1>
-    <p class="settings-sub" data-i18n="account_cabinet_sub">Профиль, история, сообщения и настройки</p>
+    <p class="settings-sub" data-i18n="account_cabinet_guest_sub">Профиль, история и настройки</p>
     <button class="ghostbtn onboarding-launch" type="button" data-onboarding-start hidden>Гайд по сайту</button>
   </div>
 
@@ -148,11 +148,11 @@
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v5h5"/><path d="M3.05 13a9 9 0 1 0 2.13-6.36L3 8"/><path d="M12 7v5l3 2"/></svg>
         <span data-i18n="match_history_title">История партий</span>
       </a>
-      <a href="#messages" class="settings-nav-link" data-registered-only>
+      <a href="#messages" class="settings-nav-link" data-registered-only hidden>
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a4 4 0 0 1-4 4H8l-5 3V7a4 4 0 0 1 4-4h10a4 4 0 0 1 4 4z"/></svg>
         <span data-i18n="messages_title">Сообщения</span>
       </a>
-      <a href="#friends" class="settings-nav-link" data-registered-only>
+      <a href="#friends" class="settings-nav-link" data-registered-only hidden>
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="8.5" cy="7" r="4"/><path d="M20 8v6M23 11h-6"/></svg>
         <span data-i18n="friends_title">Друзья</span>
       </a>
@@ -403,7 +403,7 @@
           </dialog>
         </div>
 
-        <div class="account-messages-hub" id="messages" data-registered-only>
+        <div class="account-messages-hub" id="messages" data-registered-only hidden>
           <nav class="message-source-nav" aria-label="Разделы сообщений" data-i18n-aria="message_sources">
             <a class="ghostbtn" href="#admin-messages"><span data-i18n="admin_messages_title">Сообщения администрации</span><span class="message-source-count" id="admin-message-source-count" hidden>0</span></a>
             <a class="ghostbtn" href="#friend-messages"><span data-i18n="friend_messages_source">Сообщения друзей</span><span class="message-source-count" id="friend-message-source-count" hidden>0</span></a>
@@ -572,8 +572,7 @@ function currentUser() {
 }
 
 function registeredUser() {
-  const user = currentUser();
-  return Boolean(user && !user.guest && (user.id || user.email || user.nickname));
+  return NarduApp.isRegisteredUser();
 }
 
 function accountQuery() {
@@ -586,6 +585,7 @@ function accountQuery() {
 }
 
 async function accountApi(path, options = {}) {
+  if (!registeredUser()) throw new Error(tr('account_login_again', 'Войдите в аккаунт заново.'));
   const response = await fetch(path, {
     ...options,
     headers: {
@@ -679,7 +679,7 @@ async function supabaseAccountProfile() {
   const { data: authData, error: authError } = await client.auth.getUser();
   if (authError) throw new Error(authError.message);
   const authUser = authData?.user;
-  if (!authUser?.id) throw new Error(tr('account_login_again', 'Войдите в аккаунт заново.'));
+  if (!registeredUser() || authUser?.id !== currentUser().id) throw new Error(tr('account_login_again', 'Войдите в аккаунт заново.'));
 
   let { data: profile, error } = await client
     .from('profiles')
@@ -715,11 +715,12 @@ async function supabaseAccountProfile() {
 }
 
 async function supabaseAccountContext() {
+  if (!registeredUser()) throw new Error(tr('account_login_again', 'Войдите в аккаунт заново.'));
   const client = await supabaseAccountClient();
   const { data: authData, error: authError } = await client.auth.getUser();
   if (authError) throw new Error(authError.message);
   const authUser = authData?.user;
-  if (!authUser?.id) throw new Error(tr('account_login_again', 'Войдите в аккаунт заново.'));
+  if (!registeredUser() || authUser?.id !== currentUser().id) throw new Error(tr('account_login_again', 'Войдите в аккаунт заново.'));
   let { data: profile, error } = await client
     .from('profiles')
     .select('id,nickname,email,rating,tier,rating_eligible')
@@ -727,6 +728,7 @@ async function supabaseAccountContext() {
     .maybeSingle();
   if (error) throw new Error(error.message);
   if (!profile) profile = await createSupabaseAccountProfile(client, authUser);
+  if (!registeredUser() || authUser.id !== currentUser().id) throw new Error(tr('account_login_again', 'Войдите в аккаунт заново.'));
   return { client, authUser, profile };
 }
 
@@ -1090,7 +1092,7 @@ function showAccountNotice(message, tone = '') {
 async function loadAccountProfile({ silent = false } = {}) {
   if (!registeredUser()) {
     accountState.profile = fallbackProfile();
-    showAccountNotice(tr('account_guest_notice', 'История друзей и сообщений доступна после регистрации. Гостевая история хранится только в этом браузере.'), 'warn');
+    showAccountNotice(tr('account_guest_notice', 'Чат и голосовые сообщения доступны после регистрации. История гостевых партий хранится только в этом браузере.'), 'warn');
     renderAccount();
     return;
   }
@@ -1099,6 +1101,7 @@ async function loadAccountProfile({ silent = false } = {}) {
     const data = supabaseAccountMode()
       ? await supabaseAccountProfile()
       : await accountApi(`/api/account/profile?${accountQuery()}`);
+    if (!registeredUser() || data.user.id !== currentUser().id) return;
     const localHistory = currentUser().history || [];
     const nextUser = { ...currentUser(), ...data.user, history: data.games || localHistory };
     NarduApp.setUser(nextUser);
@@ -1171,15 +1174,21 @@ function renderAccountInsights(games, wins) {
       <span>${Math.min(...ratings)} – ${Math.max(...ratings)}</span></div>`;
 }
 
-function renderAccount() {
-  const profile = accountState.profile || fallbackProfile();
-  const user = profile.user || currentUser();
+function syncAccountAccess() {
   const isRegistered = registeredUser();
-  const guestCta = document.getElementById('guest-account-cta');
-  if (guestCta) guestCta.hidden = isRegistered;
+  const subtitle = document.querySelector('.settings-sub');
+  subtitle.dataset.i18n = isRegistered ? 'account_cabinet_sub' : 'account_cabinet_guest_sub';
+  subtitle.textContent = tr(subtitle.dataset.i18n);
+  document.getElementById('guest-account-cta').hidden = isRegistered;
   document.querySelectorAll('[data-registered-only]').forEach(element => {
     element.hidden = !isRegistered;
   });
+}
+
+function renderAccount() {
+  const profile = accountState.profile || fallbackProfile();
+  const user = profile.user || currentUser();
+  syncAccountAccess();
   document.getElementById('acc-nick').textContent = user.name || user.nickname || '—';
   document.getElementById('acc-email').textContent = displayAccountEmail(user.email) || '—';
   const games = profile.games || [];
@@ -1280,6 +1289,7 @@ async function loadAdminMessages({ silent = false, markRead = false } = {}) {
       .is('read_at', null)
       .order('created_at', { ascending: false })
       .range(from, to));
+    if (!registeredUser()) return;
     accountState.adminMessages = mergeMessageRows(recentMessages, unreadMessages);
     const latestAdminMessage = [...accountState.adminMessages].reverse().find(message => message.direction === 'admin');
     accountState.adminMessageAdminId = latestAdminMessage?.admin_user_id || accountState.adminMessageAdminId;
@@ -1346,7 +1356,7 @@ function renderAdminMessages() {
 
 async function sendAdminReply(event) {
   event.preventDefault();
-  if (!accountState.adminMessageAdminId || accountState.adminMessageSending) return;
+  if (!registeredUser() || !accountState.adminMessageAdminId || accountState.adminMessageSending) return;
   const input = document.getElementById('admin-message-input');
   const text = input.value.trim();
   if (!text) return;
@@ -1372,7 +1382,7 @@ async function sendAdminReply(event) {
 
 function repaintAccountLanguage() {
   if (!registeredUser()) {
-    showAccountNotice(tr('account_guest_notice', 'История друзей и сообщений доступна после регистрации. Гостевая история хранится только в этом браузере.'), 'warn');
+    showAccountNotice(tr('account_guest_notice', 'Чат и голосовые сообщения доступны после регистрации. История гостевых партий хранится только в этом браузере.'), 'warn');
   } else if (accountState.profile?.supabaseMode) {
     showAccountNotice(tr('account_supabase_notice', 'Supabase-профиль подключён. История друзей и сообщений переносится в Supabase.'));
   }
@@ -1699,7 +1709,7 @@ async function loadMessages(friendId, { silent = false, markRead = false } = {})
     const data = supabaseAccountMode()
       ? await loadSupabaseMessages(friendId)
       : await accountApi(`/api/account/messages?${accountQuery()}&friendId=${encodeURIComponent(friendId)}`);
-    if (requestId !== accountState.messageRequestId || accountState.selectedFriendId !== friendId) return;
+    if (!registeredUser() || requestId !== accountState.messageRequestId || accountState.selectedFriendId !== friendId) return;
     renderMessages(data.messages || []);
     if (markRead && friendThreadCanBeRead(friendId)) {
       if (supabaseAccountMode()) {
@@ -1717,7 +1727,7 @@ async function loadMessages(friendId, { silent = false, markRead = false } = {})
       }
     }
   } catch (err) {
-    if (requestId !== accountState.messageRequestId || accountState.selectedFriendId !== friendId) return;
+    if (!registeredUser() || requestId !== accountState.messageRequestId || accountState.selectedFriendId !== friendId) return;
     if (!silent) flash(err.message || tr('messages_load_failed', 'Не удалось загрузить сообщения'));
   } finally {
     if (requestId === accountState.messageRequestId) accountState.messageLoading = false;
@@ -2245,6 +2255,7 @@ async function removeSupabaseFriend(friendId) {
 }
 
 async function sendFriendMessage(payload = null) {
+  if (!registeredUser()) return;
   const input = document.getElementById('friend-message-input');
   const message = payload || { text: input.value.trim(), kind: 'text' };
   const text = String(message.text || '').trim();
@@ -2410,7 +2421,8 @@ function paintFriendRecording(active) {
 }
 
 async function startFriendRecording() {
-  if (friendRecording || friendRecStarting || !accountState.selectedFriendId) return;
+  if (!registeredUser() || friendRecording || friendRecStarting || !accountState.selectedFriendId) return;
+  const recordingUserId = currentUser().id;
   friendRecStarting = true;
   if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) {
     if (friendMessageInput) friendMessageInput.placeholder = tr('voice_unsupported', 'Браузер не поддерживает запись голоса');
@@ -2425,6 +2437,12 @@ async function startFriendRecording() {
         autoGainControl: true,
       },
     });
+    if (!registeredUser() || currentUser().id !== recordingUserId) {
+      friendRecStream.getTracks().forEach(track => track.stop());
+      friendRecStream = null;
+      friendPendingStopAfterStart = null;
+      return;
+    }
     friendRecChunks = [];
     friendSendRecordingOnStop = true;
     const mimeType = bestFriendAudioMimeType();
@@ -2448,7 +2466,7 @@ async function startFriendRecording() {
       friendRecChunks = [];
       stream?.getTracks().forEach(track => track.stop());
 
-      if (!shouldSend || duration <= 300 || !chunks.length) return;
+      if (!shouldSend || duration <= 300 || !chunks.length || currentUser().id !== recordingUserId) return;
       const blob = new Blob(chunks, { type: audioContainerMime(recorderMime) });
       await sendFriendVoiceBlob(blob, duration, recorderMime);
     });
@@ -2485,6 +2503,7 @@ function stopFriendRecording(send = true) {
 }
 
 async function sendFriendVoiceBlob(blob, duration, recorderMime = blob.type) {
+  if (!registeredUser()) return;
   if (!supabaseAccountMode()) {
     flash(tr('voice_supabase_only', 'Голосовые сообщения доступны на публичном сайте через Supabase.'));
     return;
@@ -2761,7 +2780,11 @@ function setActiveSettingsNav(hash = window.location.hash) {
   });
 }
 function activateSettingsHash(hash = window.location.hash) {
-  const target = hash || '#account';
+  let target = hash || '#account';
+  if (!registeredUser() && (parentSettingsHash(target) === '#messages' || target === '#friends')) {
+    target = '#account';
+    window.history.replaceState(window.history.state, '', target);
+  }
   setActiveSettingsNav(target);
   accountState.adminThreadOpened = target === '#messages' || target === '#admin-messages';
   if (accountState.adminThreadOpened) {
@@ -2772,21 +2795,43 @@ function activateSettingsHash(hash = window.location.hash) {
   activateSettingsHash(link.getAttribute('href'));
 }));
 window.addEventListener('hashchange', () => activateSettingsHash());
+syncAccountAccess();
 activateSettingsHash();
+
+// A tab can outlive the account that opened it, including a restored mobile page.
+function closeGuestMessages() {
+  if (registeredUser() || document.getElementById('messages').hidden) return;
+  stopFriendMicPointer(false);
+  clearInterval(accountState.messageTimer);
+  clearInterval(accountState.adminMessageTimer);
+  document.getElementById('friend-message-input').value = '';
+  document.getElementById('admin-message-input').value = '';
+  document.querySelectorAll('#messages audio').forEach(audio => audio.pause());
+  accountState.adminMessages = [];
+  accountState.adminMessageAdminId = null;
+  activateSettingsHash();
+  loadAccountProfile({ silent: true });
+}
+window.addEventListener('storage', event => {
+  if (event.key === 'narduh-user' || event.key === null) closeGuestMessages();
+});
+window.addEventListener('pageshow', closeGuestMessages);
 
 window.addEventListener('nardu:langchange', repaintAccountLanguage);
 
-accountState.messageTimer = setInterval(() => {
-  if (accountState.selectedFriendId && !accountState.messageLoading) {
-    loadMessages(accountState.selectedFriendId, {
-      silent: true,
-      markRead: friendThreadCanBeRead(accountState.selectedFriendId),
-    });
-  }
-}, 4000);
-accountState.adminMessageTimer = setInterval(() => {
-  loadAdminMessages({ silent: true, markRead: adminThreadCanBeRead() });
-}, 5000);
+if (registeredUser()) {
+  accountState.messageTimer = setInterval(() => {
+    if (accountState.selectedFriendId && !accountState.messageLoading) {
+      loadMessages(accountState.selectedFriendId, {
+        silent: true,
+        markRead: friendThreadCanBeRead(accountState.selectedFriendId),
+      });
+    }
+  }, 4000);
+  accountState.adminMessageTimer = setInterval(() => {
+    loadAdminMessages({ silent: true, markRead: adminThreadCanBeRead() });
+  }, 5000);
+}
 accountState.profileTimer = setInterval(() => loadAccountProfile({ silent: true }), 7000);
 accountState.presenceTimer = setInterval(() => touchAccountPresence(), 30000);
 document.addEventListener('visibilitychange', () => {

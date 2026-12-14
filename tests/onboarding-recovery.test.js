@@ -354,7 +354,7 @@ test('the setup preview highlights the form, resumes after reload and restores i
   }
 });
 
-test('both guest tours explain the bot, cube and optional score before local practice', () => {
+test('guest tours cover setup and practice without account, chat or voice controls', () => {
   for (const lang of ['ru', 'en']) {
     const page = createBrowser().openPage('/index.html', { id: 'guest', guest: true }, { lang });
     const titles = [];
@@ -370,6 +370,7 @@ test('both guest tours explain the bot, cube and optional score before local pra
       page.part('.onboarding-next').click();
     }
     assert.equal(titles.length, 11);
+    assert.doesNotMatch([...titles, ...copy].join(' '), /личный кабинет|чат|микрофон|голосовые|account|chat|microphone|voice messages/i);
     assert.match(copy[0], lang === 'ru' ? /длинные или короткие.*Продолжить/ : /long or short.*Continue/);
     assert.match(copy[1], lang === 'ru' ? /Войти.*В игре.*Смотреть/ : /Join.*In game.*Watch/);
     assert.match(copy[2], lang === 'ru' ? /С ботом.*По кнопке.*Старт/ : /the bot.*button.*Start/);
@@ -383,6 +384,53 @@ test('both guest tours explain the bot, cube and optional score before local pra
     assert.match(copy[10], lang === 'ru' ? /выберите её и нажмите на свой лоток/ : /select it and then click or tap your tray/);
     assert.deepEqual(page.visits, ['room.html?practice=1']);
   }
+});
+
+test('registered tours explain room chat and voice controls in both languages', () => {
+  for (const lang of ['ru', 'en']) {
+    const browser = createBrowser();
+    const settings = browser.openPage('/settings.html', account, { lang });
+    settings.launcher.click();
+    forwardTo(settings, lang === 'ru' ? 'Видимость рейтинга' : 'Rating visibility');
+    settings.part('.onboarding-next').click();
+    const page = browser.openPage('/index.html', account, { lang });
+    const chat = page.part('.onboarding-text').textContent;
+    page.part('.onboarding-next').click();
+    const voice = page.part('.onboarding-text').textContent;
+    assert.match(chat, lang === 'ru' ? /зарегистрированным игрокам.*«Чат» над доской.*значок диалога.*сверните/s : /registered players.*Chat above the board.*speech bubble.*full screen/s);
+    assert.match(chat, lang === 'ru' ? /Отправить.*Enter.*пробной партии чата нет/ : /Send.*Enter.*unavailable in practice/);
+    assert.match(voice, lang === 'ru'
+      ? /доступ к микрофону.*телефоне удерживайте.*Отпустите.*отправить.*компьютере.*кнопку с квадратом.*закройте чат.*не отпускайте/s
+      : /microphone access.*phone, hold.*Release to send.*computer.*red button.*close the chat.*keep holding/s);
+  }
+});
+
+test('room tips resume for registered players without opening chat or starting a recording', () => {
+  const browser = createBrowser();
+  const settings = browser.openPage('/settings.html');
+  settings.launcher.click();
+  forwardTo(settings, 'Видимость рейтинга');
+  settings.part('.onboarding-next').click();
+  assert.deepEqual(settings.visits, ['index.html']);
+  const chat = browser.openPage();
+  assert.equal(chat.part('.onboarding-title').textContent, 'Чат в игровой комнате');
+  assert.equal(chat.part('.onboarding-chat').hidden, false);
+  assert.equal(chat.part('.onboarding-spotlight').hidden, true);
+  chat.part('.onboarding-next').click();
+  assert.deepEqual(chat.visits, []);
+  const voice = browser.openPage('/index.html', account, { lang: 'en' });
+  assert.equal(voice.part('.onboarding-title').textContent, 'Voice messages');
+  assert.equal(voice.part('.onboarding-mic').hidden, false);
+  assert.equal(voice.part('.onboarding-chat').hidden, true);
+  voice.part('.onboarding-back').click();
+  assert.equal(voice.part('.onboarding-title').textContent, 'Game chat');
+  voice.part('.onboarding-next').click();
+  voice.part('.onboarding-next').click();
+  assert.equal(voice.part('.onboarding-guide').hidden, false);
+  assert.equal(voice.part('.onboarding-mic').hidden, true);
+  assert.equal(voice.part('.onboarding-title').textContent, 'Practice with a bot');
+  assert.deepEqual(voice.visits, []);
+  assert.doesNotMatch(source('onboarding.js'), /getUserMedia|MediaRecorder|sendChatMessage/);
 });
 
 test('both practice guides highlight the tray only after a legal selection and reset on undo', () => {

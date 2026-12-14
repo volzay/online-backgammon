@@ -78,6 +78,29 @@
   color: var(--accent);
 }
 
+.onboarding-guide[hidden] { display: none; }
+
+.onboarding-room-icon:not([hidden]) {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border-radius: var(--r-md);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.onboarding-room-icon svg {
+  width: 24px;
+  height: 24px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
 .onboarding-guide::before,
 .onboarding-guide::after {
   content: "";
@@ -119,6 +142,7 @@
 }
 
 .onboarding-text {
+  white-space: pre-line;
   margin: 14px 0 18px;
   color: var(--ink-2);
   font-size: 14px;

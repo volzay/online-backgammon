@@ -289,7 +289,7 @@
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11a9 9 0 1 1 2 7M3 5v6h6M12 7v5l3 2"/></svg>
           <span data-i18n="history_title">Ход партии</span>
         </button>
-        <button type="button" class="ghostbtn room-tool" data-room-tool="chat" data-regular-room aria-expanded="false" aria-controls="room-chat" data-i18n-title="chat_title">
+        <button type="button" class="ghostbtn room-tool" data-room-tool="chat" data-regular-room hidden aria-expanded="false" aria-controls="room-chat" data-i18n-title="chat_title">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M3 19.5 4.3 15A8 8 0 0 1 3 11c0-4.5 4-8 9-8s9 3.5 9 8-4 8-9 8c-1.6 0-3-.3-4.4-.9Z"/></svg>
           <span data-i18n="chat_title">Чат</span>
           <span class="room-unread" data-room-unread role="status" hidden></span>
@@ -821,18 +821,32 @@ const practiceRoom = chatUrl.search === '?practice=1';
 const chatRoomCode = practiceRoom ? '' : (chatUrl.searchParams.get('room') || '');
 const chatSpectator = chatUrl.searchParams.get('role') === 'spectator' || chatUrl.searchParams.get('spectator') === '1';
 const chatPlayerColor = chatUrl.searchParams.get('color') || (chatUrl.searchParams.get('guest') === '1' ? 'dark' : 'white');
-const chatRemote = chatUrl.searchParams.get('mode') === 'remote' && chatRoomCode;
+// The guest=1 URL parameter can also mean the second seat of a registered player.
+function registeredChatId() {
+  const user = window.NarduApp?.getUser?.();
+  return window.NarduApp?.isRegisteredUser?.(user) ? user.id : '';
+}
+
+let chatAccountId = registeredChatId();
+function canUseRoomChat() {
+  return !practiceRoom && !chatSpectator && Boolean(chatAccountId) && chatAccountId === registeredChatId();
+}
+
+const chatRemote = chatAccountId && chatUrl.searchParams.get('mode') === 'remote' && chatRoomCode;
 const CHAT_CLIENT_KEY = 'narduh-chat-client-id';
-let chatClientId = sessionStorage.getItem(CHAT_CLIENT_KEY);
+let chatClientId = '';
 let chatPollAfterId = 0;
 let chatSendPending = false;
 const chatSeenIds = new Set();
 let chatPollBusy = false;
 let chatPollTimer = null;
 const CHAT_BOTTOM_EPS = 18;
-if (!chatClientId) {
-  chatClientId = `chat-${Date.now()}-${Math.random().toString(16).slice(2)}`;
-  sessionStorage.setItem(CHAT_CLIENT_KEY, chatClientId);
+if (canUseRoomChat()) {
+  chatClientId = sessionStorage.getItem(CHAT_CLIENT_KEY);
+  if (!chatClientId) {
+    chatClientId = `chat-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+    sessionStorage.setItem(CHAT_CLIENT_KEY, chatClientId);
+  }
 }
 
 function chatUserName() {
@@ -961,7 +975,7 @@ function appendChatMessage(message) {
 }
 
 function appendChatMessages(messages, { advanceCursor = false } = {}) {
-  if (!stream || !Array.isArray(messages) || messages.length === 0) return;
+  if (!stream || !Array.isArray(messages) || messages.length === 0 || !canUseRoomChat()) return;
   const shouldStayAtBottom = chatNearBottom();
   const previousTop = stream.scrollTop;
   const fragment = document.createDocumentFragment();
@@ -988,9 +1002,7 @@ function appendChatMessages(messages, { advanceCursor = false } = {}) {
 }
 
 async function pollChat() {
-  // Spectators have read-only UI but no chat read permission. Polling here
-  // only produced avoidable denied requests while they watched the board.
-  if (!chatRemote || chatSpectator || chatPollBusy) return;
+  if (!chatRemote || chatPollBusy || !canUseRoomChat()) return;
   chatPollBusy = true;
   try {
     const data = await NarduRooms.listChatMessages(chatRoomCode, chatPollAfterId);
@@ -1003,7 +1015,7 @@ async function pollChat() {
 }
 
 async function sendChatPayload(payload, { clearInput = false } = {}) {
-  if (chatSpectator) return;
+  if (!canUseRoomChat()) return;
   if ((!payload?.text && payload?.kind !== 'voice') || chatSendPending) return;
   const message = {
     senderId: chatClientId,
@@ -1027,12 +1039,12 @@ async function sendChatPayload(payload, { clearInput = false } = {}) {
     const data = await NarduRooms.sendChatMessage(chatRoomCode, message);
     appendChatMessage(data.message);
   } catch {
+    if (!canUseRoomChat()) return;
     if (clearInput && !input.value) input.value = String(payload.text || '');
     input.placeholder = t('network_loss_text');
   } finally {
     chatSendPending = false;
-    sendBtn.disabled = false;
-    mic.disabled = false;
+    sendBtn.disabled = mic.disabled = !canUseRoomChat();
   }
 }
 
@@ -1104,15 +1116,13 @@ let pendingMicStopAfterStart = null;
 const mobileHoldToTalk = window.matchMedia?.('(pointer: coarse)')?.matches || false;
 const VOICE_MAX_BYTES = 4 * 1024 * 1024;
 
-if (chatSpectator) {
+function disableChatControls() {
   input.disabled = true;
   sendBtn.disabled = true;
   emojiBtn.disabled = true;
   mic.disabled = true;
-  input.placeholder = localStorage.getItem('narduh-lang') === 'en'
-    ? 'Spectator mode: chat is read-only'
-    : 'Режим зрителя: чат только для чтения';
 }
+if (!canUseRoomChat()) disableChatControls();
 
 function fmtRec(ms) {
   const s = Math.floor(ms / 1000);
@@ -1167,13 +1177,11 @@ function paintRecording(active) {
   chatWrap.classList.toggle('recording', active);
   mic.classList.toggle('recording', active);
   inputEl.placeholder = active ? t('recording') : (t('chat_ph') || 'Сообщение сопернику…');
-  inputEl.disabled = active;
-  emojiBtn.disabled = active;
-  sendBtn.disabled = active;
+  inputEl.disabled = emojiBtn.disabled = sendBtn.disabled = active || !canUseRoomChat();
 }
 
 async function startRec() {
-  if (recording || recStarting) return;
+  if (recording || recStarting || !canUseRoomChat()) return;
   recStarting = true;
   if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) {
     inputEl.placeholder = t('voice_unsupported');
@@ -1189,6 +1197,11 @@ async function startRec() {
         autoGainControl: true,
       },
     });
+    if (!canUseRoomChat()) {
+      recStream.getTracks().forEach(track => track.stop());
+      recStream = null;
+      return;
+    }
     recChunks = [];
     sendRecordingOnStop = true;
     const mimeType = bestAudioMimeType();
@@ -1212,7 +1225,7 @@ async function startRec() {
       recChunks = [];
       stream?.getTracks().forEach(track => track.stop());
 
-      if (!shouldSend || duration <= 300 || !chunks.length) return;
+      if (!shouldSend || duration <= 300 || !chunks.length || !canUseRoomChat()) return;
       const blob = new Blob(chunks, { type: audioContainerMime(recorderMime) });
       await sendVoiceBlob(blob, duration, recorderMime);
     });
@@ -2338,7 +2351,24 @@ let chatReadThrough = 0;
 try { chatReadThrough = Number(sessionStorage.getItem(chatReadKey)) || 0; } catch { /* Tab storage can be disabled. */ }
 let chatUnread = 0;
 let currentTool = null;
-if (chatSpectator) chatButton.hidden = true;
+chatButton.hidden = !canUseRoomChat();
+
+// A restored tab or a sign-out in another tab must not expose the previous player's chat.
+function checkRoomChatSession() {
+  if (chatButton.hidden || canUseRoomChat()) return;
+  chatAccountId = '';
+  clearInterval(chatPollTimer);
+  if (currentTool === chatButton) showRoomTool(null);
+  else if (recording || recStarting) stopMicPointer(false);
+  chatButton.hidden = true;
+  disableChatControls();
+  input.value = '';
+  stream.replaceChildren();
+}
+window.addEventListener('storage', event => {
+  if (event.key === null || event.key === 'narduh-user') checkRoomChatSession();
+});
+window.addEventListener('pageshow', checkRoomChatSession);
 
 function updateChatUnread() {
   if (!chatPanel.hidden && !document.hidden && chatNearBottom()) {
@@ -2374,6 +2404,7 @@ roomSheet.addEventListener?.('change', syncRoomSheet);
 
 function showRoomTool(button) {
   if (practiceRoom || button?.hidden || currentTool === button) return;
+  if (button === chatButton && !canUseRoomChat()) return;
   const previous = currentTool;
   currentTool = button;
   if (previous === chatButton) {

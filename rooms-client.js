@@ -450,6 +450,8 @@
     const guestHeaders = window.NarduApp?.guestRequestHeaders?.() || {};
     const response = await fetch(url, {
       ...options,
+      // Do not mix guest play with an account cookie left over in this browser.
+      ...(guestHeaders["X-Guest-Id"] ? { credentials: "omit" } : {}),
       headers: {
         ...(options.headers || {}),
         ...guestHeaders,
@@ -2378,13 +2380,24 @@
     };
   }
 
+  // The account can change in another tab while the room or session is loading.
+  function requireChatPlayer(expectedId) {
+    const user = window.NarduApp?.getUser?.();
+    if (!window.NarduApp?.isRegisteredUser?.(user) || (expectedId && user.id !== expectedId)) {
+      throw roomError("Чат доступен только зарегистрированным игрокам.", 403);
+    }
+    return user.id;
+  }
+
   async function listChatMessages(code, after = 0) {
+    const playerId = requireChatPlayer();
     const normalizedCode = normalizeCode(code);
     if (!configured()) {
       return apiJson(`/api/rooms/${encodeURIComponent(normalizedCode)}/chat?after=${Number(after || 0)}`);
     }
     const client = await supabase();
     const roomId = await roomIdForCode(normalizedCode);
+    requireChatPlayer(playerId);
     let query = client
       .from("room_messages")
       .select("id,sender_user_id,sender_name,color,kind,text,audio_data,mime_type,duration,created_at")
@@ -2393,11 +2406,13 @@
       .limit(100);
     if (Number(after) > 0) query = query.gt("id", Number(after));
     const { data, error } = await query;
+    requireChatPlayer(playerId);
     if (error) throw supabaseError(error, "Could not load chat.");
     return { messages: (data || []).map(row => ({ ...publicChatMessage(row), roomCode: normalizedCode })) };
   }
 
   async function sendChatMessage(code, message = {}) {
+    const playerId = requireChatPlayer();
     const normalizedCode = normalizeCode(code);
     if (!configured()) {
       return apiJson(`/api/rooms/${encodeURIComponent(normalizedCode)}/chat`, {
@@ -2406,7 +2421,9 @@
       });
     }
     const { client, authUser, profile } = await currentAuthContext();
+    requireChatPlayer(authUser.id);
     const roomId = await roomIdForCode(normalizedCode);
+    requireChatPlayer(playerId);
     const kind = message.kind === "voice" ? "voice" : (message.kind === "emoji" ? "emoji" : "text");
     const text = kind === "voice" ? "Голосовое сообщение" : String(message.text || "").replace(/\s+/g, " ").trim().slice(0, 300);
     const audioData = kind === "voice" ? String(message.audioData || "") : null;
@@ -2433,10 +2450,12 @@
       .single();
     let { data, error } = await insertMessage();
     if (error && /client_message_id/i.test(error.message || "")) {
+      requireChatPlayer(playerId);
       delete row.client_message_id;
       ({ data, error } = await insertMessage());
     }
     if (error?.code === "23505" && row.client_message_id) {
+      requireChatPlayer(playerId);
       const { data: existing, error: existingError } = await client
         .from("room_messages")
         .select("id,sender_user_id,sender_name,color,kind,text,audio_data,mime_type,duration,created_at")

@@ -21,6 +21,7 @@ function loadRooms({ configured, fetchImpl = fetch, client = null, user = null, 
       },
       NarduApp: {
         getUser: () => currentUser,
+        isRegisteredUser: user => Boolean(user?.id && !user.guest && !/^guest:/i.test(user.id)),
         guestRequestHeaders: () => currentUser.guest === true ? {
           "X-Guest-Id": TEST_GUEST_ID,
           "X-Guest-Proof": TEST_GUEST_PROOF,
@@ -77,6 +78,7 @@ test("API room reads, joins, presence, and spectator calls forward AbortSignal",
   assert.equal(requests.length, 5);
   assert.ok(requests.every(request => request.options.signal === controller.signal));
   assert.deepEqual(requests.map(request => request.options.method || "GET"), ["GET", "POST", "POST", "POST", "DELETE"]);
+  assert.ok(requests.every(request => request.options.credentials === "omit"));
   assert.ok(requests.every(request => request.options.headers["X-Guest-Id"] === TEST_GUEST_ID));
   assert.ok(requests.every(request => request.options.headers["X-Guest-Proof"] === TEST_GUEST_PROOF));
 });
@@ -365,4 +367,52 @@ test("profile heartbeats remain monotonic when an older request completes last",
   assert.equal(heartbeatCalls, 2);
   assert.equal(heartbeatFilters.length, 2);
   assert.equal(storedLastSeen, newestTimestamp, "the delayed older heartbeat must not roll presence back");
+});
+
+test("guests cannot read or send chat via the room client on either backend", async () => {
+  for (const configured of [false, true]) {
+    const rooms = loadRooms({ configured, fetchImpl: () => assert.fail("unexpected chat request") });
+    await assert.rejects(rooms.listChatMessages("ABCD-EFGH"), { status: 403 });
+    for (const kind of ["text", "emoji", "voice"]) {
+      await assert.rejects(rooms.sendChatMessage("ABCD-EFGH", { kind }), { status: 403 });
+    }
+  }
+});
+
+test("chat rechecks registration after room lookup before reading messages", async () => {
+  const user = { id: "player-1", name: "Player" };
+  const client = {
+    from(table) {
+      assert.equal(table, "rooms");
+      return {
+        select() { return this; },
+        eq() { return this; },
+        maybeSingle() {
+          Object.assign(user, { id: TEST_GUEST_ID, guest: true });
+          return { data: { id: "room-id" } };
+        },
+      };
+    },
+  };
+  const rooms = loadRooms({ configured: true, client, user });
+  await assert.rejects(rooms.listChatMessages("ABCD-EFGH"), { status: 403 });
+});
+
+test("registered players can use room chat without a rating or email", async () => {
+  const calls = [];
+  const rooms = loadRooms({
+    configured: false,
+    user: { id: "player-1", ratingEligible: false },
+    fetchImpl: async (url, options) => {
+      assert.notEqual(options.credentials, "omit");
+      calls.push([url, options.method || "GET"]);
+      return jsonResponse({ ok: true });
+    },
+  });
+  await rooms.listChatMessages("ABCD-EFGH", 1);
+  await rooms.sendChatMessage("ABCD-EFGH", { text: "hello" });
+  assert.deepEqual(calls, [
+    ["/api/rooms/ABCD-EFGH/chat?after=1", "GET"],
+    ["/api/rooms/ABCD-EFGH/chat", "POST"],
+  ]);
 });
