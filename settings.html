@@ -93,33 +93,31 @@
   }
 </style>
 </head>
-<body>
+<body class="account-page">
 
 <div class="app">
 
   <!-- TOP BAR -->
   <header class="topbar">
-    <a class="brand" href="index.html">
+    <a class="brand" href="index.html" aria-label="Нарды" data-i18n-aria="brand_name">
       <div class="brand-mark" data-i18n="brand_mark">Н</div>
       <div class="brand-text">
         <div class="name" data-i18n="brand_name">Нарды</div>
-        <div class="sub" data-i18n="brand_sub">длинные · короткие · онлайн</div>
       </div>
     </a>
     <nav class="topnav">
       <a class="navlink" href="index.html" data-i18n="nav_lobby">Лобби</a>
-      <a class="navlink active" href="settings.html" data-i18n="nav_account">Личный кабинет</a>
+      <a class="navlink active" href="settings.html" aria-current="page" data-i18n="nav_account">Личный кабинет</a>
     </nav>
-    <div class="spacer"></div>
     <button class="user-chip" data-go="settings.html">
       <div class="av" data-user-initial>A</div>
       <span class="nm" data-user-name>—</span>
       <span class="tier" data-user-tier>Bronze</span>
       <span class="rt" data-user-rating>—</span>
     </button>
-    <div class="theme-switch" role="tablist">
-      <button data-theme-set="day"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg><span data-i18n="day">День</span></button>
-      <button data-theme-set="night" class="active"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg><span data-i18n="night">Ночь</span></button>
+    <div class="theme-switch">
+      <button data-theme-set="day" aria-label="День" data-i18n-aria="day" title="День" data-i18n-title="day"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg><span data-i18n="day">День</span></button>
+      <button data-theme-set="night" aria-label="Ночь" data-i18n-aria="night" title="Ночь" data-i18n-title="night" class="active"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg><span data-i18n="night">Ночь</span></button>
     </div>
     <div class="theme-switch lang-switch">
       <button data-lang-set="ru" class="active"><span>RU</span></button>
@@ -533,6 +531,7 @@
 <script src="game-invitations.js"></script>
 <script src="fair-dice-crypto.js"></script>
 <script src="individual-opening.js"></script>
+<script src="doubling-cube.js"></script>
 <script src="fair-dice.js"></script>
 <script src="game-verifier.js"></script>
 <script src="roll-verification-ui.js"></script>
@@ -1011,6 +1010,7 @@ function localGames() {
     didWin: Boolean(item.didWin),
     mode: item.mode || '',
     resultType: item.resultType || '',
+    winner: item.winner || '',
     score: item.score || null,
     delta: Number(item.delta || 0),
     ratingAfter: item.ratingAfter,
@@ -1385,7 +1385,10 @@ function renderGames(games) {
   const tbody = document.getElementById('match-history-list');
   if (!tbody) return;
   const markup = games.slice(0, 50).map((game, index) => {
-    const score = game.score ? ` · ${Number(game.score.white || 0)}-${Number(game.score.dark || 0)}` : '';
+    const { reason, points } = NarduApp.gameResultSummary(game);
+    const score = points
+      ? ` <span title="${tr('game_award')}">${game.didWin ? points + '–0' : '0–' + points}</span>`
+      : '';
     const rating = game.ratingAfter ? `${game.ratingAfter} (${game.delta >= 0 ? '+' : ''}${game.delta || 0})` : '—';
     const key = escapeHtml(game.resultKey || '');
     const roomCode = accountGameContext(game).roomCode;
@@ -1400,7 +1403,7 @@ function renderGames(games) {
         <td class="game-opponent">${escapeHtml(localizedOpponentName(game.opponent))}
           ${roomCode ? `<span class="game-meta mono">${escapeHtml(roomCode)}</span>` : ''}</td>
         <td class="game-result"><span class="result-pill ${game.didWin ? 'win' : 'loss'}">${resultText(game)}</span>${score}</td>
-        <td class="game-type">${resultTypeText(game.resultType)}</td>
+        <td class="game-type">${reason || resultTypeText(game.resultType)}</td>
         <td class="game-rating mono" data-label="${tr('rating', 'Рейтинг')}">${escapeHtml(rating)}</td>
         <td class="game-buttons"><div class="game-actions">
           <button class="ghostbtn tiny" type="button" data-copy-account-game="${index}">${tr('copy', 'Копировать')}</button>${verify}
@@ -1417,23 +1420,23 @@ function renderGames(games) {
 }
 
 function gameExportText(game = {}) {
-  const score = game.score
-    ? `${Number(game.score.white || 0)}-${Number(game.score.dark || 0)}`
-    : '-';
+  const { winner, reason, points } = NarduApp.gameResultSummary(game);
+  const pips = [game.score?.white, game.score?.dark];
   const rating = game.ratingAfter
     ? `${game.ratingAfter} (${game.delta >= 0 ? '+' : ''}${game.delta || 0})`
     : '-';
-  const winner = game.winner ? colorLabel(game.winner) : '-';
   const lines = [
     `${tr('game', 'Партия')}: ${game.resultKey || '-'}`,
     `${tr('date', 'Дата')}: ${game.at || (game.ts ? new Date(Number(game.ts)).toISOString() : '-')}`,
     `${tr('opponent', 'Соперник')}: ${localizedOpponentName(game.opponent) || '-'}`,
     `${tr('result', 'Результат')}: ${resultText(game)}`,
-    `${tr('type', 'Тип')}: ${resultTypeText(game.resultType)}`,
-    `${tr('score', 'Счёт')}: ${score}`,
+    `${tr('type', 'Тип')}: ${reason || resultTypeText(game.resultType)}`,
+    points ? `${tr('game_award')}: ${game.didWin ? points + '–0' : '0–' + points}` : '',
+    pips.every(Number.isSafeInteger) && pips.some(n => n > 0)
+      ? `${tr('game_pips')}: ${pips.join('–')}` : '',
     `${tr('rating', 'Рейтинг')}: ${rating}`,
     `${tr('mode', 'Режим')}: ${game.mode || '-'}`,
-    `${tr('winner', 'Победитель')}: ${winner}`,
+    `${tr('winner', 'Победитель')}: ${winner ? colorLabel(winner) : '-'}`,
     game.roomCode || game.score?.roomCode ? `${tr('room_code', 'Комната')}: ${game.roomCode || game.score.roomCode}` : '',
     '',
     tr('match_log', 'Ход партии').toUpperCase(),
@@ -1459,6 +1462,10 @@ function colorLabel(color) {
 function historyText(item = {}) {
   if (item.adminClosed) return `${tr('admin_closed', 'Закрыто администратором')}: ${item.reason || '-'}`;
   if (item.networkLoss) return `${tr('network_loss', 'Соединение потеряно')}: ${colorLabel(item.color)}`;
+  if (item.cubeAction) {
+    const action = { offer: 'cube_offered', take: 'cube_taken', drop: 'cube_declined' }[item.cubeAction];
+    if (action) return `${colorLabel(item.color)} ${tr(action)} · ×${item.value}`;
+  }
   if (item.resign) return `${colorLabel(item.color)} ${tr('resigned', 'сдались')}`;
   if (item.leave) return `${colorLabel(item.color)} ${tr('left_game', 'покинули игру')}`;
   if (item.opening) return tr('opening_roll', 'Стартовый бросок');

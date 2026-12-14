@@ -12,6 +12,8 @@
 <link rel="stylesheet" href="onboarding.css" />
 <style>
   html.auth-pending body { visibility: hidden; }
+  .game-room .player-row .name { min-width: 0; overflow-wrap: anywhere; }
+  .game-room .player .meta > span { white-space: nowrap; }
   [data-direct-game-invitation] [data-wait-share] { display: none; }
 </style>
 <script>
@@ -84,10 +86,10 @@
     <div class="spacer"></div>
 
     <div class="user-chip" title="Профиль" data-i18n-title="profile">
-      <div class="av" data-user-initial>A</div>
-      <span class="nm" data-user-name>abuabu</span>
-      <span class="tier" data-user-tier>Bronze</span>
-      <span class="rt" data-user-rating>1038</span>
+      <div class="av" data-user-initial>—</div>
+      <span class="nm" data-user-name>—</span>
+      <span class="tier" data-user-tier>—</span>
+      <span class="rt" data-user-rating>—</span>
     </div>
 
     <!-- THEME SWITCH -->
@@ -127,7 +129,7 @@
         <b data-i18n="crumb_room">Комната</b>
         <span class="code">—</span>
       </div>
-      <h1><span data-you-name>abuabu</span> <em data-i18n="vs">против</em> <span data-opp-name>Бот лёгкий</span></h1>
+      <h1><span data-you-name>—</span> <em data-i18n="vs">против</em> <span data-opp-name>—</span></h1>
     </div>
 
     <div class="room-toolbar">
@@ -204,14 +206,14 @@
 
       <div class="player dark">
         <div class="player-row">
-          <div class="av"><span data-i18n="bot_initial">Б</span><span class="dot"></span></div>
+          <div class="av"><span data-opp-initial>–</span><span class="dot"></span></div>
           <div style="flex:1; min-width:0;">
             <div class="row" style="justify-content: space-between;">
-              <div class="name" data-opp-name>Бот лёгкий</div>
+              <div class="name" data-opp-name>—</div>
             </div>
             <div class="meta">
-              <span class="tier-pill muted" data-i18n="unrated">Без рейтинга</span>
-              <span data-i18n="side_dark">Тёмные</span>
+              <span class="tier-pill" data-opp-tier hidden></span>
+              <span data-opp-side></span>
             </div>
           </div>
         </div>
@@ -237,15 +239,15 @@
 
       <div class="player white active">
         <div class="player-row">
-          <div class="av">A<span class="dot"></span></div>
+          <div class="av"><span data-you-initial>–</span><span class="dot"></span></div>
           <div style="flex:1; min-width:0;">
             <div class="row" style="justify-content: space-between;">
-              <div class="name" data-you-name>abuabu</div>
+              <div class="name" data-you-name>—</div>
               <div class="turn-banner"><span class="pulse-dot"></span><span data-i18n="your_turn">Ваш ход</span></div>
             </div>
             <div class="meta">
-              <span class="tier-pill bronze">Bronze</span>
-              <span><span data-i18n="side_white">Белые</span> · 1038</span>
+              <span class="tier-pill" data-you-tier hidden></span>
+              <span data-you-side></span>
             </div>
           </div>
         </div>

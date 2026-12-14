@@ -141,3 +141,31 @@ test('destructive account dialog explains impact and initially focuses cancel', 
   assert.match(settings, /id="delete-account-description"[\s\S]*?data-i18n="delete_account_irreversible"/);
   assert.match(settings, /function openDeleteAccountModal\(\)[\s\S]*?getElementById\('delete-account-cancel'\)\?\.focus\(\)/);
 });
+
+test('theme buttons retain translated accessible names when mobile CSS hides their text', () => {
+  for (const page of ['index.html', 'settings.html']) {
+    const header = read(page).match(/<header\b[^>]*>[\s\S]*?<\/header>/)[0];
+    for (const theme of ['day', 'night']) {
+      const button = header.match(new RegExp('<button\\b[^>]*data-theme-set="' + theme + '"[^>]*>'))?.[0];
+      assert.ok(button, page + ' ' + theme);
+      assert.match(button, /aria-label="[^"]+"/);
+      assert.ok(button.includes('data-i18n-aria="' + theme + '"'), page + ' ' + theme);
+    }
+  }
+});
+
+test('the compact profile header keeps player data and the return to lobby available', () => {
+  const account = read('settings.html');
+  const header = account.match(/<header\b[^>]*>[\s\S]*?<\/header>/)[0];
+  assert.match(header, /<a class="brand"[^>]*href="index\.html"[^>]*data-i18n-aria="brand_name"/);
+  assert.match(header, /<a [^>]*href="index\.html"[^>]*data-i18n="nav_lobby"/);
+  for (const attribute of ['data-user-initial', 'data-user-name', 'data-user-rating', 'data-user-tier',
+    'data-lang-set="ru"', 'data-lang-set="en"', 'data-sound-toggle']) {
+    assert.ok(header.includes(attribute), attribute);
+  }
+  assert.match(account, /<button [^>]*data-onboarding-start/);
+  const css = read('styles.css');
+  assert.match(css, /\.account-page \.brand\s*\{[^}]*color:\s*var\(--ink\)/);
+  assert.match(css, /\.account-page \.user-chip \.nm\s*\{[^}]*overflow-wrap:\s*anywhere/);
+  assert.match(css, /\.account-page \.topbar \.user-chip \.rt\s*\{[^}]*display:\s*block/);
+});

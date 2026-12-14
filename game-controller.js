@@ -21,6 +21,8 @@ window.NarduController = (function () {
   let viewColor = 'white';
   let opponentName = 'Easy bot';
   let opponentRating = 900;
+  // Display only. Never publish card data in game state or use it for scoring.
+  let cardRoom = null;
   let botDifficulty = 'easy';
   let variant = 'long';
   let pending = null;            /* { from } — currently selected source point */
@@ -191,7 +193,7 @@ window.NarduController = (function () {
       cube_wait: 'Соперник решает, принять ли куб удвоения', cube_prompt: 'Соперник предлагает куб удвоения',
       cube_points: 'Очки', cube_stake: 'Ставка', cube_crawford: 'Кроуфорд: куб недоступен в этой партии',
       cube_owner: 'Владелец куба', cube_center: 'Куб в центре', cube_before_roll: 'Предложите удвоение или бросьте кубики',
-      match_to: 'До {target} очков', match_finished: 'Матч завершён: {white}–{dark}',
+      match_finished: 'Матч завершён: {white}–{dark}',
       cube_dead: 'Удвоение недоступно: ставки {value} уже достаточно для победы в матче до {target} очков.',
 
       bot_easy: 'Бот лёгкий',
@@ -225,6 +227,8 @@ window.NarduController = (function () {
       opening_tie: 'Выпало поровну. Каждый игрок бросает свой кубик ещё раз',
       opening_press_own_die: 'Нажмите «Бросить свой кубик» под доской',
       opening_press_dice: 'Нажмите «Бросить кубики» под доской',
+      opening_wait_host: 'Ждём броска создателя комнаты',
+      bot_initial: 'Б',
       roll_dice_busy: 'Бросаем…',
       room_settings_failed: 'Не удалось загрузить настройки партии',
       retry_settings: 'Повторить',
@@ -296,6 +300,7 @@ window.NarduController = (function () {
       win: 'Победа!',
       lose: 'Поражение',
       pips_done: '{pips} пипов пройдено',
+      point_one: 'очко', point_few: 'очка', point_many: 'очков', point_other: 'очка',
     },
     en: {
       doubling_cube: 'Doubling cube', cube_off: 'Without cube', cube_on: 'With cube',
@@ -304,7 +309,7 @@ window.NarduController = (function () {
       cube_wait: 'Your opponent is deciding whether to accept the cube', cube_prompt: 'Your opponent offers a double',
       cube_points: 'Points', cube_stake: 'Stake', cube_crawford: 'Crawford: no doubling in this game',
       cube_owner: 'Cube owner', cube_center: 'Centered cube', cube_before_roll: 'Offer a double or roll the dice',
-      match_to: 'To {target} points', match_finished: 'Match completed: {white}–{dark}',
+      match_finished: 'Match completed: {white}–{dark}',
       cube_dead: 'Doubling is unavailable: the current stake of {value} already suffices to win this match to {target}.',
 
       bot_easy: 'Easy bot',
@@ -338,6 +343,8 @@ window.NarduController = (function () {
       opening_tie: 'A tie. Each player rolls their own die again',
       opening_press_own_die: 'Press “Roll my die” below the board',
       opening_press_dice: 'Press “Roll dice” below the board',
+      opening_wait_host: 'Waiting for the host to roll',
+      bot_initial: 'B',
       roll_dice_busy: 'Rolling…',
       room_settings_failed: 'Could not load match settings',
       retry_settings: 'Retry',
@@ -409,6 +416,7 @@ window.NarduController = (function () {
       win: 'Victory!',
       lose: 'Defeat',
       pips_done: '{pips} pips moved',
+      point_one: 'point', point_other: 'points',
     },
   };
   const NAME_KEYS = {
@@ -1018,6 +1026,7 @@ window.NarduController = (function () {
     mode = practiceMode ? 'bot' : opts.mode || url.searchParams.get('mode') || 'bot';
     const roomCode = practiceMode ? '' : opts.roomCode || url.searchParams.get('room') || url.searchParams.get('game') || '';
     spectatorMode = !practiceMode && Boolean(opts.spectator || url.searchParams.get('role') === 'spectator' || url.searchParams.get('spectator') === '1');
+    if (!freshGame || mode !== 'remote' || remoteCode !== roomCode) cardRoom = null;
     const waitingForOpponent = !practiceMode && (opts.waiting || url.searchParams.get('waiting') === '1');
     opponentName = opts.opponent || url.searchParams.get('opp') || (waitingForOpponent ? tr('waiting_opponent') : (mode === 'bot' ? tr('bot_hard') : tr('opponent')));
     opponentRating = Number(opts.opponentRating || url.searchParams.get('oppR') || (mode === 'bot' ? 1500 : 900));
@@ -1167,7 +1176,6 @@ window.NarduController = (function () {
     botAnalysisRestorePending = shouldRestoreBotAnalysis;
     undoStack = [];
 
-    paintOpponent();
     startStatTimer();
     render();
     preloadWildbgForHardShortBot();
@@ -1222,6 +1230,7 @@ window.NarduController = (function () {
       const { room } = await window.NarduRooms.getRoom(code);
       if (!room) throw new Error('Room settings unavailable');
       if (generation !== botAnalysisStartupGeneration || code !== remoteCode) return;
+      cardRoom = room.code?.toUpperCase() === code.toUpperCase() ? room : null;
       roomDiceRollMode = room.rollMode === 'manual' ? 'manual' : 'auto';
       state.diceRollMode = roomDiceRollMode;
       if (!room.gameInitialized && state.phase === 'opening') state.matchScore = normalizedMatchScore({ ...state.matchScore, target: room.matchTarget });
@@ -1705,12 +1714,6 @@ window.NarduController = (function () {
     return true;
   }
 
-  function paintOpponent() {
-    document.querySelectorAll('[data-opp-name]').forEach(el => el.textContent = localizedName(opponentName));
-    const user = window.NarduApp?.getUser?.();
-    document.querySelectorAll('[data-you-name]').forEach(el => el.textContent = user?.name || tr('guest'));
-  }
-
   /* ── re-render orchestration ──────────────── */
   function render({ diceTransition = false } = {}) {
     if (diceTransition) {
@@ -1724,7 +1727,6 @@ window.NarduController = (function () {
     }
     clearStaleDragClones();
     if (onRender) onRender();
-    paintOpponent();
     renderDice();
     renderBoardDice();
     renderTurn();
@@ -2967,13 +2969,8 @@ window.NarduController = (function () {
     }
 
     if (state.phase === 'opening' || state.phase === 'opening-result') {
-      if(state.phase==='opening'&&window.NarduIndividualOpening?.uses(state)){
-        const p=window.NarduIndividualOpening.sources(state);
-        addDiceMessage(row,tr(p.length&&p.length%2===0?'opening_tie':window.NarduIndividualOpening.canRoll(state,playerColor)?'opening_roll_own_die':'opening_wait_other_die'));
-        return;
-      }
       if (state.phase === 'opening') {
-        addDiceMessage(row, tr(canManualRoll() ? 'dice_manual_roll' : 'dice_opening_board'));
+        addDiceMessage(row, tr(openingPrompt().hint));
       } else if (isRolling) {
         addDiceMessage(row, tr('dice_opening_rolling'));
       } else if (state.turn && !isMyTurn()) {
@@ -3128,13 +3125,8 @@ window.NarduController = (function () {
       };
     }
     if (state.phase === 'opening') {
-      if(manualRollMode()&&!spectatorMode&&!isRolling){
-        const individual=window.NarduIndividualOpening?.uses(state);
-        return {text:tr(individual
-          ?window.NarduIndividualOpening.canRoll(state,playerColor)?'opening_press_own_die':'opening_wait_other_die'
-          :'opening_press_dice'),tone:individual&&window.NarduIndividualOpening.canRoll(state,playerColor)?'active':'waiting'};
-      }
-      return { text: tr('turn_opening'), tone: 'waiting' };
+      const prompt = openingPrompt();
+      return { text: tr(prompt.banner), tone: prompt.active ? 'active' : 'waiting' };
     }
 
     const activeName = state.turn === 'white' || state.turn === 'dark'
@@ -3199,20 +3191,52 @@ window.NarduController = (function () {
   }
 
   function paintPlayerSideLabels(opponentColor) {
-    const user = window.NarduApp?.getUser?.();
-    const myMeta = document.querySelector('.player.white .meta span:last-child');
-    const oppMeta = document.querySelector('.player.dark .meta span:last-child');
-    if (myMeta) myMeta.textContent = practiceMode ? sideName(playerColor)
-      : `${sideName(playerColor)} · ${window.NarduApp?.formatRating?.(user) || '—'}`;
-    if (oppMeta) oppMeta.textContent = sideName(opponentColor);
-    if (practiceMode) {
-      const tier = document.querySelector('.player.white .meta .tier-pill');
-      if (tier) {
-        tier.classList.remove('bronze');
-        tier.classList.add('muted');
-        tier.textContent = tr('unrated');
-      }
+    const app = window.NarduApp;
+    const user = app?.getUser?.();
+    const rated = !practiceMode && app?.isRatedUser?.(user);
+    const me = spectatorMode ? remotePlayerCard(playerColor) : {
+      name: user?.name || user?.nickname || tr('guest'),
+      rating: rated ? user.rating : null,
+      unrated: !rated,
+    };
+    let other;
+    if (state.phase === 'waiting') {
+      other = { name: tr('waiting_opponent'), initial: '–' };
+    } else if (mode === 'remote') {
+      other = remotePlayerCard(opponentColor);
+    } else {
+      other = { name: localizedName(opponentName), initial: mode === 'bot' ? tr('bot_initial') : null, unrated: true };
     }
+    paintPlayerCard('you', playerColor, me);
+    paintPlayerCard('opp', opponentColor, other);
+  }
+
+  function remotePlayerCard(color) {
+    // The guest seat may be occupied by a registered player. Only the public
+    // room response can supply their visible rating, never the URL's oppR.
+    const role = color === 'white' ? 'host' : 'guest';
+    const name = cardRoom?.[`${role}Name`] || (spectatorMode ? turnName(color) : localizedName(opponentName));
+    const registered = cardRoom?.[`${role}Registered`];
+    const visible = registered === true && cardRoom[`${role}RatingEligible`] !== false;
+    return { name, rating: visible ? cardRoom[`${role}Rating`] : null, unrated: registered === false };
+  }
+
+  function paintPlayerCard(slot, color, { name, initial, rating, unrated }) {
+    const visible = Number.isFinite(rating) && rating > 0;
+    const tier = visible ? window.NarduApp?.ratingTierFor?.(rating) : null;
+    document.querySelectorAll(`[data-${slot}-name]`).forEach(el => {
+      if (el.textContent !== name) el.textContent = name;
+    });
+    const avatar = document.querySelector(`[data-${slot}-initial]`);
+    if (avatar) avatar.textContent = initial || Array.from(String(name).trim())[0]?.toUpperCase() || '?';
+    const pill = document.querySelector(`[data-${slot}-tier]`);
+    if (pill) {
+      pill.hidden = !tier && !unrated;
+      pill.className = 'tier-pill ' + (tier?.toLowerCase() || 'muted');
+      pill.textContent = tier ? window.NarduApp.tierLabel(tier) : unrated ? tr('unrated') : '';
+    }
+    const side = document.querySelector(`[data-${slot}-side]`);
+    if (side) side.textContent = visible ? `${sideName(color)} · ${rating}` : sideName(color);
   }
 
   function startStatTimer() {
@@ -3225,7 +3249,11 @@ window.NarduController = (function () {
     syncTurnClock();
     const score = normalizedMatchScore(state.matchScore);
     const pill = document.querySelector('[data-match-target]');
-    if (pill) { pill.hidden = practiceMode || score.target < 0; pill.textContent = tr('match_to', { target: score.target }); }
+    if (pill) {
+      pill.hidden = practiceMode || score.target < 0;
+      const label = pill.hidden ? '' : window.NarduApp.formatMatchTarget(score.target);
+      if (pill.textContent !== label) pill.textContent = label;
+    }
     const opponentColor = playerColor === 'white' ? 'dark' : 'white';
     paintCardStats('.player.white', playerColor);
     paintCardStats('.player.dark', opponentColor);
@@ -3972,6 +4000,29 @@ window.NarduController = (function () {
       return mode !== 'remote' || isRemoteHost();
     }
     return state.phase === 'roll' && isMyTurn();
+  }
+
+  // The banner and the hint below the board follow the button's actual
+  // availability. Legacy shared rolls and individual dice have different owners.
+  function openingPrompt() {
+    const waiting = { banner: 'turn_opening', hint: 'dice_opening_board' };
+    if (roomSettingsPending) return { ...waiting, banner: roomSettingsError ? 'room_settings_failed' : 'preparing' };
+    if (!manualRollMode() || spectatorMode || isRolling) return waiting;
+    const individual = window.NarduIndividualOpening;
+    if (individual?.uses(state)) {
+      if (!individual.canRoll(state, playerColor)) {
+        return { banner: 'opening_wait_other_die', hint: 'opening_wait_other_die' };
+      }
+      if (!canManualRoll()) return waiting;
+      const count = individual.sources(state).length;
+      return { banner: 'opening_press_own_die', active: true,
+        hint: count && count % 2 === 0 ? 'opening_tie' : 'opening_roll_own_die' };
+    }
+    if (mode === 'remote' && !isRemoteHost()) {
+      return { banner: 'opening_wait_host', hint: 'opening_wait_host' };
+    }
+    if (!canManualRoll()) return waiting;
+    return { banner: 'opening_press_dice', hint: 'dice_manual_roll', active: true };
   }
 
   function renderRollButton() {
@@ -6780,14 +6831,18 @@ window.NarduController = (function () {
     const headline = mode === 'hotseat'
       ? (state.winner === 'white' ? tr('white_won') : tr('dark_won'))
       : (didWin ? tr('win') : tr('lose'));
-    const subline = mode === 'hotseat'
-      ? tr('pips_done', { pips: state.score[state.winner] })
-      : `vs ${localizedName(opponentName)} · ${state.score.white}–${state.score.dark}`;
+    const { points, reason } = window.NarduApp?.gameResultSummary?.(state) || {};
+    const subline = [
+      mode === 'hotseat' ? '' : `${tr('opponent')} — ${localizedName(opponentName)}`,
+      reason || resultLabel,
+    ].filter(Boolean).join(' · ');
     const match = normalizedMatchScore(state.matchScore);
     const matchFinished = match.target > 0 && Math.max(match.white, match.dark) >= match.target;
-    const resultBlock = (matchFinished ? `<div class="go-result">${tr('match_finished', match)}</div>` : '')
-      + (resultLabel ? `<div class="go-result">${resultLabel}</div>` : '')
-      + (window.NarduCube?.uses(state) ? `<div class="go-result">${tr('cube_stake')}: ×${state.cube.value} · +${window.NarduCube.points(state)} ${tr('cube_points').toLowerCase()}</div>` : '');
+    const recipient = mode === 'hotseat' ? sideName(state.winner) : tr(didWin ? 'you' : 'opponent');
+    const award = points ? `${recipient} — ${points} ${tr('point_' + new Intl.PluralRules(lang()).select(points))}` : '';
+    const stake = window.NarduCube?.uses(state) && points ? `${tr('cube_stake')} ×${state.cube.value}` : '';
+    const resultBlock = [matchFinished ? tr('match_finished', match) : '', [stake, award].filter(Boolean).join(' · ')]
+      .filter(Boolean).map(label => `<div><div class="go-result">${label}</div></div>`).join('');
     const ratingBlock = (rating?.rating !== null && rating?.rating !== undefined) ? `
       <div class="go-rating">
         <span class="go-r-num">${rating.rating}</span>
@@ -6799,7 +6854,7 @@ window.NarduController = (function () {
       <div class="go-card">
         <div class="go-emoji">${mode === 'hotseat' ? '🎲' : (didWin ? '🏆' : '×')}</div>
         <h2 class="go-title">${headline}</h2>
-        <p class="go-sub">${subline}</p>
+        <p class="go-sub">${subline.replace(/[&<>"']/g, escapeHtml)}</p>
         ${gameOverNoticeBlock()}
         ${resultBlock}
         ${ratingBlock}
