@@ -550,6 +550,7 @@ Object.assign(NarduApp.dicts.en, {
 document.querySelector('.settings-main')?.prepend(document.getElementById('account'));
 
 const accountState = {
+  session: null,
   profile: null,
   selectedFriendId: null,
   messageTimer: null,
@@ -575,6 +576,12 @@ function registeredUser() {
   return NarduApp.isRegisteredUser();
 }
 
+// Ignore late responses even if the same player signed out and back in.
+function isActiveSession(session) {
+  const user = currentUser();
+  return session === accountState.session && session?.id === user.id && NarduApp.isRegisteredUser(user);
+}
+
 function accountQuery() {
   const user = currentUser();
   return new URLSearchParams({
@@ -585,7 +592,8 @@ function accountQuery() {
 }
 
 async function accountApi(path, options = {}) {
-  if (!registeredUser()) throw new Error(tr('account_login_again', 'Войдите в аккаунт заново.'));
+  const session = accountState.session;
+  if (!isActiveSession(session)) throw new Error(tr('account_login_again', 'Войдите в аккаунт заново.'));
   const response = await fetch(path, {
     ...options,
     headers: {
@@ -594,6 +602,7 @@ async function accountApi(path, options = {}) {
     },
   });
   const data = await response.json().catch(() => ({}));
+  if (!isActiveSession(session)) throw new Error(tr('account_login_again', 'Войдите в аккаунт заново.'));
   if (!response.ok) {
     const error = new Error(NarduApp.translateServerMessage(data.error || 'Ошибка аккаунта.'));
     error.status = response.status;
@@ -1097,11 +1106,12 @@ async function loadAccountProfile({ silent = false } = {}) {
     return;
   }
 
+  const session = accountState.session;
   try {
     const data = supabaseAccountMode()
       ? await supabaseAccountProfile()
       : await accountApi(`/api/account/profile?${accountQuery()}`);
-    if (!registeredUser() || data.user.id !== currentUser().id) return;
+    if (!isActiveSession(session) || data.user.id !== session.id) return;
     const localHistory = currentUser().history || [];
     const nextUser = { ...currentUser(), ...data.user, history: data.games || localHistory };
     NarduApp.setUser(nextUser);
@@ -1114,6 +1124,7 @@ async function loadAccountProfile({ silent = false } = {}) {
     renderAccount();
     await loadAdminMessages({ silent: true, markRead: adminThreadCanBeRead() });
   } catch (err) {
+    if (!isActiveSession(session)) return;
     // A transient Supabase/read failure must not make friends or history vanish.
     if (!accountState.profile) accountState.profile = fallbackProfile();
     showAccountNotice(err.message || tr('account_profile_load_failed', 'Не удалось загрузить профиль. Показаны локальные данные.'), 'warn');
@@ -1271,6 +1282,7 @@ async function updateSupabaseReadBatches(ids, updateBatch, batchSize = 100) {
 
 async function loadAdminMessages({ silent = false, markRead = false } = {}) {
   if (!registeredUser() || !supabaseAccountMode()) return;
+  const session = accountState.session;
   try {
     const { client, profile } = await supabaseAccountContext();
     const fields = 'id,admin_user_id,player_user_id,direction,subject,text,read_at,created_at';
@@ -1289,7 +1301,7 @@ async function loadAdminMessages({ silent = false, markRead = false } = {}) {
       .is('read_at', null)
       .order('created_at', { ascending: false })
       .range(from, to));
-    if (!registeredUser()) return;
+    if (!isActiveSession(session)) return;
     accountState.adminMessages = mergeMessageRows(recentMessages, unreadMessages);
     const latestAdminMessage = [...accountState.adminMessages].reverse().find(message => message.direction === 'admin');
     accountState.adminMessageAdminId = latestAdminMessage?.admin_user_id || accountState.adminMessageAdminId;
@@ -1304,6 +1316,7 @@ async function loadAdminMessages({ silent = false, markRead = false } = {}) {
         .eq('player_user_id', profile.id)
         .eq('direction', 'admin')
         .in('id', ids));
+      if (!isActiveSession(session)) return;
       if (markReadError) {
         console.warn('Could not mark administration messages read', markReadError.message || markReadError);
         return;
@@ -1317,7 +1330,7 @@ async function loadAdminMessages({ silent = false, markRead = false } = {}) {
       }));
     }
   } catch (error) {
-    if (!silent) flash(error.message || tr('admin_messages_load_failed', 'Не удалось загрузить сообщения администрации'));
+    if (isActiveSession(session) && !silent) flash(error.message || tr('admin_messages_load_failed', 'Не удалось загрузить сообщения администрации'));
   }
 }
 
@@ -1356,7 +1369,8 @@ function renderAdminMessages() {
 
 async function sendAdminReply(event) {
   event.preventDefault();
-  if (!registeredUser() || !accountState.adminMessageAdminId || accountState.adminMessageSending) return;
+  const session = accountState.session;
+  if (!isActiveSession(session) || !accountState.adminMessageAdminId || accountState.adminMessageSending) return;
   const input = document.getElementById('admin-message-input');
   const text = input.value.trim();
   if (!text) return;
@@ -1364,19 +1378,23 @@ async function sendAdminReply(event) {
   renderAdminMessages();
   try {
     const { client } = await supabaseAccountContext();
+    if (!isActiveSession(session)) return;
     const { error } = await client.rpc('player_reply_to_admin', {
       target_admin_id: accountState.adminMessageAdminId,
       message_text: text,
       p_client_message_id: newChatMessageId('admin-reply'),
     });
+    if (!isActiveSession(session)) return;
     if (error) throw error;
     input.value = '';
     await loadAdminMessages();
   } catch (error) {
-    flash(error.message || tr('message_send_failed', 'Не удалось отправить сообщение'));
+    if (isActiveSession(session)) flash(error.message || tr('message_send_failed', 'Не удалось отправить сообщение'));
   } finally {
-    accountState.adminMessageSending = false;
-    renderAdminMessages();
+    if (isActiveSession(session)) {
+      accountState.adminMessageSending = false;
+      renderAdminMessages();
+    }
   }
 }
 
@@ -1697,7 +1715,8 @@ function friendThreadCanBeRead(friendId) {
 }
 
 async function loadMessages(friendId, { silent = false, markRead = false } = {}) {
-  if (!registeredUser() || !friendId) return;
+  const session = accountState.session;
+  if (!isActiveSession(session) || !friendId) return;
   if (accountState.selectedFriendId !== friendId) return;
   const friend = (accountState.profile?.friends || []).find(item => item.id === friendId);
   if (!friend) return;
@@ -1709,7 +1728,7 @@ async function loadMessages(friendId, { silent = false, markRead = false } = {})
     const data = supabaseAccountMode()
       ? await loadSupabaseMessages(friendId)
       : await accountApi(`/api/account/messages?${accountQuery()}&friendId=${encodeURIComponent(friendId)}`);
-    if (!registeredUser() || requestId !== accountState.messageRequestId || accountState.selectedFriendId !== friendId) return;
+    if (!isActiveSession(session) || requestId !== accountState.messageRequestId || accountState.selectedFriendId !== friendId) return;
     renderMessages(data.messages || []);
     if (markRead && friendThreadCanBeRead(friendId)) {
       if (supabaseAccountMode()) {
@@ -1723,11 +1742,11 @@ async function loadMessages(friendId, { silent = false, markRead = false } = {})
             friendId,
           }),
         });
-        clearFriendUnread(friendId);
+        if (isActiveSession(session)) clearFriendUnread(friendId);
       }
     }
   } catch (err) {
-    if (!registeredUser() || requestId !== accountState.messageRequestId || accountState.selectedFriendId !== friendId) return;
+    if (!isActiveSession(session) || requestId !== accountState.messageRequestId || accountState.selectedFriendId !== friendId) return;
     if (!silent) flash(err.message || tr('messages_load_failed', 'Не удалось загрузить сообщения'));
   } finally {
     if (requestId === accountState.messageRequestId) accountState.messageLoading = false;
@@ -1772,6 +1791,7 @@ async function loadSupabaseMessages(friendId) {
 
 async function markSupabaseFriendMessagesRead(friendId, unreadIds) {
   if (!unreadIds.length) return true;
+  const session = accountState.session;
   const { client, profile } = await supabaseAccountContext();
   const readAt = new Date().toISOString();
   const error = await updateSupabaseReadBatches(unreadIds, ids => client
@@ -1783,7 +1803,7 @@ async function markSupabaseFriendMessagesRead(friendId, unreadIds) {
     console.warn('Could not mark friend messages read', error.message || error);
     return false;
   }
-  clearFriendUnread(friendId, unreadIds.length);
+  if (isActiveSession(session)) clearFriendUnread(friendId, unreadIds.length);
   return true;
 }
 
@@ -2044,10 +2064,12 @@ async function searchFriends(query) {
     box.innerHTML = '';
     return;
   }
+  const session = accountState.session;
   try {
     const data = supabaseAccountMode()
       ? await searchSupabaseFriends(query.trim())
       : await accountApi(`/api/account/players?${accountQuery()}&q=${encodeURIComponent(query.trim())}`);
+    if (!isActiveSession(session)) return;
     box.innerHTML = (data.players || []).map(player => `
       <button type="button" ${player.relationship === 'friend' || player.relationship === 'outgoing' ? 'disabled' : `data-add-found-friend="${escapeHtml(player.nickname)}"`}>
         ${escapeHtml(player.nickname)} <span>${escapeHtml(player.rating || '—')} · ${escapeHtml(relationText(player.relationship))}</span>
@@ -2057,7 +2079,7 @@ async function searchFriends(query) {
       button.addEventListener('click', () => addFriend(button.dataset.addFoundFriend));
     });
   } catch {
-    box.innerHTML = '';
+    if (isActiveSession(session)) box.innerHTML = '';
   }
 }
 
@@ -2111,6 +2133,7 @@ async function addFriend(rawValue) {
   }
   const friend = String(rawValue || document.getElementById('friend-query').value || '').trim();
   if (!friend) return;
+  const session = accountState.session;
   try {
     const data = supabaseAccountMode()
       ? await addSupabaseFriend(friend)
@@ -2118,6 +2141,7 @@ async function addFriend(rawValue) {
         method: 'POST',
         body: JSON.stringify({ userId: currentUser().id, friend }),
       });
+    if (!isActiveSession(session)) return;
     accountState.profile = { ...data, games: mergeGames(data.games || []) };
     accountState.selectedFriendId = accountState.profile.friends?.find(item => item.nickname === friend || item.name === friend)?.id || accountState.selectedFriendId;
     document.getElementById('friend-query').value = '';
@@ -2125,7 +2149,7 @@ async function addFriend(rawValue) {
     renderAccount();
     flash(data.message || (data.requestStatus === 'pending' ? tr('friend_request_sent', 'Заявка отправлена') : tr('friend_added', 'Друг добавлен')));
   } catch (err) {
-    flash(err.message || tr('friend_add_failed', 'Не удалось добавить друга'));
+    if (isActiveSession(session)) flash(err.message || tr('friend_add_failed', 'Не удалось добавить друга'));
   }
 }
 
@@ -2170,6 +2194,7 @@ async function addSupabaseFriend(friend) {
 
 async function respondFriendRequest(requestId, action) {
   if (!registeredUser() || !requestId) return;
+  const session = accountState.session;
   try {
     const data = supabaseAccountMode()
       ? await respondSupabaseFriendRequest(requestId, action)
@@ -2177,11 +2202,12 @@ async function respondFriendRequest(requestId, action) {
         method: 'POST',
         body: JSON.stringify({ userId: currentUser().id }),
       });
+    if (!isActiveSession(session)) return;
     accountState.profile = { ...data, games: mergeGames(data.games || []) };
     renderAccount();
     flash(data.message || (action === 'accept' ? tr('friend_request_accepted', 'Заявка принята') : tr('friend_request_declined', 'Заявка отклонена')));
   } catch (err) {
-    flash(err.message || tr('friend_request_process_failed', 'Не удалось обработать заявку'));
+    if (isActiveSession(session)) flash(err.message || tr('friend_request_process_failed', 'Не удалось обработать заявку'));
   }
 }
 
@@ -2201,17 +2227,19 @@ async function respondSupabaseFriendRequest(requestId, action) {
 
 async function cancelFriendRequest(requestId) {
   if (!registeredUser() || !requestId) return;
+  const session = accountState.session;
   try {
     const data = supabaseAccountMode()
       ? await cancelSupabaseFriendRequest(requestId)
       : await accountApi(`/api/account/friend-requests/${encodeURIComponent(requestId)}?${accountQuery()}`, {
         method: 'DELETE',
       });
+    if (!isActiveSession(session)) return;
     accountState.profile = { ...data, games: mergeGames(data.games || []) };
     renderAccount();
     flash(data.message || tr('friend_request_cancelled', 'Заявка отменена'));
   } catch (err) {
-    flash(err.message || tr('friend_request_cancel_failed', 'Не удалось отменить заявку'));
+    if (isActiveSession(session)) flash(err.message || tr('friend_request_cancel_failed', 'Не удалось отменить заявку'));
   }
 }
 
@@ -2228,18 +2256,20 @@ async function cancelSupabaseFriendRequest(requestId) {
 
 async function removeFriend(friendId, friendName = tr('message_thread_fallback', 'Друг')) {
   if (!registeredUser() || !friendId) return;
+  const session = accountState.session;
   try {
     const data = supabaseAccountMode()
       ? await removeSupabaseFriend(friendId)
       : await accountApi(`/api/account/friends/${encodeURIComponent(friendId)}?${accountQuery()}`, {
         method: 'DELETE',
       });
+    if (!isActiveSession(session)) return;
     accountState.profile = { ...data, games: mergeGames(data.games || []) };
     if (accountState.selectedFriendId === friendId) accountState.selectedFriendId = null;
     renderAccount();
     flash(interpolate('friend_removed_named', { name: friendName }, '{name} убран из друзей'));
   } catch (err) {
-    flash(err.message || tr('friend_remove_failed', 'Не удалось убрать из друзей'));
+    if (isActiveSession(session)) flash(err.message || tr('friend_remove_failed', 'Не удалось убрать из друзей'));
   }
 }
 
@@ -2255,7 +2285,8 @@ async function removeSupabaseFriend(friendId) {
 }
 
 async function sendFriendMessage(payload = null) {
-  if (!registeredUser()) return;
+  const session = accountState.session;
+  if (!isActiveSession(session)) return;
   const input = document.getElementById('friend-message-input');
   const message = payload || { text: input.value.trim(), kind: 'text' };
   const text = String(message.text || '').trim();
@@ -2276,20 +2307,26 @@ async function sendFriendMessage(payload = null) {
         body: JSON.stringify({ userId: currentUser().id, friendId, text, kind: message.kind || 'text' }),
       });
     }
+    if (!isActiveSession(session)) return;
     await loadMessages(friendId, { markRead: true });
-    await loadAccountProfile({ silent: true });
+    if (isActiveSession(session)) await loadAccountProfile({ silent: true });
   } catch (err) {
+    if (!isActiveSession(session)) return;
     if (!payload && accountState.selectedFriendId === friendId && !input.value) input.value = originalText;
     paintFriendMessageCount();
     flash(err.message || tr('message_send_failed', 'Не удалось отправить сообщение'));
   } finally {
-    friendMessageSending = false;
-    paintFriendSending(false);
+    if (isActiveSession(session)) {
+      friendMessageSending = false;
+      paintFriendSending(false);
+    }
   }
 }
 
 async function sendSupabaseFriendMessage(friendId, payload = {}) {
+  const session = accountState.session;
   const { client, profile } = await supabaseAccountContext();
+  if (!isActiveSession(session)) return;
   const threadId = friendThreadId(profile.id, friendId);
   const kind = payload.kind === 'voice' ? 'voice' : (payload.kind === 'emoji' ? 'emoji' : 'text');
   const text = kind === 'voice'
@@ -2316,6 +2353,7 @@ async function sendSupabaseFriendMessage(friendId, payload = {}) {
     .from('friend_messages')
     .insert(row);
   if (error && /client_message_id/i.test(error.message || '')) {
+    if (!isActiveSession(session)) return;
     delete row.client_message_id;
     ({ error } = await client.from('friend_messages').insert(row));
   }
@@ -2413,7 +2451,7 @@ function paintFriendRecording(active) {
     friendMessageInput.placeholder = active
       ? tr('recording', 'Запись…')
       : tr('friend_message_placeholder', 'Сообщение другу…');
-    friendMessageInput.disabled = active;
+    friendMessageInput.disabled = active || !accountState.selectedFriendId;
   }
   if (friendEmojiButton) friendEmojiButton.disabled = active || !accountState.selectedFriendId;
   const submit = document.querySelector('#friend-message-form button[type="submit"]');
@@ -2421,8 +2459,9 @@ function paintFriendRecording(active) {
 }
 
 async function startFriendRecording() {
-  if (!registeredUser() || friendRecording || friendRecStarting || !accountState.selectedFriendId) return;
-  const recordingUserId = currentUser().id;
+  const session = accountState.session;
+  if (!isActiveSession(session) || friendRecording || friendRecStarting || !accountState.selectedFriendId) return;
+  const friendId = accountState.selectedFriendId;
   friendRecStarting = true;
   if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) {
     if (friendMessageInput) friendMessageInput.placeholder = tr('voice_unsupported', 'Браузер не поддерживает запись голоса');
@@ -2430,19 +2469,18 @@ async function startFriendRecording() {
     return;
   }
   try {
-    friendRecStream = await navigator.mediaDevices.getUserMedia({
+    const stream = await navigator.mediaDevices.getUserMedia({
       audio: {
         echoCancellation: true,
         noiseSuppression: true,
         autoGainControl: true,
       },
     });
-    if (!registeredUser() || currentUser().id !== recordingUserId) {
-      friendRecStream.getTracks().forEach(track => track.stop());
-      friendRecStream = null;
-      friendPendingStopAfterStart = null;
+    if (!isActiveSession(session) || friendId !== accountState.selectedFriendId) {
+      stream.getTracks().forEach(track => track.stop());
       return;
     }
+    friendRecStream = stream;
     friendRecChunks = [];
     friendSendRecordingOnStop = true;
     const mimeType = bestFriendAudioMimeType();
@@ -2453,7 +2491,6 @@ async function startFriendRecording() {
     friendMediaRecorder.addEventListener('stop', async () => {
       const duration = Date.now() - friendRecStart;
       const chunks = friendRecChunks.slice();
-      const stream = friendRecStream;
       const recorderMime = friendMediaRecorder?.mimeType || chunks[0]?.type || 'audio/webm';
       const shouldSend = friendSendRecordingOnStop;
 
@@ -2466,7 +2503,8 @@ async function startFriendRecording() {
       friendRecChunks = [];
       stream?.getTracks().forEach(track => track.stop());
 
-      if (!shouldSend || duration <= 300 || !chunks.length || currentUser().id !== recordingUserId) return;
+      if (!shouldSend || duration <= 300 || !chunks.length) return;
+      if (!isActiveSession(session) || friendId !== accountState.selectedFriendId) return;
       const blob = new Blob(chunks, { type: audioContainerMime(recorderMime) });
       await sendFriendVoiceBlob(blob, duration, recorderMime);
     });
@@ -2486,13 +2524,14 @@ async function startFriendRecording() {
       stopFriendRecording(shouldSend);
     }
   } catch {
+    if (!isActiveSession(session)) return;
     friendRecording = false;
     paintFriendRecording(false);
     friendRecStream?.getTracks().forEach(track => track.stop());
     friendRecStream = null;
     if (friendMessageInput) friendMessageInput.placeholder = tr('mic_denied', 'Доступ к микрофону не получен');
   } finally {
-    friendRecStarting = false;
+    if (session === accountState.session) friendRecStarting = false;
   }
 }
 
@@ -2503,7 +2542,8 @@ function stopFriendRecording(send = true) {
 }
 
 async function sendFriendVoiceBlob(blob, duration, recorderMime = blob.type) {
-  if (!registeredUser()) return;
+  const session = accountState.session;
+  if (!isActiveSession(session)) return;
   if (!supabaseAccountMode()) {
     flash(tr('voice_supabase_only', 'Голосовые сообщения доступны на публичном сайте через Supabase.'));
     return;
@@ -2512,7 +2552,9 @@ async function sendFriendVoiceBlob(blob, duration, recorderMime = blob.type) {
     if (friendMessageInput) friendMessageInput.placeholder = tr('voice_too_long', 'Голосовое сообщение слишком длинное');
     return;
   }
+  const friendId = accountState.selectedFriendId;
   const audioData = await blobToDataUrl(blob);
+  if (!isActiveSession(session) || friendId !== accountState.selectedFriendId) return;
   if (audioData.length > FRIEND_VOICE_MAX_DATA_URL_CHARS) {
     if (friendMessageInput) friendMessageInput.placeholder = tr('voice_too_long', 'Голосовое сообщение слишком длинное');
     return;
@@ -2795,31 +2837,30 @@ function activateSettingsHash(hash = window.location.hash) {
   activateSettingsHash(link.getAttribute('href'));
 }));
 window.addEventListener('hashchange', () => activateSettingsHash());
-syncAccountAccess();
-activateSettingsHash();
 
-// A tab can outlive the account that opened it, including a restored mobile page.
-function closeGuestMessages() {
-  if (registeredUser() || document.getElementById('messages').hidden) return;
-  stopFriendMicPointer(false);
+function clearAccountMessages() {
   clearInterval(accountState.messageTimer);
   clearInterval(accountState.adminMessageTimer);
-  document.getElementById('friend-message-input').value = '';
-  document.getElementById('admin-message-input').value = '';
+  accountState.messageTimer = null;
+  accountState.adminMessageTimer = null;
+  stopFriendMicPointer(false);
+  friendRecStarting = false;
+  friendPendingStopAfterStart = null;
+  friendMessageSending = false;
+  friendMessageInput.value = '';
+  friendEmojiPopover.hidden = true;
+  paintFriendMessageCount();
   document.querySelectorAll('#messages audio').forEach(audio => audio.pause());
+  document.getElementById('admin-message-input').value = '';
   accountState.adminMessages = [];
   accountState.adminMessageAdminId = null;
-  activateSettingsHash();
-  loadAccountProfile({ silent: true });
+  accountState.adminMessageSending = false;
+  clearTimeout(accountState.searchTimer);
+  document.getElementById('friend-query').value = '';
+  document.getElementById('friend-search-results').replaceChildren();
 }
-window.addEventListener('storage', event => {
-  if (event.key === 'narduh-user' || event.key === null) closeGuestMessages();
-});
-window.addEventListener('pageshow', closeGuestMessages);
 
-window.addEventListener('nardu:langchange', repaintAccountLanguage);
-
-if (registeredUser()) {
+function startMessagePolling() {
   accountState.messageTimer = setInterval(() => {
     if (accountState.selectedFriendId && !accountState.messageLoading) {
       loadMessages(accountState.selectedFriendId, {
@@ -2832,20 +2873,57 @@ if (registeredUser()) {
     loadAdminMessages({ silent: true, markRead: adminThreadCanBeRead() });
   }, 5000);
 }
+
+// Profile polling also writes narduh-user. Preserve drafts and timers for the same player.
+function syncAccountSession(signedOut = false) {
+  const user = currentUser();
+  const registered = NarduApp.isRegisteredUser(user);
+  const previous = accountState.session;
+  if (!signedOut && previous && previous.id === user.id && previous.registered === registered) return;
+  accountState.session = { id: user.id, registered };
+  if (previous) {
+    clearAccountMessages();
+    document.querySelectorAll('#account input[type="password"]').forEach(input => { input.value = ''; });
+    if (!document.getElementById('delete-account-modal').hidden) closeDeleteAccountModal();
+    NarduApp.paintUser();
+    if (registered) {
+      // Clear the previous thread immediately, even while the new profile is loading.
+      accountState.profile = fallbackProfile();
+      showAccountNotice('');
+      renderAccount();
+    }
+  }
+  syncAccountAccess();
+  activateSettingsHash();
+  if (registered) startMessagePolling();
+  loadAccountProfile({ silent: true });
+}
+
+function resumeAccount() {
+  syncAccountSession();
+  touchAccountPresence({ force: true }).catch(() => {});
+}
+
+window.addEventListener('storage', event => {
+  // A background tab may already see the same player again when it receives the removal.
+  if (event.key === 'narduh-user' || event.key === null) syncAccountSession(event.newValue === null);
+});
+window.addEventListener('pageshow', () => syncAccountSession());
+window.addEventListener('focus', resumeAccount);
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') resumeAccount();
+});
+window.addEventListener('nardu:langchange', repaintAccountLanguage);
 accountState.profileTimer = setInterval(() => loadAccountProfile({ silent: true }), 7000);
 accountState.presenceTimer = setInterval(() => touchAccountPresence(), 30000);
-document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible') touchAccountPresence({ force: true }).catch(() => {});
-});
-window.addEventListener('focus', () => touchAccountPresence({ force: true }).catch(() => {}));
-touchAccountPresence({ force: true }).catch(() => {});
-window.addEventListener('beforeunload', () => {
+window.addEventListener('pagehide', event => {
+  if (event.persisted) return;
   clearInterval(accountState.messageTimer);
   clearInterval(accountState.adminMessageTimer);
   clearInterval(accountState.profileTimer);
   clearInterval(accountState.presenceTimer);
 });
-loadAccountProfile({ silent: true });
+resumeAccount();
 paintFriendMessageCount();
 
 let toastT;

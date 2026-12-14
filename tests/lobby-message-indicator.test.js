@@ -141,7 +141,7 @@ test('account links and stale message handlers cannot give a guest chat or micro
       querySelectorAll: selector => selector === '[data-registered-only]' ? elements : [],
       getElementById: () => ({}),
     },
-    accountState: { selectedFriendId: 'stale-friend', adminMessageAdminId: 'stale-admin' },
+    accountState: { session: { id: context.NarduApp.getUser().id }, selectedFriendId: 'stale-friend', adminMessageAdminId: 'stale-admin' },
     tr: key => key, setActiveSettingsNav: hash => selected.push(hash),
     requestAnimationFrame: callback => frames.push(callback),
     friendRecording: false, friendRecStarting: false,
@@ -150,7 +150,7 @@ test('account links and stale message handlers cannot give a guest chat or micro
   context.window.history = { replaceState: (state, title, hash) => replaced.push(hash) };
   context.window.MediaRecorder = class {};
   for (const name of [
-    'registeredUser', 'currentUser', 'accountApi', 'syncAccountAccess', 'parentSettingsHash', 'activateSettingsHash',
+    'registeredUser', 'currentUser', 'isActiveSession', 'accountApi', 'syncAccountAccess', 'parentSettingsHash', 'activateSettingsHash',
     'startFriendRecording', 'sendFriendMessage', 'sendFriendVoiceBlob', 'sendAdminReply',
     'loadMessages', 'loadAdminMessages', 'supabaseAccountContext',
   ]) {
