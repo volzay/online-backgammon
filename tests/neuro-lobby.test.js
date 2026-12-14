@@ -77,8 +77,8 @@ function harness({ cleanup } = {}) {
     window: { addEventListener() {} },
     location: { href: '', search: '' },
     tt(key) {
-      return ({ bot_hard_neuro: 'Сложный бот-нейро', difficulty_hard_neuro: 'Сложный бот-нейро',
-        bot_neuro_long_only: 'Сложный бот-нейро доступен только в длинных нардах.',
+      return ({ bot_hard_neuro: 'Бот-нейро', difficulty_hard_neuro: 'Бот-нейро',
+        bot_neuro_long_only: 'Бот-нейро доступен только в длинных нардах.',
         bot_neuro_gate_closed: 'Новые партии с нейроботом временно недоступны до прохождения проверки силы.' })[key] || key;
     },
     NarduApp: { formatMatchTarget: value => value ? 'To ' + value : 'match_unlimited', persistBotGameConfig(config) { persisted.push(JSON.parse(JSON.stringify(config))); } },
@@ -161,8 +161,8 @@ test('new-game UI has no difficulty selector in either language', () => {
   assert.doesNotMatch(lobby, /Выбрать вид нард и сложность|Choose backgammon type and difficulty/);
   // Retain translations needed to display real identities in existing rooms.
   for (const key of ['difficulty_hard_neuro', 'bot_hard_neuro']) {
-    assert.match(app, new RegExp(`${key}: 'Сложный бот-нейро'`));
-    assert.match(app, new RegExp(`${key}: 'Hard neural bot'`));
+    assert.match(app, new RegExp(`${key}: 'Бот-нейро'`));
+    assert.match(app, new RegExp(`${key}: 'Neural bot'`));
   }
 });
 
@@ -202,7 +202,7 @@ test('returning to an existing neural room does not downgrade it to an easy or h
   const h = harness();
   assert.equal(h.context.goToExistingBotRoom({ code: 'NEUR-4567', opponent: 'bot', botDifficulty: 'hard-neuro', variant: 'long', playerColor: 'dark' }), true);
   assert.equal(h.persisted[0].difficulty, 'hard-neuro');
-  assert.equal(h.persisted[0].botName, 'Сложный бот-нейро');
+  assert.equal(h.persisted[0].botName, 'Бот-нейро');
   const url = new URL(h.context.location.href, 'https://portal.example/');
   assert.equal(url.searchParams.get('difficulty'), 'hard-neuro');
   assert.equal(url.searchParams.get('color'), 'dark');

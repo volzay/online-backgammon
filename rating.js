@@ -273,6 +273,9 @@ window.NarduRating = (function () {
       ratingAfter: projectedRating,
       tierAfter: tierFor(projectedRating),
     };
+    // Saved bot receipts omit the journal. Keep the end reason in the local
+    // profile even on the first visit, without adding it to a rating request.
+    const localEntry = compactHistoryEntry({ ...syncEntry, endReason: details.endReason });
     if (confirmed) {
       // A spectator or stale tab can compute a plausible local result. Keep
       // the profile unchanged until the server confirms participant identity
@@ -285,12 +288,12 @@ window.NarduRating = (function () {
         if (!authoritative) return null;
         const current = NarduApp.getUser();
         if (current && !current.guest && current.id === initialUserId) {
-          const compactEntry = compactHistoryEntry({
-            ...syncEntry,
+          const compactEntry = {
+            ...localEntry,
             delta: Number(authoritative.delta ?? delta),
             ratingAfter: normalizeRating(authoritative.rating),
             tierAfter: authoritative.tier || tierFor(authoritative.rating),
-          });
+          };
           const previous = Array.isArray(current.history) ? current.history.map(compactHistoryEntry) : [];
           persistUserSafely({
             ...current,
@@ -304,9 +307,8 @@ window.NarduRating = (function () {
       }).catch(() => null);
       return { delta: 0, rating: null, tier: user.tier, syncPromise, authoritativePending: true };
     }
-    const compactEntry = compactHistoryEntry(syncEntry);
     user.history = [
-      compactEntry,
+      localEntry,
       ...(Array.isArray(user.history) ? user.history.map(compactHistoryEntry) : []),
     ].slice(0, 50);
     persistUserSafely(user);

@@ -1008,7 +1008,7 @@
     const neuralBot = payload.difficulty === NEURAL_BOT_DIFFICULTY || isNeuralBotState(payload.state);
     if (neuralBot && ((payload.variant != null && payload.variant !== "long")
       || (payload.state?.variant != null && payload.state.variant !== "long"))) {
-      throw roomError("Сложный бот-нейро доступен только для длинных нард.", 422);
+      throw roomError(window.NarduApp?.t?.("bot_neuro_long_only") || "Бот-нейро доступен только в длинных нардах.", 422);
     }
     const variant = payload.variant === "short" ? "short" : "long";
     const botName = neuralBot ? NEURAL_BOT_METADATA.name
@@ -1445,7 +1445,7 @@
       && (state.analysis?.neuralExecutionPolicy !== NEURAL_TEACHER_GUARD_SCHEMA
         || state.analysis?.neuralTeacherPolicyImplementationId
           !== NEURAL_TEACHER_POLICY_IMPLEMENTATION_ID)) {
-      throw roomError("Обновите страницу: для этой партии требуется защитная стратегия сложного бота.", 409);
+      throw roomError(window.NarduApp?.t?.("bot_strategy_update") || "Обновите страницу. Для этой партии требуется защитная стратегия бота.", 409);
     }
     return canonicalNeuralBotState(JSON.parse(JSON.stringify(state)), metadata);
   }

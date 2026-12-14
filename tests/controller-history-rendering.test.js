@@ -74,6 +74,21 @@ function rig(history = [], options = {}) {
   return { context, list, contextCalls, controlCalls, render: () => context.render() };
 }
 
+test('opening labels follow the bot seat for either colour and preserve the signed names', () => {
+  const opening = Object.freeze({ opening: true, hostName: 'Hard bot', guestName: 'Бот сложный', host: 5, guest: 2, winnerColor: 'white' });
+  for (const [mode, playerColor, expected] of [
+    ['bot', 'white', 'Hard bot 5 : Бот 2'],
+    ['bot', 'dark', 'Бот 5 : Бот сложный 2'],
+    ['remote', 'white', 'Hard bot 5 : Бот сложный 2'],
+  ]) {
+    const ui = rig([opening]);
+    Object.assign(ui.context, { mode, playerColor, names: { white: 'Бот', dark: 'Бот' } });
+    ui.render();
+    assert.ok(ui.list.innerHTML.includes(expected), ui.list.innerHTML);
+    assert.equal(ui.context.state.history[0], opening);
+  }
+});
+
 test('opening roll in the history uses the winner’s checker colour for either side', () => {
   for (const winnerColor of ['white', 'dark']) {
     const ui = rig([{ opening: true, host: winnerColor === 'white' ? 5 : 1, guest: 3, winnerColor }]);

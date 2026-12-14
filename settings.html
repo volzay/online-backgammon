@@ -870,13 +870,21 @@ function resultText(game) {
   return game.didWin ? tr('win_result', 'Победа') : tr('loss_result', 'Поражение');
 }
 
-function resultTypeText(type) {
+function resultTypeText(type, game) {
   if (type === 'mars') return tr('mars_result', 'Марс');
   if (type === 'koks') return tr('koks_result', 'Кокс');
-  return tr('normal_result', 'Обычная');
+  // A normal result key also covers resignations. A partial record without
+  // a finishing move must not be presented as a completed bear-off.
+  const off = game.score?.off || game.score?.finalState?.off;
+  const last = game.history?.[0];
+  const borneOff = off?.white === 15 || off?.dark === 15 || ['снято', 'bearoff', 0].includes(last?.to);
+  return borneOff ? tr('normal_result', 'Обычная') : '—';
 }
 
-function localizedOpponentName(name) {
+function localizedOpponentName(name, mode) {
+  if (mode && mode !== 'bot') return name || tr('opponent', 'Соперник');
+  const label = NarduApp.botDisplayName(name);
+  if (label !== name) return label;
   const normalized = String(name || '').trim().toLowerCase();
   const knownNames = {
     'бот лёгкий': 'bot_easy',
@@ -886,16 +894,11 @@ function localizedOpponentName(name) {
     'бот средний': 'bot_medium',
     'bot medium': 'bot_medium',
     'medium bot': 'bot_medium',
-    'бот сложный': 'bot_hard',
-    'bot hard': 'bot_hard',
-    'hard bot': 'bot_hard',
-    'сложный бот-нейро': 'bot_hard_neuro',
-    'hard neural bot': 'bot_hard_neuro',
     'соперник': 'opponent',
     'opponent': 'opponent',
     'player': 'opponent',
   };
-  const key = knownNames[normalized];
+  const key = Object.hasOwn(knownNames, normalized) ? knownNames[normalized] : '';
   return key ? tr(key, name || '') : (name || tr('opponent', 'Соперник'));
 }
 
@@ -1010,6 +1013,7 @@ function localGames() {
     didWin: Boolean(item.didWin),
     mode: item.mode || '',
     resultType: item.resultType || '',
+    endReason: item.endReason,
     winner: item.winner || '',
     score: item.score || null,
     delta: Number(item.delta || 0),
@@ -1400,10 +1404,10 @@ function renderGames(games) {
     return `
       <tr data-game-key="${key}">
         <td class="game-date">${formatDate(game.ts || game.at)}</td>
-        <td class="game-opponent">${escapeHtml(localizedOpponentName(game.opponent))}
+        <td class="game-opponent">${escapeHtml(localizedOpponentName(game.opponent, game.mode))}
           ${roomCode ? `<span class="game-meta mono">${escapeHtml(roomCode)}</span>` : ''}</td>
         <td class="game-result"><span class="result-pill ${game.didWin ? 'win' : 'loss'}">${resultText(game)}</span>${score}</td>
-        <td class="game-type">${reason || resultTypeText(game.resultType)}</td>
+        <td class="game-type">${reason || resultTypeText(game.resultType, game)}</td>
         <td class="game-rating mono" data-label="${tr('rating', 'Рейтинг')}">${escapeHtml(rating)}</td>
         <td class="game-buttons"><div class="game-actions">
           <button class="ghostbtn tiny" type="button" data-copy-account-game="${index}">${tr('copy', 'Копировать')}</button>${verify}
@@ -1428,9 +1432,9 @@ function gameExportText(game = {}) {
   const lines = [
     `${tr('game', 'Партия')}: ${game.resultKey || '-'}`,
     `${tr('date', 'Дата')}: ${game.at || (game.ts ? new Date(Number(game.ts)).toISOString() : '-')}`,
-    `${tr('opponent', 'Соперник')}: ${localizedOpponentName(game.opponent) || '-'}`,
+    `${tr('opponent', 'Соперник')}: ${localizedOpponentName(game.opponent, game.mode) || '-'}`,
     `${tr('result', 'Результат')}: ${resultText(game)}`,
-    `${tr('type', 'Тип')}: ${reason || resultTypeText(game.resultType)}`,
+    `${tr('type', 'Тип')}: ${reason || resultTypeText(game.resultType, game)}`,
     points ? `${tr('game_award')}: ${game.didWin ? points + '–0' : '0–' + points}` : '',
     pips.every(Number.isSafeInteger) && pips.some(n => n > 0)
       ? `${tr('game_pips')}: ${pips.join('–')}` : '',
@@ -2552,7 +2556,7 @@ document.getElementById('match-history-list')?.addEventListener('click', event =
     const context = accountGameContext(game);
     window.NarduVerifyUI.setGameContext(panel, context);
     document.getElementById('roll-check-match').textContent = [
-      localizedOpponentName(game.opponent), context.roomCode, formatDate(game.ts || game.at),
+      localizedOpponentName(game.opponent, game.mode), context.roomCode, formatDate(game.ts || game.at),
     ].filter(Boolean).join(' · ');
     panel.querySelector('dialog').showModal();
     return;

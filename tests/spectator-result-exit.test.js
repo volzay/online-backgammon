@@ -161,6 +161,7 @@ test('remote player rating waits for terminal room publication', async () => {
     Promise,
     console: { warn: () => {} },
   };
+  context.window = { NarduApp: context.NarduApp };
   vm.createContext(context);
   vm.runInContext(sourceBetween(controller, '  function onGameOver() {', '  function gameResultKey() {'), context);
   vm.runInContext('onGameOver()', context);

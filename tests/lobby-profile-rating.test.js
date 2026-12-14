@@ -19,7 +19,7 @@ const player = {
   history: [{ resultKey: 'finished-game', historyCount: 3 }],
 };
 
-function profileHarness({ getProfile, initialUser = player, authUserId = player.id, guestCredential = null }) {
+function profileHarness({ getProfile, initialUser = player, authUserId = player.id, guestCredential = null, languageButtons = [] }) {
   const values = new Map([[userKey, JSON.stringify(initialUser)]]);
   if (guestCredential) values.set('narduh-guest-credential-v1', JSON.stringify(guestCredential));
   const storage = {
@@ -62,7 +62,8 @@ function profileHarness({ getProfile, initialUser = player, authUserId = player.
       documentElement: { setAttribute() {}, style: { setProperty() {} } },
       addEventListener() {},
       querySelectorAll: selector => selector === '[data-user-rating]' ? [ownRating]
-        : selector === '[data-user-tier]' ? [ownTier] : [],
+        : selector === '[data-user-tier]' ? [ownTier]
+        : selector === '[data-lang-set]' ? languageButtons : [],
     },
     localStorage: storage,
     console: { warn() {} },
@@ -153,6 +154,24 @@ test('opening or resuming the lobby refreshes the current profile independently 
     assert.match(lobby, new RegExp(`addEventListener\\('${event}', refreshLobbyProfileRating\\)`));
   }
   assert.match(lobby, /refreshLobbyProfileRating\(\);/);
+});
+
+test('only the lobby menu uses flat RU and EN controls with one pressed language', () => {
+  const menu = lobby.match(/<div class="lobby-menu-body">[\s\S]*?<\/details>/)[0];
+  assert.match(menu, /class="lang-switch" role="group".*data-i18n-aria="interface_language"/);
+  assert.doesNotMatch(menu, /theme-switch/);
+  const buttons = [...menu.matchAll(/data-lang-set="(ru|en)" aria-pressed="(true|false)"/g)].map(([, langSet, pressed]) => ({
+    dataset: { langSet }, pressed,
+    classList: { toggle() {} },
+    hasAttribute: key => key === 'aria-pressed',
+    setAttribute(key, value) { assert.equal(key, 'aria-pressed'); this.pressed = value; },
+  }));
+  const ui = profileHarness({ languageButtons: buttons });
+  assert.equal(buttons.length, 2);
+  for (const lang of ['en', 'ru', 'ru']) {
+    ui.app.applyLang(lang);
+    assert.deepEqual(buttons.filter(b => b.pressed === 'true').map(b => b.dataset.langSet), [lang]);
+  }
 });
 
 test('language changes immediately translate the tier without refetching the profile', () => {

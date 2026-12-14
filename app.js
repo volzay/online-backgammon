@@ -193,9 +193,10 @@
       difficulty_easy: 'Лёгкий',
       difficulty_medium: 'Средний',
       difficulty_hard: 'Сложный',
-      difficulty_hard_neuro: 'Сложный бот-нейро',
+      difficulty_hard_neuro: 'Бот-нейро',
       bot_neuro_experimental: 'Экспериментальная нейросеть для длинных нард. Обучение продолжается; сила игры против игроков ещё не подтверждена.',
-      bot_neuro_long_only: 'Сложный бот-нейро доступен только в длинных нардах.',
+      bot_neuro_long_only: 'Бот-нейро доступен только в длинных нардах.',
+      bot_strategy_update: 'Обновите страницу. Для этой партии требуется защитная стратегия бота.',
       bot_neuro_gate_closed: 'Новые партии с нейроботом временно недоступны до прохождения проверки силы.',
       game_variant: 'Вид нард',
       access: 'Доступ',
@@ -246,8 +247,8 @@
       room_opponent: 'Соперник',
       bot_easy: 'Бот лёгкий',
       bot_medium: 'Бот средний',
-      bot_hard: 'Бот сложный',
-      bot_hard_neuro: 'Сложный бот-нейро',
+      bot_hard: 'Бот',
+      bot_hard_neuro: 'Бот-нейро',
       no_sessions: 'Под этот фильтр сейчас нет игровых сессий.',
       err_session: 'Ошибка игровой сессии.',
       err_closed_password_min: 'Введите пароль закрытой игры минимум из 4 символов.',
@@ -590,9 +591,10 @@
       difficulty_easy: 'Easy',
       difficulty_medium: 'Medium',
       difficulty_hard: 'Hard',
-      difficulty_hard_neuro: 'Hard neural bot',
+      difficulty_hard_neuro: 'Neural bot',
       bot_neuro_experimental: 'Experimental neural network for long backgammon. Training continues; strength against players has not yet been confirmed.',
-      bot_neuro_long_only: 'The hard neural bot is available only for long backgammon.',
+      bot_neuro_long_only: 'The neural bot is available only for long backgammon.',
+      bot_strategy_update: 'Refresh the page. This game requires the bot’s defensive strategy.',
       bot_neuro_gate_closed: 'New neural-bot games are temporarily unavailable until the strength gate is passed.',
       game_variant: 'Backgammon type',
       access: 'Access',
@@ -643,8 +645,8 @@
       room_opponent: 'Opponent',
       bot_easy: 'Bot easy',
       bot_medium: 'Bot medium',
-      bot_hard: 'Hard bot',
-      bot_hard_neuro: 'Hard neural bot',
+      bot_hard: 'Bot',
+      bot_hard_neuro: 'Neural bot',
       no_sessions: 'No game sessions match this filter right now.',
       err_session: 'Game session error.',
       err_closed_password_min: 'Enter a private game password of at least 4 characters.',
@@ -963,10 +965,34 @@
     return (dicts[lang] && dicts[lang][key]) ?? (dicts.ru && dicts.ru[key]) ?? fallback ?? key;
   }
 
+  // Localize a confirmed bot seat without rewriting stored games, proofs or player nicknames.
+  function botDisplayName(name) {
+    const label = String(name || '').trim().toLowerCase().replace(/\s+/g, ' ');
+    if (/^(?:бот|bot|бот сложный|сложный бот|hard bot|bot hard)(?: 1500)?$/.test(label)) return t('bot_hard');
+    if (/^(?:(?:сложный )?бот-нейро|(?:hard )?neural bot)$/.test(label)) return t('bot_hard_neuro');
+    return name;
+  }
+
   function formatMatchTarget(target) {
     if (target == null || target === '' || target === -1) return t('match_unlimited');
     const one = new Intl.PluralRules(currentLang() === 'en' ? 'en' : 'ru').select(Number(target)) === 'one';
     return t(one ? 'match_to_one' : 'match_to').replace('{target}', String(target));
+  }
+
+  // Keep the terminal fact in the compact profile, never a translated label
+  // or a copy of the move journal. Fresh events always override cached data.
+  const END_REASON_KEYS = {
+    drop: 'game_drop', resign: 'game_resignation', networkLoss: 'network_loss',
+    timeout: 'game_timeout', leave: 'game_departure',
+  };
+  function gameEndReason(game) {
+    const event = game.history?.[0];
+    if (!event) {
+      return typeof game.endReason === 'string' && Object.hasOwn(END_REASON_KEYS, game.endReason)
+        ? game.endReason : '';
+    }
+    if (event.cubeAction === 'drop') return 'drop';
+    return ['resign', 'networkLoss', 'timeout', 'leave'].find(flag => event[flag]) || '';
   }
 
   // Both the live game and archived rating events store distance in score.white/dark.
@@ -975,13 +1001,10 @@
     const final = game.phase === 'over' ? game : game.score?.finalState;
     const history = Array.isArray(game.history) ? game.history : [];
     const last = history[0];
-    const reason = last?.cubeAction === 'drop' ? t('game_drop')
-      : last?.resign ? t('game_resignation')
-      : last?.networkLoss ? t('network_loss')
-      : last?.timeout ? t('game_timeout')
-      : last?.leave ? t('game_departure') : '';
+    const endReason = gameEndReason(game);
+    const reason = endReason ? t(END_REASON_KEYS[endReason]) : '';
     const key = /^\d+:(white|dark):(normal|mars|koks)$/.exec(game.resultKey || '');
-    const winner = game.winner || final?.winner || (reason && last.winnerColor) || key?.[1];
+    const winner = game.winner || final?.winner || (reason && last?.winnerColor) || key?.[1];
     const result = { reason, winner: ['white', 'dark'].includes(winner) ? winner : '', points: null };
     const rules = window.NarduCube;
     if (!rules || !result.winner) return result;
@@ -1010,6 +1033,8 @@
   }
 
   function translateServerMessage(message) {
+    if (message === 'Обновите страницу: для этой партии требуется защитная стратегия сложного бота.') return t('bot_strategy_update');
+    if (message === 'Сложный бот-нейро доступен только для длинных нард.') return t('bot_neuro_long_only');
     if (isAuthSessionError(message)) return t('account_login_again');
     const lang = currentLang();
     return serverMessageTranslations[lang]?.[message] || message;
@@ -1070,8 +1095,11 @@
       const v = d[el.dataset.i18nAria];
       if (v) el.setAttribute('aria-label', v);
     });
-    document.querySelectorAll('[data-lang-set]').forEach(b =>
-      b.classList.toggle('active', b.dataset.langSet === lang));
+    document.querySelectorAll('[data-lang-set]').forEach(b => {
+      const active = b.dataset.langSet === lang;
+      b.classList.toggle('active', active);
+      if (b.hasAttribute('aria-pressed')) b.setAttribute('aria-pressed', String(active));
+    });
     paintUser();
     paintLobbyMessageIndicator();
     window.dispatchEvent(new CustomEvent('nardu:langchange', { detail: { lang } }));
@@ -1180,7 +1208,9 @@
     return compact;
   }
   function compactStoredHistoryEntry(entry = {}) {
-    const { history, finalState, analysis, ...compact } = entry;
+    const { history, finalState, analysis, endReason, ...compact } = entry;
+    const reason = gameEndReason(entry);
+    if (reason) compact.endReason = reason;
     return {
       ...compact,
       score: compactStoredScore(compact.score),
@@ -1813,7 +1843,7 @@
     applyLang, currentLang, dicts,
     getUser, setUser, beginGuestSession, logout, requireAuth, requireGuest,
     ratingTierFor, isRatedUser, assignProfileRating, tierLabel, formatRating,
-    formatMatchTarget, gameResultSummary,
+    botDisplayName, formatMatchTarget, gameEndReason, gameResultSummary,
     shouldShowRatingToOthers, publicRating, syncLobbyRatingVisibility,
     createGuestUser, createGuestCredential, readGuestCredential, guestRequestHeaders, clearGuestCredential,
     compactStoredUser, touchGuestPresence, touchProfilePresence, touchPresence, refreshProfileRating,

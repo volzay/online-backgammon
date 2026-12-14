@@ -109,9 +109,9 @@ function harness({ model = true, localStorage = storage(), difficulty = 'hard-ne
 
 test('controller keeps hard-neuro identity despite an old hard name and 1500 rating', () => {
   const h = harness(); const status = h.api.status();
-  assert.equal(status.botDifficulty, 'hard-neuro'); assert.equal(status.opponentName, 'Сложный бот-нейро');
+  assert.equal(status.botDifficulty, 'hard-neuro'); assert.equal(status.opponentName, 'Бот-нейро');
   assert.equal(status.opponentRating, 1500); assert.equal(h.calls.experience, 2);
-  for (const value of ['hard-neuro', 'Сложный бот-нейро', 'Hard neural bot']) {
+  for (const value of ['hard-neuro', 'Сложный бот-нейро', 'Hard neural bot', 'Бот-нейро', 'Neural bot']) {
     assert.equal(h.controller.resolveBotDifficulty(value, 'hard', 1500), 'hard-neuro');
   }
 });
@@ -237,7 +237,7 @@ test('authoritative ordinary room identity cannot be upgraded by stale neural UR
   saved.analysis = { difficulty: 'hard', botName: 'Бот сложный' };
   h.api.adoptBotIdentity(saved, true);
   assert.equal(h.api.status().botDifficulty, 'hard');
-  assert.equal(h.api.status().opponentName, 'Бот сложный');
+  assert.equal(h.api.status().opponentName, 'Бот');
 });
 
 test('a restored V1 neural room pauses instead of switching models during an unfinished game', () => {

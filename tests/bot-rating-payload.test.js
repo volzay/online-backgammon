@@ -44,6 +44,18 @@ test('a saved bot result builds a tiny rating request without cloning its traini
   assert.ok(Buffer.byteLength(JSON.stringify(details)) < 512);
 });
 
+test('the first local receipt can show a resignation without requesting the journal', () => {
+  const { context, calls, state } = harness('bot');
+  state.off.white = 4;
+  state.history[0] = { resign: true, winnerColor: 'white', color: 'dark' };
+  context.window.NarduApp = { gameEndReason: game => game.history[0].resign ? 'resign' : '' };
+  context.submitRoomRating('1795364012994:white:normal');
+  const details = calls[0][5];
+  assert.equal(details.endReason, 'resign');
+  assert.equal(details.history.length, 0);
+  assert.equal(details.historyCount, 300);
+});
+
 test('two-player rating keeps its existing state and move history', () => {
   const { context, calls, state } = harness('remote');
   context.submitRoomRating('1795364012994:white:normal');

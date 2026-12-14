@@ -148,6 +148,7 @@ const adminDict = {
     winner: "Победитель",
     result: "Результат",
     normal_result: "Обычная победа",
+    bot: "Бот", neural_bot: "Бот-нейро",
     mars: "Марс",
     koks: "Кокс",
     latest_completed_game: "Последняя завершённая партия",
@@ -298,6 +299,7 @@ const adminDict = {
     winner: "Winner",
     result: "Result",
     normal_result: "Normal win",
+    bot: "Bot", neural_bot: "Neural bot",
     mars: "Mars",
     koks: "Koks",
     latest_completed_game: "Latest completed game",
@@ -615,9 +617,18 @@ function colorLabel(color) {
   return color || "";
 }
 
+// Only the confirmed bot seat may receive a translated label. Preserve the
+// raw names and game state so a language change never alters the archive.
+function adminPlayerLabel(player) {
+  if (!player?.bot || !player.name) return player?.name;
+  if (/нейро|neural/i.test(player.name)) return t("neural_bot");
+  if (/^(?:бот|bot|бот сложный|сложный бот|hard bot|bot hard)(?: 1500)?$/i.test(player.name.trim())) return t("bot");
+  return player.name;
+}
+
 function playerLine(room) {
   const players = room.players || [];
-  return players.map(player => `${player.name} (${colorLabel(player.color)})`).join(" · ") || t("no_players");
+  return players.map(player => `${adminPlayerLabel(player)} (${colorLabel(player.color)})`).join(" · ") || t("no_players");
 }
 
 function reasonText(reason) {
@@ -648,7 +659,7 @@ function doubleText(room) {
 function playerDoubleLines(room) {
   return ["white", "dark"].map(color => {
     const player = (room.players || []).find(item => item.color === color);
-    const label = `${t("doubles")} — ${player?.name ? `${player.name} (${colorLabel(color)})` : colorLabel(color)}`;
+    const label = `${t("doubles")} — ${player?.name ? `${adminPlayerLabel(player)} (${colorLabel(color)})` : colorLabel(color)}`;
     const stats = room.byColor?.[color];
     const value = room.historyAvailable !== false && stats
       ? doubleText(stats) : t("roll_stats_unavailable");
@@ -664,7 +675,8 @@ function playerDoubleRows(room, detail = false) {
 
 function winnerText(summary) {
   if (!summary?.winner) return "-";
-  return summary.winnerName ? `${summary.winnerName} (${colorLabel(summary.winner)})` : colorLabel(summary.winner);
+  const winner = adminPlayerLabel(summary.winnerPlayer) || summary.winnerName;
+  return winner ? `${winner} (${colorLabel(summary.winner)})` : colorLabel(summary.winner);
 }
 
 function resultTypeText(summary) {
@@ -722,6 +734,7 @@ function supabasePlayersForRoom(room, game = {}, stats = {}, fallbackBotColor = 
     players.push({
       id: room.guest_user_id || `guest:${room.id}`,
       name: room.guest_name,
+      bot: Boolean(botPlayerColor || game.mode === "bot" || room.bot_training_games?.length),
       color: hostColor === "white" ? "dark" : "white",
       rating: room.guest_registered ? room.guest_rating : null,
       ratingEligible: Boolean(room.guest_registered),
@@ -1051,9 +1064,11 @@ function gameProtocolText(detail = state.detail) {
   if (!detail) return "";
   const { summary, session } = detail;
   const game = session.game || {};
+  const title = summary.players?.some(player => player.bot)
+    ? summary.players.map(adminPlayerLabel).join(" vs ") : summary.name;
   const lines = [
     `${t("game")} ${summary.code}`,
-    `${t("room_code")}: ${summary.name || "-"}`,
+    `${t("room_code")}: ${title || "-"}`,
     `${t("type")}: ${variantLabel(summary.variant)}`,
     `${t("status")}: ${statusLabel(summary.status)}`,
     `${t("players")}: ${playerLine(summary)}`,
@@ -1432,8 +1447,8 @@ function trainingLibraryHtml() {
   const s = data.summary;
   const ru = state.lang === "ru";
   const labels = ru
-    ? ["Обучающий архив сложного бота · длинные нарды", "Партий", "Полная история", "Проверенные отдельные позиции", "Недостаточно данных", "Ожидают проверки", "Разобрано позиций", "Новых советов модели", "Источников новых советов"]
-    : ["Hard long bot · training library", "Games", "Complete history", "Verified individual positions", "Insufficient data", "Awaiting validation", "Reviewed positions", "Model advice", "New advice sources"];
+    ? ["Обучающий архив бота · длинные нарды", "Партий", "Полная история", "Проверенные отдельные позиции", "Недостаточно данных", "Ожидают проверки", "Разобрано позиций", "Новых советов модели", "Источников новых советов"]
+    : ["Bot training library · long backgammon", "Games", "Complete history", "Verified individual positions", "Insufficient data", "Awaiting validation", "Reviewed positions", "Model advice", "New advice sources"];
   const values = [s.total, s.complete_history, s.verified_positions, s.unusable, s.pending,
     `${s.reviewed_positions}/${s.positions}`, data.modelAdvice?.lessons || 0, data.modelAdvice?.sources || 0];
   const statuses = ru ? { ready: "Полная история", partial: "Отдельные позиции", unusable: "Недостаточно данных", pending: "Ожидает проверки" }
