@@ -95,15 +95,30 @@
     linear-gradient(113deg,#093029,#0b382e 46%,#142f29);
   color: #fff9ed;
 }
-.new-game::before {
-  content: "";
+.lobby-board-art {
+  --board-art: url("lobby-long.webp");
   position: absolute; z-index: -2; pointer-events: none;
   aspect-ratio: 800/528; width: 56%; right: -3%; top: 51%;
   transform: translateY(-46%) perspective(1000px) rotateX(27deg) rotateZ(-14deg);
   filter: drop-shadow(0 13px 10px #001c16ab);
-  background: url("lobby-long.webp") center / contain no-repeat;
+  background: var(--board-art) center / 100% 100% no-repeat;
 }
-.new-game[data-variant="short"]::before { background-image: url("lobby-short.webp"); }
+.new-game[data-variant="short"] .lobby-board-art { --board-art: url("lobby-short.webp"); }
+/* The two 1600 × 1056 boards have identical points offset by 643px.
+   Use the clear felt opposite the original dice, keeping the checkers in place. */
+.lobby-board-art::before {
+  content: "";
+  position: absolute; inset: 0;
+  background: inherit;
+  clip-path: polygon(18% 37%, 40% 37%, 40% 59%, 19.5% 59%, 18% 52%);
+  transform: translateX(40.1875%);
+}
+.lobby-board-art::after {
+  content: "";
+  position: absolute; left: 57%; top: 33%; width: 25%; aspect-ratio: 3/2;
+  background: url("lobby-dice-3d.webp") center / contain no-repeat;
+  filter: drop-shadow(0 3px 3px #001c16ab);
+}
 .new-game::after {
   content: ""; position: absolute; inset: 0; pointer-events: none; z-index: -1;
   background: linear-gradient(90deg, transparent 20%, #0b342c99 35%, transparent 60%);
@@ -206,7 +221,7 @@ html:has(.lobby dialog[open]:not(.onboarding-dialog)) { overflow: hidden; }
   .lobby .topnav { gap: 10px; margin-left: 8px; }
   .lobby .user-chip .nm,.lobby .user-chip .rt { display: none; }
   .lobby .user-chip { display: flex; justify-content: center; width: 44px; }
-  .new-game::before { width: 59%; right: -8%; }
+  .lobby-board-art { width: 59%; right: -8%; }
   .new-game::after { background: linear-gradient(90deg, #0b352d 30%, #0b352dcc 46%, transparent 66%); }
   .lobby .terms { grid-template-columns: 1fr 1fr; font-size: 13px; }
 }
@@ -215,7 +230,7 @@ html:has(.lobby dialog[open]:not(.onboarding-dialog)) { overflow: hidden; }
   .lobby .topnav .navlink.active { display: none; }
   .lobby .table-row { grid-template-columns: minmax(0,1fr) minmax(0,1.2fr) auto; gap: 10px; }
   .lobby .terms { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
-  .new-game::before { width: 69%; right: -18%; }
+  .lobby-board-art { width: 69%; right: -11%; }
   .new-game button { padding-inline: 12px; }
   .new-game .new-actions button { font-size: 13px; }
   .lobby .create-game-form { grid-template-columns: 1fr; }
@@ -240,7 +255,7 @@ html:has(.lobby dialog[open]:not(.onboarding-dialog)) { overflow: hidden; }
   .lobby .guide-trigger::before { content: '?'; width: 18px; height: 18px; border-radius: 50%; border: 1.6px solid currentColor; font: 600 13px/18px system-ui; }
   .new-game { padding: 20px 14px 15px; border-radius: 16px; }
   .new-game h1 { font-size: clamp(26px,7vw,35px); }
-  .new-game::before { width: 80%; right: -15%; top: 32%; }
+  .lobby-board-art { width: 80%; right: -12%; top: 32%; }
   .new-game::after { background: linear-gradient(90deg,#0b352d 36%,#0b352def 48%,transparent 77%); }
   .variant-picker { margin: 18px 0 22px; }
   .new-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }

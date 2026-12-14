@@ -134,9 +134,12 @@ test('return stays available to the guest participant across filters and uses ID
   }
 });
 
-test('both decorative boards and the lobby styles ship with Pages', () => {
+test('both decorative boards share the 3D dice layer and ship with Pages', () => {
+  assert.match(lobbySource(), /class="lobby-board-art" aria-hidden="true"/);
+  const styles = fs.readFileSync(path.join(ROOT, 'lobby.css'), 'utf8');
   const build = fs.readFileSync(path.join(ROOT, 'scripts', 'build-github-pages.js'), 'utf8');
-  for (const asset of ['lobby-long.webp', 'lobby-short.webp', 'lobby.css']) {
+  for (const asset of ['lobby-long.webp', 'lobby-short.webp', 'lobby-dice-3d.webp', 'lobby.css']) {
+    if (asset.endsWith('.webp')) assert.ok(styles.includes(asset));
     assert.ok(fs.statSync(path.join(ROOT, asset)).size > 0);
     assert.ok(build.includes('"' + asset + '"'));
   }

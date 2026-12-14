@@ -33,6 +33,7 @@ const STATIC_FILES = [
   "lobby.css",
   "lobby-long.webp",
   "lobby-short.webp",
+  "lobby-dice-3d.webp",
   "homegate.css",
   "verify-game.css",
   "roll-verification.css",
