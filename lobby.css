@@ -144,10 +144,14 @@
 .lobby-tabs button:hover { color: var(--ink); }
 .lobby-tabs [data-action="code"] { margin-left: auto; color: var(--play); font-size: 14px; font-weight: 600; }
 .lobby :is(.tables-panel,.online-players-panel,.resume-game) {
-  background: var(--panel); padding: 0 clamp(12px,2vw,24px); border: 1px solid var(--line);
+  --panel-inset: clamp(12px,2vw,24px);
+  background: var(--panel); padding: 0 var(--panel-inset); border: 1px solid var(--line);
   border-radius: 17px; box-shadow: none; overflow: visible;
 }
 .lobby .resume-game { margin-bottom: 16px; border-left: 4px solid var(--play); }
+/* Keep the hover background flush with the rounded panel, and inset only the content. */
+.lobby .tables-panel { padding-inline: 0; overflow: hidden; }
+.lobby .tables-panel :is(.table-row, .sessions-empty, .tables-foot) { padding-inline: var(--panel-inset); }
 .lobby .tables-list { overflow: visible; max-height: none; }
 .lobby .table-row { grid-template-columns: minmax(0,1fr) minmax(0,1.7fr) auto; gap: 14px; min-height: 79px; padding: 12px 0; }
 .lobby .table-row > .t-host { grid-column: auto; }
@@ -159,6 +163,7 @@
 [data-theme="day"] .lobby .tier-pill:is(.silver, .muted, .platinum, .diamond) { color: var(--ink-2); }
 .lobby .t-name { font-weight: 600; white-space: normal; overflow-wrap: anywhere; }
 .lobby .t-meta { gap: 4px; flex-wrap: wrap; margin-top: 3px; color: var(--ink-3); }
+.lobby .table-code { color: var(--ink-2); font-family: "JetBrains Mono", ui-monospace, monospace; white-space: nowrap; }
 .lobby .terms { display: grid; align-items: center; gap: 4px; grid-template-columns: 1.3fr 1fr 1fr; font-size: 14px; }
 .lobby .terms > span:nth-child(2) { color: var(--ink-3); }
 .lobby .terms .session-access { justify-self: start; color: var(--ink-2); }

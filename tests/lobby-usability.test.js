@@ -78,7 +78,9 @@ function lobbyView() {
   const rooms = [
     { code: 'YOUR-GAME', hostName: 'Jo', hostUserId: 'other', guestUserId: 'me', variant: 'short', status: 'joined' },
     { code: 'SAME-NAME', hostName: 'Jo', hostUserId: 'other', variant: 'long', status: 'waiting' },
-    { code: 'OPEN-GAME', hostName: 'Ada', hostUserId: 'ada', variant: 'short', status: 'waiting' },
+    { code: 'OPEN-GAME', hostName: 'Ada', hostUserId: 'ada', variant: 'short', status: 'waiting', hostRating: 1220 },
+    { code: 'LOCK-GAME', hostName: 'Kai', hostUserId: 'kai', variant: 'short', status: 'waiting', access: 'closed' },
+    { code: 'OVER-GAME', hostName: 'Ben', hostUserId: 'ben', variant: 'long', status: 'closed' },
     { code: 'LIVE-GAME', hostName: 'Ada', hostUserId: 'ada', variant: 'short', status: 'joined' },
   ];
   const banner = { dataset: {} };
@@ -87,7 +89,7 @@ function lobbyView() {
   const panels = Object.fromEntries(['tables-panel', 'players-panel', 'tables-tab', 'watch-tab', 'players-tab']
     .map(id => [id, option()]));
   const context = {
-    NarduApp: { getUser: () => ({ id: 'me' }) },
+    NarduApp: { getUser: () => ({ id: 'me' }), ratingTierFor: () => 'silver', tierLabel: tier => tier },
     createState: { variant: 'long' }, readPlayerRooms: () => rooms, tt: key => key,
     document: {
       querySelector: () => banner, querySelectorAll: () => choices,
@@ -97,29 +99,55 @@ function lobbyView() {
     syncCreatePanel() {}, renderTables() {},
   };
   runInNewContext([
-    part('function tableRows(', 'function lockIcon('),
-    part('function isRoomParticipant(', 'function isRoomHost('),
+    part('function tierFor(', 'const ACTIVE_ROOM_KEY'),
+    part('function labelFor(', 'let playerRooms'),
+    part('const accessLabelKeys', 'const botNameKeys'),
+    part('function escapeHtml(', 'function goToExistingPlayerRoom('),
+    part('function tableRows(', 'function playerRoomByCode('),
+    part('function row(', 'function renderTables('),
     part('function showLobbyTab(', "document.getElementById('players-tab').addEventListener"),
     part('function selectVariant(', '  for (const btn of document.querySelectorAll(\'[data-lobby-variant]\')) {\n    btn.addEventListener'),
   ].join('\n'), context);
   return { context, panels, banner, choices, codes: own => Array.from(context.tableRows()[own ? 'ownRows' : 'rows'], r => r.roomCode) };
 }
 
-test('the selected variant drives the board, creation form and waiting/live lists', () => {
+test('variant selection orders open tables, sets up new games and filters live games', () => {
   const { context, panels, banner, choices, codes } = lobbyView();
-  assert.deepEqual(codes(), ['SAME-NAME']);
+  assert.deepEqual(codes(), ['SAME-NAME', 'OPEN-GAME', 'LOCK-GAME']);
   context.selectVariant('short');
   assert.equal(context.createState.variant, 'short');
   assert.equal(banner.dataset.variant, 'short');
   assert.deepEqual(choices.map(c => c['aria-pressed']), ['false', 'true']);
-  assert.deepEqual(codes(), ['OPEN-GAME']);
+  assert.deepEqual(codes(), ['OPEN-GAME', 'LOCK-GAME', 'SAME-NAME']);
   context.showLobbyTab('watch');
   assert.deepEqual(codes(), ['LIVE-GAME']);
+  context.selectVariant('long');
+  assert.deepEqual(codes(), []);
+  context.selectVariant('short');
   context.showLobbyTab('players');
   assert.ok(panels['tables-panel'].hidden);
   assert.equal(panels['players-panel'].hidden, false);
   context.showLobbyTab('tables');
-  assert.deepEqual(codes(), ['OPEN-GAME']);
+  assert.deepEqual(codes(), ['OPEN-GAME', 'LOCK-GAME', 'SAME-NAME']);
+});
+
+test('short tables remain visible when the lobby defaults to long, with codes and password indicators', () => {
+  const { context, codes } = lobbyView();
+  const rooms = context.readPlayerRooms();
+  context.readPlayerRooms = () => rooms.filter(room => room.variant === 'short');
+  assert.deepEqual(codes(), ['OPEN-GAME', 'LOCK-GAME']);
+  const [open, locked] = Array.from(context.tableRows().rows, context.row);
+  assert.match(open, /<span class="table-code">OPEN-GAME<\/span>/);
+  assert.match(open, />1220</);
+  assert.doesNotMatch(open, /session-access closed/);
+  assert.match(locked, /<span class="table-code">LOCK-GAME<\/span>/);
+  assert.match(locked, /session-access closed/);
+  for (const html of [open, locked]) {
+    assert.match(html, /filters_short/);
+    assert.match(html, /data-join=/);
+  }
+  rooms.find(room => room.code === 'OPEN-GAME').status = 'joined';
+  assert.deepEqual(codes(), ['LOCK-GAME']);
 });
 
 test('return stays available to the guest participant across filters and uses IDs over names', () => {

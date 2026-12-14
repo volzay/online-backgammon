@@ -21,8 +21,8 @@
       ['Points to win', 'Enter a whole number from 1 to 100. In a 5-point match, the first player to reach at least 5 points wins. Leave the field blank to play without a points limit.']],
   ];
   const newGameStep = [lobby, '[data-new-game] .variant-picker',
-    ['Новая партия', 'Выберите длинные или короткие нарды. В списке ниже появятся подходящие столы. Чтобы вернуться к незавершённой партии, нажмите «Продолжить».'],
-    ['New game', 'Choose long or short backgammon to see matching tables below. To return to an unfinished game, select Continue.']];
+    ['Новая партия', 'Выберите длинные или короткие нарды. В «Свободных столах» видны оба вида нард. Столы выбранного вида идут первыми. Чтобы вернуться к незавершённой партии, нажмите «Продолжить».'],
+    ['New game', 'Choose long or short backgammon. You’ll see both variants under Open tables, with your choice listed first. To return to an unfinished game, select Continue.']];
   const lobbySteps = [
     newGameStep,
     [lobby, '#tables-tab',
