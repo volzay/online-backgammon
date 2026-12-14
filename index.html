@@ -1217,6 +1217,7 @@
   });
 
   const createGamePanel = document.getElementById('create-game-panel');
+  const createHeading = createGamePanel.querySelector('h2');
   const createGameForm = document.getElementById('create-game-form');
   const createPassword = document.getElementById('create-password');
   const createMatchTarget = document.getElementById('create-match-target');
@@ -1265,8 +1266,14 @@
   });
 
   function syncCreatePanel() {
+    const isBot = createState.opponent === 'bot';
+    createHeading.dataset.i18n = isBot ? 'bot_game_title' : 'create_game_title';
+    createSubmit.dataset.i18n = isBot ? 'bot_game_start' : 'create_game_title';
+    createHeading.textContent = tt(createHeading.dataset.i18n);
+    createSubmit.textContent = tt(createSubmit.dataset.i18n);
+
     createState.difficulty = 'hard';
-    const botCubeManualRoll = createState.opponent === 'bot' && createState.doublingCube === 'yes';
+    const botCubeManualRoll = isBot && createState.doublingCube === 'yes';
     if (botCubeManualRoll) createState.rollMode = 'manual';
     document.querySelectorAll('[data-create-option]').forEach(btn => {
       const key = btn.dataset.createOption;
@@ -1281,7 +1288,7 @@
 
     const accessSettings = document.querySelector('[data-access-settings]');
     const passwordSettings = document.querySelector('[data-password-settings]');
-    const showAccessSettings = createState.opponent !== 'bot';
+    const showAccessSettings = !isBot;
     const showPassword = showAccessSettings && createState.access === 'closed';
     const spectatorSettings = document.querySelector('[data-spectator-settings]');
 
@@ -1292,7 +1299,7 @@
     createPassword.required = showPassword;
 
     const parts = [
-      createState.opponent === 'bot' ? tt('bot_hard') : labelFor(opponentLabelKeys, createState.opponent),
+      isBot ? tt('bot_hard') : labelFor(opponentLabelKeys, createState.opponent),
       labelFor(variantLabelKeys, createState.variant),
       tt(createState.rollMode === 'manual' ? 'dice_roll_manual' : 'dice_roll_auto'),
       tt(createState.doublingCube === 'yes' ? 'cube_on' : 'cube_off'),

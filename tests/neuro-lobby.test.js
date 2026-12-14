@@ -57,6 +57,8 @@ function harness({ cleanup } = {}) {
   for (const selector of ['[data-access-settings]', '[data-password-settings]', '[data-spectator-settings]', '[data-create-close]', '[data-code-close]']) {
     selectors.set(selector, element());
   }
+  const heading = element();
+  ids.get('create-game-panel').querySelector = selector => selector === 'h2' ? heading : null;
   const submit = element();
   ids.get('create-game-form').querySelector = () => submit;
   const persisted = [];
@@ -100,7 +102,7 @@ function harness({ cleanup } = {}) {
     'globalThis.state = createState;',
   ].join('\n'), context);
   return {
-    context, options, ids, selectors, submit, persisted,
+    context, options, ids, selectors, heading, submit, persisted,
     get cleanupCalls() { return cleanupCalls; },
     get activeCalls() { return activeCalls; },
     click(key, value) { return options.find(btn => btn.dataset.createOption === key && btn.dataset.value === value).handlers.click(); },
@@ -123,6 +125,35 @@ for (const value of ['0', '101', '1.5']) test(`invalid points target '${value}' 
   await h.create();
   assert.equal(h.persisted.length, 0); assert.equal(h.context.location.href, '');
   assert.equal(h.cleanupCalls, 0); assert.equal(h.ids.get('create-game-error').textContent, 'match_target_invalid');
+});
+
+test('the form title and submit label follow the opponent and language when switching games', () => {
+  const h = harness();
+  const dictionaries = app.slice(app.indexOf('const dicts ='), app.indexOf('const serverMessageTranslations ='));
+  const dicts = vm.runInNewContext(dictionaries + '\ndicts');
+  let language = 'ru';
+  h.context.tt = key => dicts[language][key];
+  function checkLabels(title, action) {
+    assert.equal(h.heading.textContent, title);
+    assert.equal(h.submit.textContent, action);
+    assert.equal(dicts[language][h.heading.dataset.i18n], title);
+    assert.equal(dicts[language][h.submit.dataset.i18n], action);
+  }
+  h.context.showCreatePanel();
+  checkLabels('Создать игру', 'Создать игру');
+  h.click('opponent', 'bot');
+  checkLabels('Игра с ботом', 'Старт');
+  h.click('variant', 'short');
+  h.click('doublingCube', 'yes');
+  checkLabels('Игра с ботом', 'Старт');
+  language = 'en';
+  h.sync();
+  checkLabels('Game against a bot', 'Start');
+  h.click('opponent', 'player');
+  checkLabels('Create game', 'Create game');
+  language = 'ru';
+  h.sync();
+  checkLabels('Создать игру', 'Создать игру');
 });
 
 test('new-game UI has no difficulty selector in either language', () => {
