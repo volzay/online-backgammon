@@ -159,6 +159,7 @@
 [data-theme="day"] .lobby .tier-pill:is(.silver, .muted, .platinum, .diamond) { color: var(--ink-2); }
 .lobby .t-name { font-weight: 600; white-space: normal; overflow-wrap: anywhere; }
 .lobby .t-meta { gap: 4px; flex-wrap: wrap; margin-top: 3px; color: var(--ink-3); }
+.lobby .table-code { color: var(--ink-2); font-family: "JetBrains Mono", ui-monospace, monospace; white-space: nowrap; }
 .lobby .terms { display: grid; align-items: center; gap: 4px; grid-template-columns: 1.3fr 1fr 1fr; font-size: 14px; }
 .lobby .terms > span:nth-child(2) { color: var(--ink-3); }
 .lobby .terms .session-access { justify-self: start; color: var(--ink-2); }

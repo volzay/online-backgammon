@@ -609,7 +609,7 @@ test('a stalled primary CDN falls back to a working secondary CDN', async () => 
 test('a settled lobby cleanup failure is retried instead of poisoning later actions', async () => {
   const lobby = read('index.html');
   const start = lobby.indexOf('let lobbyCleanupPromise;');
-  const end = lobby.indexOf('setInterval(refreshPlayerRooms, 2500);', start);
+  const end = lobby.indexOf('setInterval(pollPlayerRooms, 2500);', start);
   assert.ok(start >= 0 && end > start);
   const lifecycle = lobby.slice(start, end);
   let attempts = 0;
@@ -646,16 +646,18 @@ test('a settled lobby cleanup failure is retried instead of poisoning later acti
   assert.equal(refreshCalls, 2);
 });
 
-test('a late lobby response cannot replace a newer room list', async () => {
+function lobbyRefreshHarness() {
   const lobby = read('index.html');
-  const start = lobby.indexOf('async function refreshPlayerRooms()');
+  const start = lobby.indexOf('function pollPlayerRooms()');
   const end = lobby.indexOf('function storedRoomCodes()', start);
   assert.ok(start >= 0 && end > start);
   const refreshFunction = lobby.slice(start, end);
   let releaseOldRefresh;
   const oldRefresh = new Promise(resolve => { releaseOldRefresh = resolve; });
   let requests = 0;
+  let now = 1000;
   const context = {
+    Date: { now: () => now },
     document: {
       activeElement: null,
     },
@@ -677,12 +679,45 @@ test('a late lobby response cannot replace a newer room list', async () => {
     let playerRooms = [];
     let roomsLoaded = false;
     let roomsLoadFailed = false;
-    let roomsRefreshGeneration = 0;
+    ${lobby.slice(lobby.indexOf('let roomsRefreshGeneration ='), lobby.indexOf('let activeLobbyRoomCode ='))}
     ${refreshFunction}
     globalThis.testRefresh = refreshPlayerRooms;
+    globalThis.poll = pollPlayerRooms;
     globalThis.testRooms = () => playerRooms;
   `, context);
 
+  return { context, releaseOldRefresh, requests: () => requests, advance: ms => { now += ms; } };
+}
+
+test('polling lets a slow list load and resumes after it settles', async () => {
+  const { context, releaseOldRefresh, requests, advance } = lobbyRefreshHarness();
+  const first = context.testRefresh();
+  for (let tick = 0; tick < 3; tick++) {
+    advance(2500);
+    context.poll();
+  }
+  assert.equal(requests(), 1);
+  releaseOldRefresh({ rooms: [{ code: 'SLOW-ROOM' }] });
+  await first;
+  assert.equal(context.testRooms()[0].code, 'SLOW-ROOM');
+  advance(2500);
+  await context.poll();
+  assert.equal(context.testRooms()[0].code, 'NEW-ROOM');
+});
+
+test('polling retries a stalled list and ignores its eventual stale result', async () => {
+  const { context, releaseOldRefresh, advance } = lobbyRefreshHarness();
+  const first = context.poll();
+  advance(15000);
+  await context.poll();
+  assert.equal(context.testRooms()[0].code, 'NEW-ROOM');
+  releaseOldRefresh({ rooms: [{ code: 'OLD-ROOM' }] });
+  await first;
+  assert.equal(context.testRooms()[0].code, 'NEW-ROOM');
+});
+
+test('a late lobby response cannot replace a newer room list', async () => {
+  const { context, releaseOldRefresh } = lobbyRefreshHarness();
   const first = context.testRefresh();
   await context.testRefresh();
   releaseOldRefresh({ rooms: [{ code: 'OLD-ROOM' }] });

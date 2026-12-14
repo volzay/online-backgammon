@@ -460,6 +460,8 @@
   let roomsLoaded = false;
   let roomsLoadFailed = false;
   let roomsRefreshGeneration = 0;
+  let roomsPollBlockedUntil = 0;
+  const ROOMS_POLL_RETRY_MS = 15000;
   let activeLobbyRoomCode = '';
   const pendingStaleRoomCodes = new Set();
   const closingRoomCodes = new Set();
@@ -488,8 +490,15 @@
     return data;
   }
 
+  function pollPlayerRooms() {
+    // Don't invalidate a slow response every 2.5 seconds. A stalled request
+    // can still be retried, and explicit refreshes always take precedence.
+    if (Date.now() >= roomsPollBlockedUntil) return refreshPlayerRooms();
+  }
+
   async function refreshPlayerRooms() {
     const generation = ++roomsRefreshGeneration;
+    roomsPollBlockedUntil = Date.now() + ROOMS_POLL_RETRY_MS;
     try {
       const data = await NarduRooms.listRooms();
       const activeData = await NarduRooms.getActiveRoom();
@@ -514,6 +523,8 @@
       roomsLoadFailed = true;
       renderTables();
       /* keep the last visible session list if the server is restarting */
+    } finally {
+      if (generation === roomsRefreshGeneration) roomsPollBlockedUntil = 0;
     }
   }
 
@@ -860,13 +871,17 @@
       }));
     return {
       ownRows: playerRooms.filter(room => room.participant),
-      rows: playerRooms.filter(matchesSessionFilter),
+      // Prefer the selected variant without hiding tables of the other kind.
+      // Stable sort preserves the server's newest-first order within each group.
+      rows: playerRooms.filter(matchesSessionFilter)
+        .sort((a, b) => Number(b.variant === lobbyVariant) - Number(a.variant === lobbyVariant)),
     };
   }
 
   function matchesSessionFilter(row) {
-    if (row.variant !== lobbyVariant || row.participant) return false;
-    return row.status === (activeSessionFilter === 'watch' ? 'joined' : 'waiting');
+    if (row.participant) return false;
+    if (activeSessionFilter === 'watch') return row.status === 'joined' && row.variant === lobbyVariant;
+    return row.status === 'waiting';
   }
 
   function lockIcon(access) {
@@ -953,7 +968,7 @@
       ? escapeHtml(t.roomCode)
       : status === 'joined'
         ? `${escapeHtml(tt('spectators'))} · ${Number(t.watchers || 0)}`
-        : ratingMeta(t.rating, t.tier);
+        : `${ratingMeta(t.rating, t.tier)}<span class="table-code">${escapeHtml(t.roomCode)}</span>`;
     return `
       <div class="table-row ${status === 'joined' ? 'in-game' : ''} ${canReturn ? 'returnable' : ''}"
            data-access="${escapeHtml(access)}" data-status="${escapeHtml(status)}" data-opponent="${escapeHtml(t.opponent || 'player')}"
@@ -1053,7 +1068,7 @@
     if (joinCodePanel.open) joinCodePanel.close();
     runLobbyCleanup();
   });
-  setInterval(refreshPlayerRooms, 2500);
+  setInterval(pollPlayerRooms, 2500);
 
   function showLobbyTab(tab) {
     activeSessionFilter = tab;
