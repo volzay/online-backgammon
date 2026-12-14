@@ -27,6 +27,7 @@ function profileHarness({ getProfile, initialUser = player, authUserId = player.
     setItem: (key, value) => values.set(key, String(value)),
   };
   const ownRating = { textContent: String(initialUser.rating ?? '—') };
+  const ownTier = { textContent: '' };
   let authChecks = 0;
   const selects = [];
   const profileQuery = {
@@ -52,13 +53,16 @@ function profileHarness({ getProfile, initialUser = player, authUserId = player.
     },
   };
   const window = { NarduSupabase: { configured: () => true, client: async () => client } };
+  window.dispatchEvent = () => {};
   vm.runInNewContext(app, {
     window,
+    CustomEvent: class { constructor(type) { this.type = type; } },
     document: {
       readyState: 'loading',
       documentElement: { setAttribute() {}, style: { setProperty() {} } },
       addEventListener() {},
-      querySelectorAll: selector => selector === '[data-user-rating]' ? [ownRating] : [],
+      querySelectorAll: selector => selector === '[data-user-rating]' ? [ownRating]
+        : selector === '[data-user-tier]' ? [ownTier] : [],
     },
     localStorage: storage,
     console: { warn() {} },
@@ -68,6 +72,7 @@ function profileHarness({ getProfile, initialUser = player, authUserId = player.
   return {
     app: window.NarduApp,
     ownRating,
+    ownTier,
     selects,
     authChecks: () => authChecks,
     replaceUser: user => storage.setItem(userKey, JSON.stringify(user)),
@@ -148,4 +153,21 @@ test('opening or resuming the lobby refreshes the current profile independently 
     assert.match(lobby, new RegExp(`addEventListener\\('${event}', refreshLobbyProfileRating\\)`));
   }
   assert.match(lobby, /refreshLobbyProfileRating\(\);/);
+});
+
+test('language changes immediately translate the tier without refetching the profile', () => {
+  const ui = profileHarness({});
+  ui.app.applyLang('en');
+  assert.equal(ui.ownTier.textContent, 'Bronze');
+  ui.app.applyLang('ru');
+  assert.equal(ui.ownTier.textContent, 'Бронза');
+  assert.equal(ui.ownRating.textContent, '1146');
+  assert.equal(ui.authChecks(), 0);
+});
+
+test('the lobby does not request legacy experience before it knows the game and engine', () => {
+  // The v35 room initiates a fresh load with its policy and round context.
+  assert.doesNotMatch(app, /loadLongBotExperience/);
+  const controller = fs.readFileSync(path.join(root, 'game-controller.js'), 'utf8');
+  assert.match(controller, /NarduRooms\?\.loadLongBotExperience/);
 });

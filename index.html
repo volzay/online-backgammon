@@ -114,8 +114,8 @@
     </button>
 
     <div class="theme-switch">
-      <button data-theme-set="day"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg><span data-i18n="day">День</span></button>
-      <button data-theme-set="night" class="active"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg><span data-i18n="night">Ночь</span></button>
+      <button data-theme-set="day" aria-label="День" data-i18n-aria="day" title="День" data-i18n-title="day"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg><span data-i18n="day">День</span></button>
+      <button data-theme-set="night" aria-label="Ночь" data-i18n-aria="night" title="Ночь" data-i18n-title="night" class="active"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg><span data-i18n="night">Ночь</span></button>
     </div>
     <button type="button" class="guide-trigger" id="start-onboarding" data-onboarding-start hidden>Гайд по сайту</button>
     <details class="lobby-menu">
@@ -1248,7 +1248,7 @@
       labelFor(variantLabelKeys, createState.variant),
       tt(createState.rollMode === 'manual' ? 'dice_roll_manual' : 'dice_roll_auto'),
       tt(createState.doublingCube === 'yes' ? 'cube_on' : 'cube_off'),
-      createMatchTarget.value.trim() ? tt('match_to').replace('{target}', createMatchTarget.value) : tt('match_unlimited'),
+      NarduApp.formatMatchTarget(createMatchTarget.value.trim()),
       showAccessSettings ? labelFor(accessLabelKeys, createState.access) : null,
       showAccessSettings ? tt(createState.allowSpectators === 'yes' ? 'spectators_allowed' : 'spectators_denied') : null,
     ].filter(Boolean);

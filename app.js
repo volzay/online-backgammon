@@ -300,7 +300,7 @@
       auto_roll: 'Авто-бросок кубиков',
       match_target_label: 'До скольких очков', match_unlimited: 'Без лимита',
       match_target_hint: 'Оставьте поле пустым, чтобы играть без лимита очков.',
-      match_target_invalid: 'Укажите целое число от 1 до 100 или оставьте поле пустым.', match_to: 'До {target} очков',
+      match_target_invalid: 'Укажите целое число от 1 до 100 или оставьте поле пустым.', match_to: 'До {target} очков', match_to_one: 'До {target} очка',
       doubling_cube: 'Куб удвоения', cube_off: 'Без куба', cube_on: 'С кубом',
       cube_roll_hint: 'С ботом — бросок по кнопке. Между игроками с автоброском можно предложить куб во время хода соперника.',
       cube_offer: 'Предложить удвоение', cube_take: 'Принять куб удвоения', cube_drop: 'Сдаться',
@@ -354,6 +354,11 @@
       game_copied: 'Партия скопирована.',
       game: 'Партия',
       score: 'Счёт',
+      game_award: 'Очки за партию (вы / соперник)',
+      game_pips: 'Пройдено пунктов (белые / тёмные)',
+      game_resignation: 'Сдача', game_drop: 'Отказ от куба',
+      game_departure: 'Выход из партии', game_timeout: 'Время истекло',
+      cube_offered: 'предложили удвоение', cube_taken: 'приняли куб', cube_declined: 'отказались от куба',
       mode: 'Режим',
       winner: 'Победитель',
       match_log: 'Ход партии',
@@ -638,7 +643,7 @@
       room_opponent: 'Opponent',
       bot_easy: 'Bot easy',
       bot_medium: 'Bot medium',
-      bot_hard: 'Bot hard',
+      bot_hard: 'Hard bot',
       bot_hard_neuro: 'Hard neural bot',
       no_sessions: 'No game sessions match this filter right now.',
       err_session: 'Game session error.',
@@ -691,7 +696,7 @@
       auto_roll: 'Auto-roll dice',
       match_target_label: 'Points to win', match_unlimited: 'No limit',
       match_target_hint: 'Leave blank to play without a points limit.',
-      match_target_invalid: 'Enter a whole number from 1 to 100, or leave this blank.', match_to: 'To {target} points',
+      match_target_invalid: 'Enter a whole number from 1 to 100, or leave this blank.', match_to: 'To {target} points', match_to_one: 'To {target} point',
       doubling_cube: 'Doubling cube', cube_off: 'Without cube', cube_on: 'With cube',
       cube_roll_hint: 'Bot games use the roll button. With automatic rolls between players, you can offer the cube during the opponent’s turn.',
       cube_offer: 'Offer a double', cube_take: 'Accept doubling cube', cube_drop: 'Resign',
@@ -745,6 +750,11 @@
       game_copied: 'Game copied.',
       game: 'Game',
       score: 'Score',
+      game_award: 'Game points (you / opponent)',
+      game_pips: 'Pips moved (White / Dark)',
+      game_resignation: 'Resignation', game_drop: 'Double declined',
+      game_departure: 'Left the game', game_timeout: 'Time expired',
+      cube_offered: 'offered a double', cube_taken: 'accepted the cube', cube_declined: 'declined the cube',
       mode: 'Mode',
       winner: 'Winner',
       match_log: 'Match log',
@@ -953,6 +963,52 @@
     return (dicts[lang] && dicts[lang][key]) ?? (dicts.ru && dicts.ru[key]) ?? fallback ?? key;
   }
 
+  function formatMatchTarget(target) {
+    if (target == null || target === '' || target === -1) return t('match_unlimited');
+    const one = new Intl.PluralRules(currentLang() === 'en' ? 'en' : 'ru').select(Number(target)) === 'one';
+    return t(one ? 'match_to_one' : 'match_to').replace('{target}', String(target));
+  }
+
+  // Both the live game and archived rating events store distance in score.white/dark.
+  // Never interpret that distance as points won or as the current match score.
+  function gameResultSummary(game) {
+    const final = game.phase === 'over' ? game : game.score?.finalState;
+    const history = Array.isArray(game.history) ? game.history : [];
+    const last = history[0];
+    const reason = last?.cubeAction === 'drop' ? t('game_drop')
+      : last?.resign ? t('game_resignation')
+      : last?.networkLoss ? t('network_loss')
+      : last?.timeout ? t('game_timeout')
+      : last?.leave ? t('game_departure') : '';
+    const key = /^\d+:(white|dark):(normal|mars|koks)$/.exec(game.resultKey || '');
+    const winner = game.winner || final?.winner || (reason && last.winnerColor) || key?.[1];
+    const result = { reason, winner: ['white', 'dark'].includes(winner) ? winner : '', points: null };
+    const rules = window.NarduCube;
+    if (!rules || !result.winner) return result;
+    const resultType = game.resultType || final?.resultType || key?.[2] || '';
+    // A compact bot receipt can contain just finishedAt and the journal. A take
+    // records the accepted value, a drop the stake *before* the rejected offer.
+    const action = history.find(event => event?.cubeAction === 'take' || event?.cubeAction === 'drop');
+    const stake = rules.uses(final) ? final.cube?.value : action?.value;
+    if (rules.uses(final) || action) {
+      if (![1, 2, 4, 8, 16, 32, 64].includes(stake)) return result;
+      result.points = rules.points({ winner, resultType, history, cubeMode: rules.MODE, cube: { value: stake } });
+    } else if (final?.phase === 'over' && !final.cubeMode && !final.cube) {
+      result.points = rules.points({ winner, resultType, history });
+    } else if (!final?.cubeMode && !final?.cube && (!resultType || resultType === 'normal')) {
+      // A retained opening proves the journal includes all accepted doubles.
+      // A saved bot game can also end by resignation before either die is rolled.
+      const beforeOpening = game.mode === 'bot' && (final?.finishedAt || key?.[1] === winner)
+        && history.length === 1 && last?.resign === true && last.winnerColor === winner
+        && last.color === (winner === 'white' ? 'dark' : 'white')
+        && game.score?.white === 0 && game.score.dark === 0;
+      if (beforeOpening || history.some(event => event?.opening)) {
+        result.points = rules.points({ winner, resultType, history });
+      }
+    }
+    return result;
+  }
+
   function translateServerMessage(message) {
     if (isAuthSessionError(message)) return t('account_login_again');
     const lang = currentLang();
@@ -1016,6 +1072,7 @@
     });
     document.querySelectorAll('[data-lang-set]').forEach(b =>
       b.classList.toggle('active', b.dataset.langSet === lang));
+    paintUser();
     paintLobbyMessageIndicator();
     window.dispatchEvent(new CustomEvent('nardu:langchange', { detail: { lang } }));
   }
@@ -1719,8 +1776,6 @@
     applyCheckerStyle('white', currentCheckerStyle('white'));
     applyCheckerStyle('dark', currentCheckerStyle('dark'));
     applyLang(currentLang());
-    paintUser();
-    paintLobbyMessageIndicator();
     refreshLobbyMessageIndicator();
     if (document.querySelector('[data-message-notification]')) {
       setInterval(refreshLobbyMessageIndicator, 5000);
@@ -1743,14 +1798,6 @@
       lastPresenceResumeAt = 0;
     });
     document.addEventListener('visibilitychange', resumePresence);
-    if (document.querySelector('[data-new-game]')) {
-      const user = getUser();
-      Promise.resolve().then(() => window.NarduRooms?.loadLongBotExperience?.({
-        playerName: user?.nickname || user?.name || '',
-      })).catch(error => {
-        console.warn('Could not prefetch long-bot experience', error?.message || error);
-      });
-    }
     paintSound();
     wirePasswordToggles();
     if (!window.NARDU_ENTRY_BLOCKED) {
@@ -1766,6 +1813,7 @@
     applyLang, currentLang, dicts,
     getUser, setUser, beginGuestSession, logout, requireAuth, requireGuest,
     ratingTierFor, isRatedUser, assignProfileRating, tierLabel, formatRating,
+    formatMatchTarget, gameResultSummary,
     shouldShowRatingToOthers, publicRating, syncLobbyRatingVisibility,
     createGuestUser, createGuestCredential, readGuestCredential, guestRequestHeaders, clearGuestCredential,
     compactStoredUser, touchGuestPresence, touchProfilePresence, touchPresence, refreshProfileRating,

@@ -47,6 +47,7 @@ test('every result can be copied, only recorded rolls can be checked and refresh
     document: { getElementById: () => table }, window: { NarduVerifyUI: {}, NarduVerify: {} },
     tr: identity, formatDate: identity, escapeHtml: identity, localizedOpponentName: identity,
     resultText: identity, resultTypeText: identity, accountState: {},
+    NarduApp: { gameResultSummary: () => ({}) },
   });
   vm.runInContext(functions('accountGameContext', 'gameExportText'), ctx);
   const games = [{ score: { roomCode: 'TEST-ROOM' }, history: [{ opening: true }] }, { history: [] }];

@@ -44,7 +44,7 @@ test('the score value, caption and target badge disappear only for unlimited gam
   const paint=source.slice(source.indexOf('function renderPlayerStats('),source.indexOf('function formatElapsed('));
   const parent={},value={parentElement:parent},label={},pill={};
   const card={querySelector:s=>s==='[data-stat="match"]'?value:s==='[data-i18n="stat_match"]'?label:null};
-  const c=vm.createContext({state:initial('short',-1,true),practiceMode:false,playerColor:'white',window:{NarduCube:Cube},
+  const c=vm.createContext({state:initial('short',-1,true),practiceMode:false,playerColor:'white',window:{NarduCube:Cube,NarduApp:{formatMatchTarget:target=>'To '+target}},
     document:{querySelector:s=>s==='[data-match-target]'?pill:card},syncTurnClock(){},ensureBotTurnLiveness(){},
     formatElapsed:()=>'',turnClockMs:()=>0,onBoardCount:()=>15,remainingPips:()=>167,tr:(k,p)=>p?`To ${p.target}`:k});
   vm.runInContext(normalize+'\n'+paint,c);c.renderPlayerStats();

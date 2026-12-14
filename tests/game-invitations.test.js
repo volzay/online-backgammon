@@ -88,6 +88,7 @@ function harness(rpcResult, options = {}) {
     NarduApp: {
       getUser: () => player,
       t: options.translate ?? (key => key),
+      formatMatchTarget: options.formatMatchTarget,
       currentSound: () => options.soundOn !== false,
       safeStorageSet: (key, value) => storage.setItem(key, value),
     },
@@ -180,11 +181,17 @@ test('the recipient sees dice, cube and spectator settings before accepting', as
   for (const key of ['short_backgammon', 'dice_roll_manual', 'cube_on', 'spectator_access', 'spectators_allowed']) assert(text.includes(key), key);
 });
 
-for (const matchTarget of [null, 7]) test(`recipient sees the points limit ${matchTarget} before accepting`, async () => {
+for (const [matchTarget, expected] of [[null, 'No limit'], [1, 'To 1 point'], [7, 'To 7 points']]) test(`recipient sees the points limit ${matchTarget} before accepting`, async () => {
+  const app = fs.readFileSync(path.join(root, 'app.js'), 'utf8');
+  const formatMatchTarget = vm.runInNewContext(app.slice(app.indexOf('  function formatMatchTarget('),
+    app.indexOf('  function gameResultSummary(')) + '\nformatMatchTarget', {
+      currentLang: () => 'en',
+      t: key => ({ match_to: 'To {target} points', match_to_one: 'To {target} point', match_unlimited: 'No limit' }[key]),
+    });
   const h = harness(async () => ({ data: { incoming: [{ id: 'target-test', nickname: 'Sender', variant: 'long',
-    match_target: matchTarget }], outgoing: [] } }), { translate: key => ({ match_to: 'To {target} points', match_unlimited: 'No limit' }[key] ?? key) });
+    match_target: matchTarget }], outgoing: [] } }), { formatMatchTarget });
   await flush();
-  assert(h.notice().textContent.includes(matchTarget === null ? 'No limit' : 'To 7 points'));
+  assert(h.notice().textContent.includes(expected));
 });
 
 for (const selected of [

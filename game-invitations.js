@@ -125,8 +125,7 @@
           t(doubling_cube ? 'cube_on' : 'cube_off'),
           `${t('spectator_access')}: ${t(allow_spectators ? 'spectators_allowed' : 'spectators_denied')}`);
       }
-      if (match_target !== undefined) parts.push(match_target === null
-        ? t('match_unlimited') : t('match_to').replace('{target}', String(match_target)));
+      if (match_target !== undefined) parts.push(window.NarduApp.formatMatchTarget(match_target));
       const label = parts.join(' · ');
       if (card.label.textContent !== label) card.label.textContent = label;
       for (const [index, key] of ['game_invitation_accept', 'game_invitation_decline'].entries()) {

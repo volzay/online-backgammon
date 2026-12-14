@@ -81,7 +81,7 @@ function harness({ cleanup } = {}) {
         bot_neuro_long_only: 'Сложный бот-нейро доступен только в длинных нардах.',
         bot_neuro_gate_closed: 'Новые партии с нейроботом временно недоступны до прохождения проверки силы.' })[key] || key;
     },
-    NarduApp: { persistBotGameConfig(config) { persisted.push(JSON.parse(JSON.stringify(config))); } },
+    NarduApp: { formatMatchTarget: value => value ? 'To ' + value : 'match_unlimited', persistBotGameConfig(config) { persisted.push(JSON.parse(JSON.stringify(config))); } },
     ensureLobbyCleanup: async () => { cleanupCalls += 1; return cleanup ? cleanup() : { ok: true }; },
     loadActiveRoomWithTimeout: async () => { activeCalls += 1; return null; },
     redirectForRoomAuthError: () => false,

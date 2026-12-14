@@ -36,7 +36,8 @@ function harness({ clipboard, legacyResult = true, legacyError } = {}) {
   };
   const context = vm.createContext({
     document, navigator: { clipboard },
-    tr: (key, fallback) => fallback,
+    tr: (key, fallback) => key === 'game_pips' ? 'Пройдено пунктов (белые / тёмные)' : fallback,
+    NarduApp: { gameResultSummary: game => ({ winner: game.winner }) },
     localizedOpponentName: name => name,
     resultText: game => game.result,
     resultTypeText: type => type,
@@ -73,7 +74,8 @@ test('a rejected Clipboard API falls back and copies the full game in move order
   context.accountState.profile.games = [game];
   await context.copyAccountGame(0);
   assert.match(state.copied, /Комната: COPY-TEST/);
-  assert.match(state.copied, /Счёт: 1-0/);
+  assert.match(state.copied, /Пройдено пунктов \(белые \/ тёмные\): 1–0/);
+  assert.doesNotMatch(state.copied, /Счёт: 1-0/);
   assert.match(state.copied, /Рейтинг: 1012 \(\+12\)/);
   assert.match(state.copied, /#1 Белые: бросок 6:1\nВремя: 10:00\nSHA-256: fixture-proof/);
   assert.match(state.copied, /#2 Белые: 6 -> снято · кубик 6/);
