@@ -16,13 +16,15 @@ function fixture(language = 'ru') {
   const window = { NarduCube: cube };
   const shared = vm.createContext({ window, currentLang: () => language });
   vm.runInContext(section('app.js', '  const dicts =', '  const serverMessageTranslations =')
-    + section('app.js', '  function t(key,', '  function translateServerMessage('), shared);
-  const NarduApp = window.NarduApp = { t: shared.t, gameResultSummary: shared.gameResultSummary };
+    + section('app.js', '  function t(key,', '  function translateServerMessage(')
+    + section('app.js', '  function compactStoredScore(', '  function compactStoredUser('), shared);
+  const NarduApp = window.NarduApp = { t: shared.t, botDisplayName: shared.botDisplayName, gameResultSummary: shared.gameResultSummary };
 
   const table = {};
   const account = vm.createContext({ window, NarduApp, accountState: {}, formatDate: String, document: { getElementById: () => table } });
   vm.runInContext(section('settings.html', 'function escapeHtml(', 'function formatDate(')
     + section('settings.html', 'function resultText(', 'async function loadSupabaseGames(')
+    + section('settings.html', 'function localGames(', 'let invalidLocalRemoteResults')
     + section('settings.html', 'function accountGameContext(', 'async function copyTextToClipboard('), account);
 
   const modal = {};
@@ -41,6 +43,11 @@ function fixture(language = 'ru') {
   return {
     matchLabel: shared.formatMatchTarget,
     summary: NarduApp.gameResultSummary,
+    compact: shared.compactStoredHistoryEntry,
+    cached(entry) {
+      account.currentUser = () => ({ history: [entry] });
+      return account.localGames()[0];
+    },
     exportText: account.gameExportText,
     render(game) { account.renderGames([game]); return table.innerHTML; },
     finish(state) { controller.state = state; controller.renderGameOverModal(); return modal.innerHTML; },
@@ -58,6 +65,44 @@ test('the points target uses the genitive after до and matches the selected la
 
 const resignation = { resign: true, color: 'white', winnerColor: 'dark' };
 const loss = { score: { white: 0, dark: 0 }, winner: 'dark', didWin: false, history: [resignation, { opening: true }] };
+
+test('compact history before the first profile response never labels a resignation as a normal game', () => {
+  const ui = fixture();
+  const game = { ...loss, resultKey: '123:dark:normal', resultType: '', score: { white: 0, dark: 9 } };
+  const entry = ui.compact(game);
+  assert.equal(entry.history, undefined);
+  assert.equal(entry.historyCount, 2);
+  assert.equal(entry.endReason, 'resign');
+  const legacy = ui.cached({ ...entry, endReason: undefined });
+  assert.match(ui.render(legacy), /class="game-type">—</);
+  assert.doesNotMatch(ui.exportText(legacy), /Обычная/);
+  assert.match(ui.render(game), /class="game-type">Сдача</);
+  // A second cache write or an offline fallback retains the terminal fact in either language.
+  const cached = ui.cached(ui.compact(entry));
+  assert.match(ui.render(cached), /class="game-type">Сдача</);
+  assert.match(ui.exportText(cached), /Тип: Сдача/);
+  const en = fixture('en');
+  assert.match(en.render(cached), /class="game-type">Resignation</);
+  assert.match(en.exportText(cached), /Type: Resignation/);
+});
+
+test('fresh journals take precedence over a cached reason and unverified labels stay out of HTML', () => {
+  const ui = fixture();
+  const cached = ui.cached(ui.compact(loss));
+  const finished = { ...cached, history: [{ color: 'dark', to: 'снято' }] };
+  assert.match(ui.render(finished), /class="game-type">Обычная</);
+  assert.match(ui.exportText(finished), /Тип: Обычная/);
+  assert.equal(ui.compact(finished).endReason, undefined);
+  const regular = { history: [], score: { off: { white: 15, dark: 4 } } };
+  assert.match(ui.render(regular), /class="game-type">Обычная</);
+  for (const endReason of ['<script>', 'constructor', 'normal_result']) {
+    const partial = { ...cached, resultType: 'normal', endReason };
+    assert.match(ui.render(partial), /class="game-type">—</);
+    assert.doesNotMatch(ui.exportText(partial), /Обычная|<script>/);
+  }
+  assert.match(ui.render({ resultType: 'mars' }), /class="game-type">Марс</);
+  assert.match(ui.render({ resultType: 'koks' }), /class="game-type">Кокс</);
+});
 
 test('first-turn resignation displays the actual recipient and owner-relative game points', () => {
   const ui = fixture();
@@ -77,6 +122,21 @@ test('first-turn resignation displays the actual recipient and owner-relative ga
   assert.match(copy, /Очки за партию \(вы \/ соперник\): 0–1/);
   assert.match(copy, /Победитель: Тёмные/);
   assert.doesNotMatch(copy, /0[-–]0/);
+});
+
+test('legacy bot names are localized in history and copy without rewriting the same player nicknames', () => {
+  for (const [lang, label, neural] of [['ru', 'Бот', 'Бот-нейро'], ['en', 'Bot', 'Neural bot']]) {
+    const ui = fixture(lang);
+    for (const opponent of ['Бот сложный', 'Сложный бот', 'Hard bot', 'Bot hard', 'Bot', 'Бот', 'Сложный бот-нейро', 'Hard neural bot']) {
+      const expected = /нейро|neural/i.test(opponent) ? neural : label;
+      const game = Object.freeze({ ...loss, mode: 'bot', opponent });
+      const online = { ...game, mode: 'remote' };
+      assert.ok(ui.render(game).includes('class="game-opponent">' + expected + '\n'));
+      assert.ok(ui.exportText(game).includes(': ' + expected + '\n'));
+      assert.ok(ui.render(online).includes('class="game-opponent">' + opponent + '\n'));
+      assert.ok(ui.exportText(online).includes(': ' + opponent + '\n'));
+    }
+  }
 });
 
 test('saved bot resignation before either die is rolled has the same award as the live game', () => {
@@ -117,7 +177,7 @@ test('the accepted cube, not the rejected offer or moved pips, determines a drop
     history: [{ cubeAction: 'drop', value: 2, color: 'white', winnerColor: 'dark' },
       { cubeAction: 'offer', value: 4, color: 'dark' }, { cubeAction: 'take', value: 2, color: 'dark' }],
   };
-  assert.match(ui.render({ ...game, opponent: 'Бот сложный' }), /Hard bot/);
+  assert.match(ui.render({ ...game, mode: 'bot', opponent: 'Бот сложный' }), /class="game-opponent">Bot/);
   assert.match(ui.render(game), /Double declined/);
   assert.match(ui.exportText(game), /Game points \(you \/ opponent\): 0–2/);
   assert.match(ui.exportText(game), /Pips moved \(White \/ Dark\): 18–22/);

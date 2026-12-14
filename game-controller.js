@@ -198,8 +198,8 @@ window.NarduController = (function () {
 
       bot_easy: 'Бот лёгкий',
       bot_medium: 'Бот средний',
-      bot_hard: 'Бот сложный',
-      bot_hard_neuro: 'Сложный бот-нейро',
+      bot_hard: 'Бот',
+      bot_hard_neuro: 'Бот-нейро',
       waiting_opponent: 'Ожидание соперника',
       opponent: 'Соперник',
       guest: 'Гость',
@@ -314,8 +314,8 @@ window.NarduController = (function () {
 
       bot_easy: 'Easy bot',
       bot_medium: 'Medium bot',
-      bot_hard: 'Hard bot',
-      bot_hard_neuro: 'Hard neural bot',
+      bot_hard: 'Bot',
+      bot_hard_neuro: 'Neural bot',
       waiting_opponent: 'Waiting for opponent',
       opponent: 'Opponent',
       guest: 'Guest',
@@ -424,10 +424,10 @@ window.NarduController = (function () {
     'Easy bot': 'bot_easy',
     'Бот средний': 'bot_medium',
     'Medium bot': 'bot_medium',
-    'Бот сложный': 'bot_hard',
-    'Hard bot': 'bot_hard',
-    'Сложный бот-нейро': 'bot_hard_neuro',
-    'Hard neural bot': 'bot_hard_neuro',
+    'Бот': 'bot_hard',
+    'Bot': 'bot_hard',
+    'Бот-нейро': 'bot_hard_neuro',
+    'Neural bot': 'bot_hard_neuro',
     'Ожидание соперника': 'waiting_opponent',
     'Waiting for opponent': 'waiting_opponent',
     'Соперник': 'opponent',
@@ -454,7 +454,9 @@ window.NarduController = (function () {
   }
 
   function localizedName(name) {
-    return tr(NAME_KEYS[String(name || '')] || '') || name;
+    const key = NAME_KEYS[String(name || '')];
+    if (typeof key !== 'string' || (key.startsWith('bot_') && mode !== 'bot')) return name;
+    return tr(key);
   }
 
   function localizedMessage(message) {
@@ -3425,7 +3427,10 @@ window.NarduController = (function () {
       if (item.cubeAction) return historyMarkup(number, item.color, tr('cube_' + ({offer:'offer',take:'take',drop:'drop'}[item.cubeAction] || 'offer')), `${turnName(item.color)} · ×${item.value}`);
       if (item.opening) {
         const rerollText = item.rerolls ? tr('history_rerolls', { count: item.rerolls }) : '';
-        return historyMarkup(number, item.winnerColor, tr('history_opening_roll'), `${item.hostName || sideName('white')} ${item.host} : ${item.guestName || sideName('dark')} ${item.guest} — ${tr('history_first_turn')}: ${turnName(item.winnerColor)}${rerollText}`, item.sha256, item);
+        // The signed opening record keeps the original names. Localize only the bot seat.
+        const openingName = (name, color) => mode === 'bot' && color !== playerColor
+          ? turnName(color) : name || sideName(color);
+        return historyMarkup(number, item.winnerColor, tr('history_opening_roll'), `${openingName(item.hostName, 'white')} ${item.host} : ${openingName(item.guestName, 'dark')} ${item.guest} — ${tr('history_first_turn')}: ${turnName(item.winnerColor)}${rerollText}`, item.sha256, item);
       }
       if (item.openingMove) {
         return historyMarkup(number, item.color, tr('history_first_move'), tr('history_starting_dice', { roll: item.roll }), item.sha256, item);
@@ -5453,8 +5458,8 @@ window.NarduController = (function () {
         : 'Нейробот недоступен. Обновите страницу. Игра приостановлена без замены бота.');
     if (variant !== 'long' || state?.variant !== 'long') {
       botPlannerError = lang() === 'en'
-        ? 'Hard neural bot supports long narde only. Return to the lobby.'
-        : 'Сложный бот-нейро доступен только в длинных нардах. Вернитесь в лобби.';
+        ? 'The neural bot supports long backgammon only. Return to the lobby.'
+        : 'Бот-нейро доступен только в длинных нардах. Вернитесь в лобби.';
     }
     console.warn('Neural bot paused', error?.message || error);
     const decision = activeNeuralDecision();
@@ -6699,6 +6704,7 @@ window.NarduController = (function () {
     const historyCount = Array.isArray(state.history) ? state.history.length : 0;
     return NarduRating.record(opponentName, opponentRating, state.winner === playerColor, mode, resultKey, {
       onlyIfMissing,
+      endReason: window.NarduApp?.gameEndReason?.(state),
       resultType: state.resultType || '',
       winner: state.winner,
       score: {

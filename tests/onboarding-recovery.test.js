@@ -332,7 +332,7 @@ test('the setup preview highlights the form, resumes after reload and restores i
   }
 });
 
-test('both guest tours explain the hard bot, cube and optional score before local practice', () => {
+test('both guest tours explain the bot, cube and optional score before local practice', () => {
   for (const lang of ['ru', 'en']) {
     const page = createBrowser().openPage('/index.html', { id: 'guest', guest: true }, { lang });
     const titles = [];
@@ -350,7 +350,8 @@ test('both guest tours explain the hard bot, cube and optional score before loca
     assert.equal(titles.length, 11);
     assert.match(copy[0], lang === 'ru' ? /длинные или короткие.*Продолжить/ : /long or short.*Continue/);
     assert.match(copy[1], lang === 'ru' ? /Войти.*В игре.*Смотреть/ : /Join.*In game.*Watch/);
-    assert.match(copy[2], lang === 'ru' ? /сложным ботом.*По кнопке.*Старт/ : /hard bot.*button.*Start/);
+    assert.match(copy[2], lang === 'ru' ? /С ботом.*По кнопке.*Старт/ : /the bot.*button.*Start/);
+    assert.doesNotMatch(copy[2], /сложным ботом|hard bot/i);
     assert.match(copy[4], lang === 'ru' ? /Бросить свой кубик/ : /Roll my die/);
     assert.match(copy[6], /64.*1.*2/);
     assert.match(copy[6], lang === 'ru' ? /соперник получит 1 очко/ : /opponent gets 1 point/);

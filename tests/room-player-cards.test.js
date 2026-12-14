@@ -106,9 +106,11 @@ test('waiting, practice and anonymous player cards cannot inherit a previous opp
   assert.equal(field('opp-tier').hidden, true);
   assert.equal(field('opp-name').textContent, 'Ожидание соперника');
   await init({ practice: true });
+  assert.equal(field('opp-name').textContent, 'Бот');
   assert.equal(field('opp-initial').textContent, 'Б');
   lang.current = 'en';
   game.render();
+  assert.equal(field('opp-name').textContent, 'Bot');
   assert.equal(field('opp-initial').textContent, 'B');
   assert.equal(field('opp-tier').textContent, 'Unrated');
 });

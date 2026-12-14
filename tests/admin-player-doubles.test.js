@@ -75,19 +75,49 @@ test("a compact training copy does not hide the full archive of the same game or
 test("archive, monitor, detail and copied report show a named line for each color", () => {
   const context = runtime();
   const room = { id: "synthetic-room", archiveId: "synthetic-room", code: "DEMO-ABCD", source: "archive", status: "over", variant: "short",
-    players: [{ name: "Игрок", color: "white" }, { name: "Бот сложный", color: "dark" }],
+    players: [{ name: "Игрок", color: "white" }, { name: "Бот сложный", color: "dark", bot: true }],
     ...roomData.rollStats({ history: history() }) };
   context.room = room;
   vm.runInContext('state.archive = [room]; state.watch = ["archive:synthetic-room"]; state.detail = { summary: room, session: { game: { history: [] } } };', context);
   for (const html of [context.roomCard(room), context.monitorCard("archive:synthetic-room"), context.detailHtml()]) {
     assert.match(html, /Дубли — Игрок \(белые\)/);
     assert.match(html, /3\/20 \(15%\)/);
-    assert.match(html, /Дубли — Бот сложный \(тёмные\)/);
+    assert.match(html, /Дубли — Бот \(тёмные\)/);
     assert.match(html, /8\/20 \(40%\)/);
   }
-  assert.match(context.gameProtocolText(), /Дубли — Бот сложный \(тёмные\): 8\/20 \(40%\)/);
+  assert.match(context.gameProtocolText(), /Дубли — Бот \(тёмные\): 8\/20 \(40%\)/);
   const unsafe = { ...room, players: [{ name: '<img src=x onerror="bad()">', color: "white" }] };
   assert.ok(!context.playerDoubleRows(unsafe).includes("<img"));
+});
+
+test("the archive and copied winner follow the bot seat and language, preserving human names", () => {
+  const context = runtime();
+  const raw = { id: "synthetic", host_name: "Bot hard", guest_name: "Сложный бот",
+    game_state: { mode: "bot", analysis: { playerColor: "white" }, winner: "dark", history: history() } };
+  const summary = context.supabaseRoomSummary(raw);
+  assert.match(context.winnerText(summary), /^Бот \(/);
+  context.applyAdminLang("en");
+  assert.match(context.winnerText(summary), /^Bot \(/);
+  const copied = context.gameProtocolText({ summary, session: { game: raw.game_state } });
+  assert.match(copied, /Bot hard vs Bot\n/);
+  assert.doesNotMatch(copied, /Сложный бот/);
+  assert.equal(summary.players[1].name, raw.guest_name);
+  const remote = context.supabaseRoomSummary({ ...raw, game_state: { mode: "remote", winner: "dark" } });
+  assert.match(context.winnerText(remote), /^Сложный бот \(/);
+});
+
+test("standalone archive marks the bot guest without renaming either raw player", () => {
+  const ui = runtime();
+  const server = fs.readFileSync(path.join(__dirname, "../server.js"), "utf8");
+  const summarize = vm.runInNewContext(server.slice(server.indexOf("function adminSessionSummary("),
+    server.indexOf("function isFinalGameState(")) + "\nadminSessionSummary", { rollStats: roomData.rollStats });
+  const players = [{ name: "Hard bot", color: "dark" }, { name: "Бот сложный", color: "white" }];
+  const summary = summarize({ players, game: { mode: "bot", winner: "white" } });
+  assert.match(ui.winnerText(summary), /^Бот \(/);
+  assert.match(ui.playerLine(summary), /^Hard bot .* · Бот \(/);
+  assert.equal(players[1].bot, undefined);
+  const remote = summarize({ players, game: { mode: "remote", winner: "white" } });
+  assert.match(ui.winnerText(remote), /^Бот сложный \(/);
 });
 
 test("bot games assign totals to actual colors including a dark human", () => {

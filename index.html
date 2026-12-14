@@ -124,9 +124,9 @@
       </summary>
       <div class="lobby-menu-body">
         <a class="navlink" href="settings.html#account" data-i18n="nav_account">Личный кабинет</a>
-        <div class="theme-switch lang-switch">
-          <button data-lang-set="ru" class="active"><span>RU</span></button>
-          <button data-lang-set="en"><span>EN</span></button>
+        <div class="theme-switch lang-switch" role="group" aria-label="Язык интерфейса" data-i18n-aria="interface_language">
+          <button type="button" data-lang-set="ru" aria-pressed="true" lang="ru" title="Русский" class="active"><span>RU</span></button>
+          <button type="button" data-lang-set="en" aria-pressed="false" lang="en" title="English"><span>EN</span></button>
         </div>
 
         <button class="iconbtn" data-sound-toggle aria-label="Звук" data-i18n-aria="sound">
@@ -833,11 +833,13 @@
   function tableRows() {
     // Read the stored profile once per refresh, even in a full lobby.
     const user = NarduApp.getUser();
+    const guestLabel = room => (room.opponent === 'bot'
+      ? NarduApp.botDisplayName(room.guestName) : room.guestName) || tt('room_opponent');
     const playerRooms = readPlayerRooms()
       .map(room => ({
         participant: isRoomParticipant(room, user),
         host: room.status === 'joined'
-          ? `${room.hostName} ${tt('vs') || 'vs'} ${room.guestName || tt('room_opponent')}`
+          ? `${room.hostName} ${tt('vs') || 'vs'} ${guestLabel(room)}`
           : room.hostName,
         hostName: room.hostName,
         hostUserId: room.hostUserId || '',

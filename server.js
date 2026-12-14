@@ -1512,7 +1512,11 @@ function adminSessionFromRoom(room) {
 function adminSessionSummary(session, archive = null) {
   const stats = rollStats(session.game);
   const winnerColor = session.game?.winner || null;
-  const winnerPlayer = winnerColor ? session.players.find(player => player.color === winnerColor) : null;
+  // adminPlayersForRoom stores the host first and the guest second, regardless
+  // of checker colour. Mark only the bot seat in the view of a saved session.
+  const players = session.game?.mode === "bot" && session.players.length === 2
+    ? [session.players[0], { ...session.players[1], bot: true }] : session.players;
+  const winnerPlayer = winnerColor ? players.find(player => player.color === winnerColor) : null;
   return {
     id: session.id,
     archiveId: archive?.id || null,
@@ -1522,7 +1526,7 @@ function adminSessionSummary(session, archive = null) {
     variant: session.variant,
     status: session.status,
     privacy: session.privacy,
-    players: session.players,
+    players,
     createdAt: session.createdAt,
     updatedAt: session.updatedAt || session.createdAt,
     archivedAt: archive?.archivedAt || null,

@@ -62,7 +62,7 @@
 .lobby .user-chip .tier { display: none; }
 .lobby .user-chip .nm { display: block; max-width: 100%; font-size: 14px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .lobby .user-chip .rt { display: block; font-size: 13px; font-variant-numeric: tabular-nums; align-self: start; }
-.lobby .topbar > .theme-switch { order: 0; width: auto; margin: 0; border: 0; background: transparent; padding: 0; }
+.lobby .topbar > .theme-switch { order: 0; width: auto; height: 44px; margin: 0; border: 0; background: transparent; padding: 0; }
 .lobby .topbar > .theme-switch button, .lobby-menu summary, .lobby .guide-trigger {
   display: grid; place-items: center; width: 44px; height: 44px; border: 0; background: transparent;
   cursor: pointer; border-radius: 50%; color: var(--ink-2); padding: 0;
@@ -79,9 +79,9 @@
   display: grid; grid-template-columns: 1fr auto auto; align-items: center; gap: 8px; border-radius: 14px;
 }
 .lobby-menu-body a { grid-column: 1/-1; display: flex; align-items: center; min-height: 44px; text-decoration: none; padding: 0 12px; border-radius: 8px; color: var(--ink); }
-.lobby .lobby-menu-body :is(.iconbtn,.lang-switch button) { width: 44px; height: 44px; padding: 0; }
-.lobby .lobby-menu-body .lang-switch { margin: 0; width: auto; }
-.lobby .topbar :is(.guide-trigger,summary,.theme-switch button,.lobby-menu-body a):hover { background-color: var(--panel-2); }
+.lobby .lobby-menu-body .iconbtn { width: 44px; height: 44px; padding: 0; }
+.lobby-menu-body .lang-switch { justify-self: start; }
+.lobby .topbar :is(.guide-trigger,summary,.theme-switch button:not(.active),.lobby-menu-body a):hover { background-color: var(--panel-2); }
 
 .new-game {
   position: relative;

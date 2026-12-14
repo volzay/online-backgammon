@@ -3059,11 +3059,14 @@ body.board-focus .bear-pip {
   grid-area: rating; align-self: start; display: block; font-variant-numeric: tabular-nums;
 }
 .account-page .user-chip .tier { grid-area: tier; color: var(--ink); }
+.lobby-menu-body .lang-switch,
 .account-page .topbar .theme-switch,
 .account-page .topbar .iconbtn {
   height: 44px; padding: 0; border: 0; background: none;
 }
+.lobby-menu-body .lang-switch,
 .account-page .topbar .lang-switch { background: var(--panel-2); }
+.lobby-menu-body .lang-switch button,
 .account-page .topbar .theme-switch button,
 .account-page .topbar .iconbtn {
   width: 44px; padding: 0; justify-content: center;

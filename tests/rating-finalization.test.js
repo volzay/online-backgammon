@@ -206,6 +206,7 @@ test('a compact bot result preserves its total history count without storing the
     winner: 'white',
     score: { roomCode, finalState: { finishedAt } },
     history: [],
+    endReason: 'resign',
     historyCount: 280,
   }).syncPromise;
 
@@ -214,6 +215,8 @@ test('a compact bot result preserves its total history count without storing the
   const history = writes.at(-1).history;
   assert.equal(history[0].history, undefined);
   assert.equal(history[0].historyCount, 280);
+  assert.equal(history[0].endReason, 'resign');
+  assert.deepEqual(Object.keys(rpcCalls[0].payload).sort(), ['p_result_key', 'p_room_code']);
   assert.equal(history[1].history, undefined);
   assert.equal(history[1].historyCount, 300);
   assert.ok(Buffer.byteLength(JSON.stringify(history[0])) < 1024);
