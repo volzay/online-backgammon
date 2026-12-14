@@ -1743,7 +1743,7 @@
       lastPresenceResumeAt = 0;
     });
     document.addEventListener('visibilitychange', resumePresence);
-    if (document.querySelector('.lobby-head')) {
+    if (document.querySelector('[data-new-game]')) {
       const user = getUser();
       Promise.resolve().then(() => window.NarduRooms?.loadLongBotExperience?.({
         playerName: user?.nickname || user?.name || '',

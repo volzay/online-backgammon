@@ -34,7 +34,8 @@ function createBrowser({ sessionUser } = {}) {
         this.listeners.get(name)?.({ target: this, currentTarget: this, preventDefault() {}, ...extra });
       }
       click() { this.dispatch('click'); }
-      setAttribute() {}
+      setAttribute(name, value) { this[name] = value; }
+      removeAttribute(name) { delete this[name]; }
       focus() {}
     }
     const launcher = new Element();
@@ -44,7 +45,17 @@ function createBrowser({ sessionUser } = {}) {
       scrollIntoView() {},
       getBoundingClientRect: () => ({ top: 250 - scrollY, left: 40, bottom: 350 - scrollY, right: 480, width: 440, height: 100 }),
     });
+    const graph = { ...field, getBoundingClientRect: () => ({ ...field.getBoundingClientRect(), height: 70, bottom: 320 - scrollY }) };
+    const insights = {
+      ...field,
+      getBoundingClientRect: () => ({ ...field.getBoundingClientRect(), height: 200, bottom: 450 - scrollY }),
+      querySelector: name => name === '#rating-series' ? graph : null,
+    };
     function visibleControls(selector) {
+      if (selector === '#account .account-summary') return [{
+        ...field, getClientRects: () => [field.getBoundingClientRect()],
+        querySelector: name => name === '.account-insights:not([hidden])' ? insights : null,
+      }];
       if (panel.hidden || !(selector.startsWith('[data-create-option') || selector === '#create-match-target')) return [];
       return [Object.assign(new Element(), {
         dataset: { value: selector.includes('data-value="yes"') ? 'yes' : 'auto' },
@@ -179,7 +190,7 @@ test('the guide is offered after a login that returns directly to account settin
   assert.equal(settings.dialog.open, true);
   settings.part('.onboarding-next').click();
   assert.deepEqual(settings.visits, ['index.html']);
-  assert.equal(browser.openPage().part('.onboarding-title').textContent, 'Открытые партии');
+  assert.equal(browser.openPage().part('.onboarding-title').textContent, 'Новая партия');
 });
 
 function chooseOptOut(page, checked) {
@@ -201,7 +212,7 @@ test('the opt-out suppresses later offers and leaves the manual launcher availab
   assert.equal(nextLobby.dialog.open, false);
   nextLobby.launcher.click();
   assert.equal(nextLobby.dialog.open, true);
-  assert.equal(nextLobby.part('.onboarding-title').textContent, 'Открытые партии');
+  assert.equal(nextLobby.part('.onboarding-title').textContent, 'Новая партия');
 });
 
 test('unchecking the opt-out before leaving the guide restores offers after login', () => {
@@ -301,10 +312,12 @@ test('the setup preview highlights the form, resumes after reload and restores i
     assert.equal(page.panel.hidden, !panelOpen);
     page.part('.onboarding-next').click();
     assert.equal(page.panel.hidden, false);
+    assert.equal('data-onboarding-preview' in page.panel, !panelOpen);
     assert.equal(page.part('.onboarding-spotlight').hidden, false);
     assert.match(page.part('.onboarding-text').textContent, /обоими кубиками/);
     page.part('.onboarding-back').click();
     assert.equal(page.panel.hidden, !panelOpen);
+    assert.equal('data-onboarding-preview' in page.panel, false);
     forwardTo(page, 'Куб удвоения');
     assert.match(page.part('.onboarding-text').textContent, /до своего броска/);
     assert.deepEqual(page.visits, []);
@@ -313,6 +326,7 @@ test('the setup preview highlights the form, resumes after reload and restores i
     assert.equal(resumed.panel.hidden, false);
     resumed.dialog.dispatch('cancel');
     assert.equal(resumed.panel.hidden, true);
+    assert.equal('data-onboarding-preview' in resumed.panel, false);
     page.part('.onboarding-skip').click();
     assert.equal(page.panel.hidden, !panelOpen);
   }
@@ -327,20 +341,22 @@ test('both guest tours explain the hard bot, cube and optional score before loca
     for (let i = 0; i < 20 && !page.visits.length; i++) {
       titles.push(page.part('.onboarding-title').textContent);
       copy.push(page.part('.onboarding-text').textContent);
-      if (titles.length >= 4 && titles.length <= 7) {
+      if (titles.length >= 5 && titles.length <= 8) {
         assert.equal(page.panel.hidden, false);
         assert.equal(page.part('.onboarding-spotlight').hidden, false);
       } else assert.equal(page.panel.hidden, true);
       page.part('.onboarding-next').click();
     }
-    assert.equal(titles.length, 10);
-    assert.match(copy[1], lang === 'ru' ? /сложным ботом.*По кнопке/ : /hard bot.*button/);
-    assert.match(copy[3], lang === 'ru' ? /Бросить свой кубик/ : /Roll my die/);
-    assert.match(copy[5], /64.*1.*2/);
-    assert.match(copy[5], lang === 'ru' ? /соперник получит 1 очко/ : /opponent gets 1 point/);
-    assert.match(copy[6], lang === 'ru' ? /от 1 до 100.*пустым/ : /1 to 100.*blank/);
-    assert.match(copy[8], lang === 'ru' ? /Пригласить.*зрителей/ : /Invite.*spectator/);
-    assert.match(copy[9], lang === 'ru' ? /длинные нарды без рейтинга/ : /unrated game of long backgammon/);
+    assert.equal(titles.length, 11);
+    assert.match(copy[0], lang === 'ru' ? /длинные или короткие.*Продолжить/ : /long or short.*Continue/);
+    assert.match(copy[1], lang === 'ru' ? /Войти.*В игре.*Смотреть/ : /Join.*In game.*Watch/);
+    assert.match(copy[2], lang === 'ru' ? /сложным ботом.*По кнопке.*Старт/ : /hard bot.*button.*Start/);
+    assert.match(copy[4], lang === 'ru' ? /Бросить свой кубик/ : /Roll my die/);
+    assert.match(copy[6], /64.*1.*2/);
+    assert.match(copy[6], lang === 'ru' ? /соперник получит 1 очко/ : /opponent gets 1 point/);
+    assert.match(copy[7], lang === 'ru' ? /от 1 до 100.*пустым/ : /1 to 100.*blank/);
+    assert.match(copy[9], lang === 'ru' ? /Игроки.*Пригласить.*зрителей/ : /Players.*Invite.*spectator/);
+    assert.match(copy[10], lang === 'ru' ? /длинные нарды без рейтинга/ : /unrated game of long backgammon/);
     assert.deepEqual(page.visits, ['room.html?practice=1']);
   }
 });
@@ -348,6 +364,7 @@ test('both guest tours explain the hard bot, cube and optional score before loca
 test('in-progress tours from before the settings preview resume at the same topic', () => {
   const browser = createBrowser();
   for (const [step, url, title] of [
+    [0, '/index.html', 'Свободные столы'],
     [3, '/index.html', 'Войти по коду'],
     [7, '/settings.html', 'История партий'],
     [10, '/settings.html', 'Настройки игры'],
@@ -358,12 +375,33 @@ test('in-progress tours from before the settings preview resume at the same topi
   }
 });
 
+test('pre-redesign lobby anchors resume on the replacement control and keep their next step', () => {
+  for (const [target, title, next] of [
+    ['#game-sessions-title', 'Свободные столы', 'Играть с ботом'],
+    ['#online-players-title', 'Игроки', 'Личный кабинет'],
+    ['.topnav a[href="settings.html#account"], .user-chip[data-go="settings.html"]', 'Личный кабинет', 'В кабинет'],
+  ]) {
+    const browser = createBrowser();
+    browser.save({ status: 'active', step: 0, target });
+    const page = browser.openPage();
+    assert.equal(page.part('.onboarding-title').textContent, title);
+    const advance = page.part('.onboarding-next');
+    if (next === 'В кабинет') assert.equal(advance.textContent, next);
+    advance.click();
+    if (next === 'В кабинет') assert.deepEqual(page.visits, ['settings.html']);
+    else assert.equal(page.part('.onboarding-title').textContent, next);
+  }
+});
+
 test('account steps cover copying available moves and previewing checker contrast in both languages', () => {
   for (const lang of ['ru', 'en']) {
     const page = createBrowser().openPage('/settings.html', account, { lang });
     page.launcher.click();
+    assert.match(page.part('.onboarding-text').textContent, lang === 'ru' ? /доля побед.*рейтинг/ : /win rate.*rating/);
     forwardTo(page, lang === 'ru' ? 'История партий' : 'Match history');
-    assert.match(page.part('.onboarding-text').textContent, lang === 'ru' ? /Копировать.*ходов/ : /Copy.*moves/);
+    assert.match(page.part('.onboarding-text').textContent, lang === 'ru'
+      ? /смартфоне.*карточке.*Копировать.*ходов.*Проверить броски/
+      : /phone.*game card.*Copy.*moves.*Check rolls/);
     forwardTo(page, lang === 'ru' ? 'Доска и шашки' : 'Board and checkers');
     assert.match(page.part('.onboarding-text').textContent, lang === 'ru' ? /Белые.*Чёрные/ : /White.*Black/);
   }
@@ -380,4 +418,16 @@ test('rotating to landscape leaves room for the guide below the highlighted cube
   assert.ok(parseFloat(mark.style.top) >= 0);
   assert.ok(parseFloat(mark.style.top) + parseFloat(mark.style.height) < parseFloat(card.style.top));
   assert.ok(parseFloat(card.style.top) + card.getBoundingClientRect().height <= 360);
+});
+
+test('compact landscape screens highlight the rating plot without covering it with the guide', () => {
+  const page = createBrowser().openPage('/settings.html');
+  page.launcher.click();
+  const mark = page.part('.onboarding-spotlight');
+  assert.equal(parseFloat(mark.style.height), 210);
+  page.resize(568, 320);
+  assert.equal(parseFloat(mark.style.height), 80);
+  assert.ok(parseFloat(mark.style.top) + parseFloat(mark.style.height) < parseFloat(page.part('.onboarding-card').style.top));
+  page.resize(390, 844);
+  assert.equal(parseFloat(mark.style.height), 210);
 });

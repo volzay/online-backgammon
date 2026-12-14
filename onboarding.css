@@ -17,6 +17,15 @@
   background: transparent;
 }
 
+/* Preview the closed setup dialog inline, without opening a second modal. */
+#create-game-panel[data-onboarding-preview]:not([open]) {
+  display: block;
+  position: static;
+  width: 100%;
+  max-height: none;
+  color: var(--ink);
+}
+
 .onboarding-shade,
 .onboarding-spotlight {
   position: fixed;
@@ -203,6 +212,15 @@
 
   .onboarding-controls button {
     padding-inline: 8px;
+  }
+}
+
+/* A short lobby with no open games still needs space below the highlighted control. */
+@media (max-height: 680px) {
+  body:has(> .onboarding-dialog[open])::after {
+    content: "";
+    display: block;
+    height: 100dvh;
   }
 }
 

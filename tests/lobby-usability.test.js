@@ -17,7 +17,7 @@ test('lobby renders only server-backed rooms without placeholder people or stati
   assert.doesNotMatch(lobby, /const\s+(?:tables|lb|friends)\s*=\s*\[/);
   assert.doesNotMatch(lobby, /Tigran|Sereja91|irina_b|mukhtar|Александра|Bot medium|Bot easy/);
   assert.match(lobby, /let playerRooms = \[\];/);
-  assert.match(lobby, /return playerRooms\.filter\(matchesSessionFilter\);/);
+  assert.match(lobby, /rows: playerRooms\.filter\(matchesSessionFilter\)/);
 });
 
 test('session list has an honest loading state before the first server response', () => {
@@ -35,13 +35,14 @@ test('lobby actions match the behavior they advertise in Russian and English', (
   for (const action of ['browse', 'bot', 'create', 'code']) {
     assert.match(lobby, new RegExp(`data-action="${action}"`));
   }
-  assert.match(lobby, /play_find_opponent: 'Найти соперника'/);
-  assert.match(lobby, /play_find_opponent: 'Find an opponent'/);
+  assert.match(lobby, /new_game: 'Новая партия'/);
+  assert.match(lobby, /new_game: 'New game'/);
   assert.match(lobby, /play_bot: 'Играть с ботом'/);
   assert.match(lobby, /play_bot: 'Play against a bot'/);
   assert.match(lobby, /a === 'bot'[\s\S]*createState\.opponent = 'bot';[\s\S]*showCreatePanel\(\)/);
   assert.match(lobby, /a === 'create'[\s\S]*createState\.opponent = 'player';[\s\S]*showCreatePanel\(\)/);
-  assert.match(lobby, /a === 'browse'[\s\S]*game-sessions-title[\s\S]*scrollIntoView/);
+  assert.match(lobby, /a === 'browse'[\s\S]*showLobbyTab\('tables'\)/);
+  assert.doesNotMatch(lobby, /play_find_opponent|class="play-card/);
 });
 
 test('the former quick-match control cannot silently start a medium bot', () => {
@@ -61,4 +62,84 @@ test('room invitation deep links open the join panel with a normalized code only
   assert.match(lobby, /joinPasswordInput\.value = '';/);
   assert.match(lobby, /joinPasswordInput\.value = '';\s+showJoinCodePanel\(\);/);
   assert.doesNotMatch(lobby, /(?:get|has)\(['"]password['"]\)/);
+});
+
+// Exercise the same selection and filtering as the interactive lobby. No fake
+// rooms are shipped with the page.
+function lobbyView() {
+  const { runInNewContext } = require('node:vm');
+  const source = lobbySource();
+  const part = (from, to) => {
+    const i = source.indexOf(from);
+    const j = source.indexOf(to, i + from.length);
+    assert.ok(i >= 0 && j > i);
+    return source.slice(i, j);
+  };
+  const rooms = [
+    { code: 'YOUR-GAME', hostName: 'Jo', hostUserId: 'other', guestUserId: 'me', variant: 'short', status: 'joined' },
+    { code: 'SAME-NAME', hostName: 'Jo', hostUserId: 'other', variant: 'long', status: 'waiting' },
+    { code: 'OPEN-GAME', hostName: 'Ada', hostUserId: 'ada', variant: 'short', status: 'waiting' },
+    { code: 'LIVE-GAME', hostName: 'Ada', hostUserId: 'ada', variant: 'short', status: 'joined' },
+  ];
+  const banner = { dataset: {} };
+  const option = mode => ({ dataset: { lobbyVariant: mode }, setAttribute(key, value) { this[key] = value; } });
+  const choices = [option('long'), option('short')];
+  const panels = Object.fromEntries(['tables-panel', 'players-panel', 'tables-tab', 'watch-tab', 'players-tab']
+    .map(id => [id, option()]));
+  const context = {
+    NarduApp: { getUser: () => ({ id: 'me' }) },
+    createState: { variant: 'long' }, readPlayerRooms: () => rooms, tt: key => key,
+    document: {
+      querySelector: () => banner, querySelectorAll: () => choices,
+      getElementById: id => panels[id],
+    },
+    activeSessionFilter: 'tables', lobbyVariant: 'long',
+    syncCreatePanel() {}, renderTables() {},
+  };
+  runInNewContext([
+    part('function tableRows(', 'function lockIcon('),
+    part('function isRoomParticipant(', 'function isRoomHost('),
+    part('function showLobbyTab(', "document.getElementById('players-tab').addEventListener"),
+    part('function selectVariant(', '  for (const btn of document.querySelectorAll(\'[data-lobby-variant]\')) {\n    btn.addEventListener'),
+  ].join('\n'), context);
+  return { context, panels, banner, choices, codes: own => Array.from(context.tableRows()[own ? 'ownRows' : 'rows'], r => r.roomCode) };
+}
+
+test('the selected variant drives the board, creation form and waiting/live lists', () => {
+  const { context, panels, banner, choices, codes } = lobbyView();
+  assert.deepEqual(codes(), ['SAME-NAME']);
+  context.selectVariant('short');
+  assert.equal(context.createState.variant, 'short');
+  assert.equal(banner.dataset.variant, 'short');
+  assert.deepEqual(choices.map(c => c['aria-pressed']), ['false', 'true']);
+  assert.deepEqual(codes(), ['OPEN-GAME']);
+  context.showLobbyTab('watch');
+  assert.deepEqual(codes(), ['LIVE-GAME']);
+  context.showLobbyTab('players');
+  assert.ok(panels['tables-panel'].hidden);
+  assert.equal(panels['players-panel'].hidden, false);
+  context.showLobbyTab('tables');
+  assert.deepEqual(codes(), ['OPEN-GAME']);
+});
+
+test('return stays available to the guest participant across filters and uses IDs over names', () => {
+  const { context, codes } = lobbyView();
+  for (const tab of ['tables', 'watch', 'players']) {
+    context.showLobbyTab(tab);
+    for (const variant of ['long', 'short']) {
+      context.selectVariant(variant);
+      assert.deepEqual(codes(true), ['YOUR-GAME']);
+      assert.ok(!codes().includes('YOUR-GAME'));
+    }
+  }
+});
+
+test('both decorative boards and the lobby styles ship with Pages', () => {
+  const build = fs.readFileSync(path.join(ROOT, 'scripts', 'build-github-pages.js'), 'utf8');
+  for (const asset of ['lobby-long.webp', 'lobby-short.webp', 'lobby.css']) {
+    assert.ok(fs.statSync(path.join(ROOT, asset)).size > 0);
+    assert.ok(build.includes('"' + asset + '"'));
+  }
+  assert.match(lobbySource(), /<link rel="stylesheet" href="lobby\.css"/);
+  assert.match(lobbySource(), /invitationForm\.elements\.variant\.value = lobbyVariant/);
 });

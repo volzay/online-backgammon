@@ -3397,7 +3397,7 @@ window.NarduController = (function () {
       if (item.cubeAction) return historyMarkup(number, item.color, tr('cube_' + ({offer:'offer',take:'take',drop:'drop'}[item.cubeAction] || 'offer')), `${turnName(item.color)} · ×${item.value}`);
       if (item.opening) {
         const rerollText = item.rerolls ? tr('history_rerolls', { count: item.rerolls }) : '';
-        return historyMarkup(number, 'dark', tr('history_opening_roll'), `${item.hostName || sideName('white')} ${item.host} : ${item.guestName || sideName('dark')} ${item.guest} — ${tr('history_first_turn')}: ${turnName(item.winnerColor)}${rerollText}`, item.sha256, item);
+        return historyMarkup(number, item.winnerColor, tr('history_opening_roll'), `${item.hostName || sideName('white')} ${item.host} : ${item.guestName || sideName('dark')} ${item.guest} — ${tr('history_first_turn')}: ${turnName(item.winnerColor)}${rerollText}`, item.sha256, item);
       }
       if (item.openingMove) {
         return historyMarkup(number, item.color, tr('history_first_move'), tr('history_starting_dice', { roll: item.roll }), item.sha256, item);

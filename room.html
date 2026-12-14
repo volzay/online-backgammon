@@ -67,7 +67,7 @@
   }, 8000);
 </script>
 </head>
-<body>
+<body class="game-room">
 
 <div class="app">
 
@@ -283,6 +283,15 @@
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M16 3h3a2 2 0 0 1 2 2v3"/><path d="M8 21H5a2 2 0 0 1-2-2v-3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/></svg>
           <span class="lbl" data-board-focus-label>Развернуть поле</span>
         </button>
+        <button type="button" class="ghostbtn room-tool" data-room-tool="history" data-regular-room aria-expanded="false" aria-controls="room-history" aria-label="Ход партии" data-i18n-aria="history_title" data-i18n-title="history_title">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11a9 9 0 1 1 2 7M3 5v6h6M12 7v5l3 2"/></svg>
+          <span data-i18n="history_title">Ход партии</span>
+        </button>
+        <button type="button" class="ghostbtn room-tool" data-room-tool="chat" data-regular-room aria-expanded="false" aria-controls="room-chat" data-i18n-title="chat_title">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M3 19.5 4.3 15A8 8 0 0 1 3 11c0-4.5 4-8 9-8s9 3.5 9 8-4 8-9 8c-1.6 0-3-.3-4.4-.9Z"/></svg>
+          <span data-i18n="chat_title">Чат</span>
+          <span class="room-unread" data-room-unread role="status" hidden></span>
+        </button>
       </div>
 
       <div class="board-viewport">
@@ -348,12 +357,13 @@
     </section>
 
     <!-- ─── RIGHT: HISTORY + CHAT ─── -->
-    <aside class="right-col">
+    <aside class="right-col" id="room-tools" hidden>
 
-      <div class="panel">
+      <div class="panel" id="room-history" role="region" aria-labelledby="room-history-title" hidden>
         <div class="between" style="margin-bottom: 12px;">
-          <h3 style="margin:0;" data-i18n="history_title">Ход партии</h3>
+          <h3 id="room-history-title" style="margin:0;" data-i18n="history_title">Ход партии</h3>
           <span style="font-size: 11px; color: var(--ink-4); white-space: nowrap;" data-i18n="round_1">Раунд 1</span>
+          <button type="button" class="iconbtn" data-close-room-tool data-regular-room aria-label="Закрыть" data-i18n-aria="room_tool_close">×</button>
         </div>
         <div class="history" id="history-list">
 
@@ -395,10 +405,11 @@
         </details>
       </div>
 
-      <div class="panel" data-regular-room>
+      <div class="panel" id="room-chat" role="region" aria-labelledby="room-chat-title" data-regular-room hidden>
         <div class="between" style="margin-bottom: 12px;">
-          <h3 style="margin:0;" data-i18n="chat_title">Чат</h3>
+          <h3 id="room-chat-title" style="margin:0;" data-i18n="chat_title">Чат</h3>
           <span style="font-size:11px;color:var(--ink-4); white-space: nowrap;" data-i18n="chat_with">с соперником</span>
+          <button type="button" class="iconbtn" data-close-room-tool aria-label="Закрыть" data-i18n-aria="room_tool_close">×</button>
         </div>
 
         <div class="chat-pane active">
@@ -790,6 +801,7 @@ document.querySelectorAll('[data-theme-set]').forEach(btn => {
   btn.addEventListener('click', () => applyTheme(btn.dataset.themeSet));
 });
 document.addEventListener('keydown', (e) => {
+  if (e.target.closest?.('input, textarea, [contenteditable="true"]')) return;
   if (e.key === 't' || e.key === 'T') {
     const cur = document.documentElement.getAttribute('data-theme');
     applyTheme(cur === 'day' ? 'night' : 'day');
@@ -959,7 +971,9 @@ function appendChatMessages(messages, { advanceCursor = false } = {}) {
     if (advanceCursor && id) chatPollAfterId = Math.max(chatPollAfterId, id);
     if (id && chatSeenIds.has(id)) return;
     if (id) chatSeenIds.add(id);
-    fragment.appendChild(buildChatMessage(message));
+    const row = buildChatMessage(message);
+    if (row.classList.contains('them') && (!id || id > chatReadThrough)) chatUnread += 1;
+    fragment.appendChild(row);
     added += 1;
   });
 
@@ -967,7 +981,8 @@ function appendChatMessages(messages, { advanceCursor = false } = {}) {
   const empty = stream.querySelector('.chat-empty');
   if (empty) empty.remove();
   stream.appendChild(fragment);
-  stream.scrollTop = shouldStayAtBottom ? stream.scrollHeight : previousTop;
+  if (!chatPanel.hidden) stream.scrollTop = shouldStayAtBottom ? stream.scrollHeight : previousTop;
+  updateChatUnread();
 }
 
 async function pollChat() {
@@ -2036,6 +2051,8 @@ if (!isWaitingHost) {
 /* boot the game */
 if (practiceRoom) {
   document.body.classList.add('practice-room');
+  document.getElementById('room-tools').hidden = false;
+  document.getElementById('room-history').hidden = false;
   document.querySelectorAll('[data-practice-room]').forEach(element => { element.hidden = false; });
   document.querySelectorAll('[data-regular-room], [data-room-reload]').forEach(element => { element.hidden = true; });
 }
@@ -2153,6 +2170,8 @@ const I18N = {
     verify_start: "Старт",
     verify_roll_2: "Бросок #2",
     chat_title: "Чат",
+    room_tool_close: "Закрыть",
+    room_chat_unread: "Непрочитанных сообщений",
     chat_with: "с соперником",
     chat_empty: "Сообщений пока нет — отправьте первое.",
     chat_ph: "Сообщение сопернику…",
@@ -2274,6 +2293,8 @@ const I18N = {
     verify_start: "Start",
     verify_roll_2: "Roll #2",
     chat_title: "Chat",
+    room_tool_close: "Close",
+    room_chat_unread: "Unread messages",
     chat_with: "with opponent",
     chat_empty: "No messages yet — send the first.",
     chat_ph: "Message your opponent…",
@@ -2303,6 +2324,93 @@ let LANG = localStorage.getItem('narduh-lang') || 'ru';
 
 function t(key) { return (I18N[LANG] && I18N[LANG][key]) ?? key; }
 
+/* Preserve the journal, verification results and draft message while changing panels. */
+const roomTools = document.getElementById('room-tools');
+const roomToolButtons = document.querySelectorAll('[data-room-tool]');
+const chatPanel = document.getElementById('room-chat');
+const chatButton = document.querySelector('[data-room-tool="chat"]');
+const unreadBadge = document.querySelector('[data-room-unread]');
+const chatReadKey = ['narduh-chat-read', chatRoomCode, chatPlayerColor, window.NarduApp?.getUser?.()?.id].join(':');
+const roomSheet = window.matchMedia('(max-width: 1200px)');
+let chatReadThrough = 0;
+try { chatReadThrough = Number(sessionStorage.getItem(chatReadKey)) || 0; } catch { /* Tab storage can be disabled. */ }
+let chatUnread = 0;
+let currentTool = null;
+if (chatSpectator) chatButton.hidden = true;
+
+function updateChatUnread() {
+  if (!chatPanel.hidden && !document.hidden && chatNearBottom()) {
+    chatUnread = 0;
+    if (chatPollAfterId > chatReadThrough) {
+      chatReadThrough = chatPollAfterId;
+      try { sessionStorage.setItem(chatReadKey, String(chatReadThrough)); } catch { /* Keep the in-memory cursor. */ }
+    }
+  }
+  unreadBadge.hidden = !chatUnread;
+  const count = chatUnread > 99 ? '99+' : String(chatUnread);
+  if (unreadBadge.textContent !== count) unreadBadge.textContent = count;
+  const label = chatUnread ? t('chat_title') + ' · ' + t('room_chat_unread') + ': ' + chatUnread : t('chat_title');
+  chatButton.setAttribute('aria-label', label);
+}
+
+// On narrow screens the sheet covers the board. Keep keyboard navigation
+// inside it without trapping a higher-priority cube or end-of-game dialog.
+function syncRoomSheet() {
+  if (practiceRoom) return;
+  const active = Boolean(currentTool && roomSheet.matches);
+  document.querySelectorAll('.app > :not(.layout), .layout > :not(#room-tools)').forEach(element => {
+    element.inert = active;
+  });
+  roomTools.querySelectorAll('.panel').forEach(panel => {
+    const modal = active && !panel.hidden;
+    panel.setAttribute('role', modal ? 'dialog' : 'region');
+    if (modal) panel.setAttribute('aria-modal', 'true');
+    else panel.removeAttribute('aria-modal');
+  });
+}
+roomSheet.addEventListener?.('change', syncRoomSheet);
+
+function showRoomTool(button) {
+  if (practiceRoom || button?.hidden || currentTool === button) return;
+  const previous = currentTool;
+  currentTool = button;
+  if (previous === chatButton) {
+    if (recording || recStarting) stopMicPointer(false);
+    stream.querySelectorAll('audio').forEach(audio => audio.pause());
+    emojiPopover.hidden = true;
+  }
+  roomTools.hidden = !button;
+  roomToolButtons.forEach(control => {
+    control.setAttribute('aria-expanded', String(control === button));
+    document.getElementById(control.getAttribute('aria-controls')).hidden = control !== button;
+  });
+  syncRoomSheet();
+  if (button) {
+    const panel = document.getElementById(button.getAttribute('aria-controls'));
+    panel.querySelector('[data-close-room-tool]').focus({ preventScroll: true });
+    if (button === chatButton) {
+      stream.scrollTop = stream.scrollHeight;
+      updateChatUnread();
+    }
+  } else previous?.focus({ preventScroll: true });
+}
+
+roomToolButtons.forEach(button => button.addEventListener('click', () => {
+  showRoomTool(currentTool === button ? null : button);
+}));
+roomTools.querySelectorAll('[data-close-room-tool]').forEach(button => {
+  button.addEventListener('click', () => showRoomTool(null));
+});
+roomTools.addEventListener('click', event => {
+  if (event.target === roomTools) showRoomTool(null);
+});
+document.querySelector('.mobile-board-toggle').addEventListener('click', () => showRoomTool(null));
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && currentTool && !event.defaultPrevented) showRoomTool(null);
+});
+stream.addEventListener('scroll', updateChatUnread, { passive: true });
+document.addEventListener('visibilitychange', updateChatUnread);
+
 function applyLang(lang) {
   LANG = lang;
   localStorage.setItem('narduh-lang', lang);
@@ -2325,6 +2433,7 @@ function applyLang(lang) {
   });
   document.querySelectorAll('.lang-switch button').forEach(b =>
     b.classList.toggle('active', b.dataset.langSet === lang));
+  updateChatUnread();
   paintBoardFocusButton();
   window.NarduController?.render?.();
   paintWaitingRoom();
@@ -2449,6 +2558,7 @@ document.addEventListener('keydown', (e) => {
     exitBoardFocus();
     return;
   }
+  if (e.target?.closest?.('input, textarea, [contenteditable="true"]')) return;
   if (e.key === 'l' || e.key === 'L') NarduApp.applyLang(LANG === 'ru' ? 'en' : 'ru');
 });
 window.addEventListener('nardu:langchange', ({ detail }) => {

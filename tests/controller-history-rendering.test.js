@@ -74,6 +74,14 @@ function rig(history = [], options = {}) {
   return { context, list, contextCalls, controlCalls, render: () => context.render() };
 }
 
+test('opening roll in the history uses the winner’s checker colour for either side', () => {
+  for (const winnerColor of ['white', 'dark']) {
+    const ui = rig([{ opening: true, host: winnerColor === 'white' ? 5 : 1, guest: 3, winnerColor }]);
+    ui.render();
+    assert.ok(ui.list.rows[0].html.includes('class="swatch ' + winnerColor + '"'));
+  }
+});
+
 test('unchanged selection/animation renders reuse every journal node and disclosed proof without skipping context revision guards', () => {
   const ui = rig([roll(4), move(3), roll(2), move(1)]);
   ui.render();
