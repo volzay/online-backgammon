@@ -79,20 +79,9 @@
   display: grid; grid-template-columns: 1fr auto auto; align-items: center; gap: 8px; border-radius: 14px;
 }
 .lobby-menu-body a { grid-column: 1/-1; display: flex; align-items: center; min-height: 44px; text-decoration: none; padding: 0 12px; border-radius: 8px; color: var(--ink); }
-.lobby .lobby-menu-body :is(.iconbtn,.lang-switch button) { width: 44px; height: 44px; padding: 0; }
-.lobby-menu-body .lang-switch { display: flex; align-items: center; gap: inherit; }
-.lobby-menu-body .lang-switch button {
-  display: grid; place-items: center; background: transparent; border: 0;
-  font: inherit; font-size: 14px; font-weight: 600; line-height: 1;
-  color: var(--ink-3); cursor: pointer;
-}
-.lobby-menu-body .lang-switch button:hover { color: var(--ink); }
-.lobby-menu-body .lang-switch button[aria-pressed="true"] {
-  color: var(--ink);
-  text-decoration: underline var(--play) 2px;
-  text-underline-offset: 5px;
-}
-.lobby .topbar :is(.guide-trigger,summary,.theme-switch button,.lobby-menu-body a):hover { background-color: var(--panel-2); }
+.lobby .lobby-menu-body .iconbtn { width: 44px; height: 44px; padding: 0; }
+.lobby-menu-body .lang-switch { justify-self: start; }
+.lobby .topbar :is(.guide-trigger,summary,.theme-switch button:not(.active),.lobby-menu-body a):hover { background-color: var(--panel-2); }
 
 .new-game {
   position: relative;

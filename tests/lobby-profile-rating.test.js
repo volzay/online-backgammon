@@ -156,13 +156,14 @@ test('opening or resuming the lobby refreshes the current profile independently 
   assert.match(lobby, /refreshLobbyProfileRating\(\);/);
 });
 
-test('only the lobby menu uses flat RU and EN controls with one pressed language', () => {
+test('the lobby uses the account language switch and marks only the selected language', () => {
   const menu = lobby.match(/<div class="lobby-menu-body">[\s\S]*?<\/details>/)[0];
-  assert.match(menu, /class="lang-switch" role="group".*data-i18n-aria="interface_language"/);
-  assert.doesNotMatch(menu, /theme-switch/);
+  const account = fs.readFileSync(path.join(root, 'settings.html'), 'utf8');
+  assert.match(account, /class="theme-switch lang-switch"/);
+  assert.match(menu, /class="theme-switch lang-switch" role="group".*data-i18n-aria="interface_language"/);
   const buttons = [...menu.matchAll(/data-lang-set="(ru|en)" aria-pressed="(true|false)"/g)].map(([, langSet, pressed]) => ({
     dataset: { langSet }, pressed,
-    classList: { toggle() {} },
+    classList: { toggle(key, active) { assert.equal(key, 'active'); this.active = active; } },
     hasAttribute: key => key === 'aria-pressed',
     setAttribute(key, value) { assert.equal(key, 'aria-pressed'); this.pressed = value; },
   }));
@@ -171,6 +172,7 @@ test('only the lobby menu uses flat RU and EN controls with one pressed language
   for (const lang of ['en', 'ru', 'ru']) {
     ui.app.applyLang(lang);
     assert.deepEqual(buttons.filter(b => b.pressed === 'true').map(b => b.dataset.langSet), [lang]);
+    assert.deepEqual(buttons.filter(b => b.classList.active).map(b => b.dataset.langSet), [lang]);
   }
 });
 
