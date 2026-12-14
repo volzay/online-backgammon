@@ -837,6 +837,9 @@ window.NarduController = (function () {
     if (snapshot.mode && expected.mode && snapshot.mode !== expected.mode) return false;
     if (snapshot.playerColor && expected.playerColor && snapshot.playerColor !== expected.playerColor) return false;
     if ((snapshot.roomCode || '') !== (expected.roomCode || '')) return false;
+    if (snapshot.state.variant === 'short' && expected.mode === 'bot'
+      && (snapshot.state.roomCode !== expected.roomCode || snapshot.state.mode !== 'bot'
+        || (snapshot.state.playerColor && snapshot.state.playerColor !== expected.playerColor))) return false;
     return true;
   }
 
@@ -888,28 +891,149 @@ window.NarduController = (function () {
     };
   }
 
-  function retainMatchedBotTelemetry(restored, local) {
+  // A short decision belongs to a specific *played* roll. The same position and
+  // dice can recur after hits. Never use the engine's position hash as a turn id.
+  function shortPlayedTurns(source, botColor) {
+    const history = window.NarduOpeningTurn.forTurnAnalysis(source).history;
+    const board = NarduGame.initialState('short');
+    const turns = [];
+    let turn = null;
+    const finish = () => {
+      if (!turn) return;
+      // A sequence using every die is maximal by construction. If some dice
+      // remain, ask the full rules engine about forced passes, maximum moves
+      // and the higher-die rule. A pending turn cannot become a training row.
+      turn.complete = turn.moves.length === turn.dice.length;
+      if (!turn.complete) {
+        const before = { ...NarduGame.initialState('short'), ...turn.position, turn: turn.color };
+        NarduGame.applyRoll(before, turn.dice);
+        turn.complete = NarduGame.bestMoveSequences(before).some(sequence =>
+          sequence.length === turn.moves.length && sequence.every((move, index) =>
+            move.from === turn.moves[index].from && move.die === turn.moves[index].die));
+      }
+      if (turn.color === botColor && turn.moves.length) turns.push(turn);
+    };
+    for (let i = history.length - 1; i >= 0; i--) {
+      const event = history[i];
+      if (event?.roll) {
+        finish();
+        if ((turn && (!turn.complete || turn.color === event.color)) || board.winner
+          || !['white', 'dark'].includes(event.color) || !/^[1-6]:[1-6]$/.test(event.roll)) {
+          throw new Error('Invalid short roll sequence.');
+        }
+        const dice = event.roll.split(':').map(Number);
+        if (dice[0] === dice[1]) dice.push(...dice);
+        board.turn = event.color;
+        NarduGame.applyRoll(board, dice);
+        turn = { color: board.turn, position: compactBotExecutionBoard(board), dice,
+          rollEventCount: source.history.length - i, moves: [] };
+      } else if (event && ('from' in event || 'die' in event)) {
+        const { color, from, die } = event;
+        const to = event.to === 'снято' ? 0 : event.to;
+        // Validate one known action at a time instead of searching every
+        // possible continuation of every double on the UI thread.
+        const remaining = board.dice;
+        const index = remaining.indexOf(die);
+        board.dice = [die];
+        if (!turn || color !== turn.color || !Number.isInteger(from)
+          || index < 0 || !NarduGame.applyMove(board, from, die, { autoEnd: false })
+          || board.history[0].die !== die || board.turnMoves.at(-1)?.to !== to) {
+          throw new Error('Invalid short move sequence.');
+        }
+        remaining.splice(index, 1);
+        board.dice = remaining;
+        turn.moves.push({ from, to, die });
+        board.history.length = 0;
+      }
+    }
+    finish();
+    if (botExecutionBoardKey(board) !== botExecutionBoardKey(source)) {
+      throw new Error('Short replay does not match the saved position.');
+    }
+    return turns;
+  }
+
+  function matchShortDecisions(turns, decisions, version) {
+    const used = new Set();
+    return turns.map(turn => turn.complete && decisions.find(decision => {
+      if (typeof decision?.id !== 'string' || !decision.id || used.has(decision.id) || decision.color !== turn.color
+        || (decision.actor && decision.actor !== 'bot') || (decision.source && decision.source !== 'engine')
+        || decision.engineVersion !== version
+        || (decision.rollEventCount != null && decision.rollEventCount !== turn.rollEventCount)
+        || !Array.isArray(decision.dice) || decision.dice.length !== turn.dice.length
+        || !decision.dice.every((die, i) => die === turn.dice[i])
+        || !decision.position?.points || !decision.position.bar || !decision.position.off
+        || botExecutionBoardKey(decision.position) !== botExecutionBoardKey(turn.position)) return false;
+      const moves = decision.selected?.moves;
+      if (!Array.isArray(moves) || moves.length !== turn.moves.length
+        || !turn.moves.every(({ from, to, die }, i) => moves[i]?.from === from
+          && moves[i].to === to && moves[i].die === die)) return false;
+      used.add(decision.id);
+      return true;
+    }));
+  }
+
+  function shortDecisionLedger(memory, botColor) {
+    const version = memory.engineVersion || window.NarduShortBotEngine?.version;
+    const decisions = [];
+    const coverage = { expectedBotDecisions: 0, recordedBotDecisions: 0, recoveredBotDecisions: 0,
+      complete: false, checkedAt: new Date().toISOString() };
+    try {
+      const turns = shortPlayedTurns(state, botColor);
+      coverage.expectedBotDecisions = turns.length;
+      const saved = Array.isArray(memory.decisions) ? memory.decisions : [];
+      const recorded = matchShortDecisions(turns, saved, version);
+      // The live journal is capped. Preserve measured decisions before filling
+      // any free slots from history, and never label a truncated game complete.
+      let freeSlots = BOT_MEMORY_MAX_DECISIONS - recorded.filter(Boolean).length;
+      turns.forEach((turn, index) => {
+        if (!turn.complete || decisions.length >= BOT_MEMORY_MAX_DECISIONS) return;
+        if (!recorded[index] && freeSlots <= 0) return;
+        const { color, position, moves, dice, rollEventCount } = turn;
+        // Only the independent reply reviewer can supply evidence. Recovered
+        // turns carry the real board and actions, never fabricated engine output.
+        decisions.push(recorded[index] || {
+          id: `short-history-${rollEventCount}`, source: 'history-recovery', actor: 'bot',
+          historyTurnIndex: index + 1, rollEventCount, engineVersion: version,
+          color, position, dice, selected: { moves }, alternatives: [],
+        });
+        if (recorded[index]) coverage.recordedBotDecisions++;
+        else {
+          coverage.recoveredBotDecisions++;
+          freeSlots--;
+        }
+      });
+      coverage.complete = decisions.length === turns.length
+        && (turns.length > 0 || !saved.some(decision => decision?.color === botColor));
+    } catch (error) {
+      console.warn('Could not verify short training history', error?.message || error);
+      return { decisions, coverage, validHistory: false };
+    }
+    return { decisions, coverage, validHistory: true };
+  }
+
+  function retainMatchedBotTelemetry(restored, local, replayShort) {
     // Live checkpoints deliberately omit the large decision archive. A server
     // board must still win on reload, but must not erase an intact local
     // telemetry prefix for that same game. This is UNTRUSTED diagnostic data;
     // the server's native replay/evidence gates remain the training authority.
-    if (mode !== 'bot' || variant !== 'long' || botDifficulty !== 'hard'
-      || !restored || !local || !remoteCode
-      || restored.roomCode !== remoteCode || local.roomCode !== remoteCode
-      || !restored.startedAt || local.startedAt !== restored.startedAt
+    const short = variant === 'short';
+    if (!local || restored.roomCode !== remoteCode || local.roomCode !== remoteCode
+      || local.startedAt !== restored.startedAt
       || !Array.isArray(local.history) || !Array.isArray(restored.history)) return restored;
     const localMemory = local.analysis?.botMemory;
     const remoteMemory = restored.analysis?.botMemory;
-    if (localMemory?.engineVersion !== 'long-analytic-v35'
-      || remoteMemory?.engineVersion !== localMemory.engineVersion
-      || !Array.isArray(remoteMemory.decisions) || remoteMemory.decisions.length !== 0
-      || !Array.isArray(localMemory.decisions)
+    if (short && [local, restored].some(game => game.variant !== 'short' || game.mode !== 'bot'
+      || game.botDifficulty !== 'hard' || (game.playerColor && game.playerColor !== playerColor)
+      || (game.analysis?.playerColor && game.analysis.playerColor !== playerColor))) return restored;
+    if (localMemory?.engineVersion !== remoteMemory.engineVersion
+      || !Array.isArray(localMemory.decisions) || !localMemory.decisions.length
       || localMemory.decisions.length > BOT_MEMORY_MAX_DECISIONS
       || String(localMemory.experienceLoad?.fingerprint || '')
         !== String(remoteMemory.experienceLoad?.fingerprint || '')) return restored;
     const checkpoint = localMemory.telemetryCheckpoint === LONG_BOT_LOCAL_CHECKPOINT_SCHEMA;
     const localAhead = local.history.length > restored.history.length;
-    if (localAhead && !checkpoint) return restored;
+    if (localAhead && !short && !checkpoint) return restored;
     const canonical = (value, depth = 0) => {
       if (depth > 32) throw new Error('Snapshot event nesting exceeds restore bound.');
       if (Array.isArray(value)) return `[${value.map(item => canonical(item, depth + 1)).join(',')}]`;
@@ -921,14 +1045,18 @@ window.NarduController = (function () {
     try {
       const [shorter, longer] = localAhead ? [restored.history, local.history] : [local.history, restored.history];
       const offset = longer.length - shorter.length;
-      if (!shorter.some(event => event?.roll && /^[0-9a-f]{64}$/.test(event.sha256 || ''))
+      if (!shorter.some(event => (event?.roll || (short && event?.opening && event.openingMove))
+        && /^[0-9a-f]{64}$/.test(event.sha256 || ''))
         || shorter.some((event, index) => canonical(event) !== canonical(longer[index + offset]))) return restored;
       // Repair only an intentionally empty compact checkpoint. Never splice a
       // local list around a nonempty server ledger: its ordering is authoritative.
       const ids = new Set();
       const anchors = new Set();
       const botColor = NarduGame.opponentOf(playerColor);
-      const retained = localMemory.decisions.filter(decision => {
+      const retained = short ? matchShortDecisions(
+        replayShort().filter(turn => turn.rollEventCount + turn.moves.length <= shorter.length),
+        localMemory.decisions, localMemory.engineVersion,
+      ).filter(Boolean) : localMemory.decisions.filter(decision => {
         if (!decision || decision.source !== 'engine' || decision.color !== botColor
           || decision.engineVersion !== localMemory.engineVersion
           || typeof decision.id !== 'string' || !decision.id || ids.has(decision.id)
@@ -952,7 +1080,7 @@ window.NarduController = (function () {
           botMemory: {
             ...remoteMemory,
             decisions: cloneStateForRestore(retained),
-            telemetryRestore: { schema: 'long-local-telemetry-prefix-v1',
+            telemetryRestore: { schema: short ? 'short-local-telemetry-prefix-v1' : 'long-local-telemetry-prefix-v1',
               retainedDecisions: retained.length, trustedEvidence: false },
           },
         },
@@ -963,11 +1091,17 @@ window.NarduController = (function () {
   }
 
   function restoreBotTelemetry(restored, local) {
-    let best = retainMatchedBotTelemetry(restored, local);
     const remoteMemory = restored?.analysis?.botMemory;
-    if (mode !== 'bot' || variant !== 'long' || botDifficulty !== 'hard' || spectatorMode
-      || !remoteCode || !restored?.startedAt || remoteMemory?.engineVersion !== 'long-analytic-v35'
-      || !Array.isArray(remoteMemory.decisions) || remoteMemory.decisions.length !== 0) return best;
+    const short = variant === 'short';
+    const supported = short
+      ? typeof remoteMemory?.engineVersion === 'string' && remoteMemory.engineVersion.startsWith('short-')
+      : variant === 'long' && remoteMemory?.engineVersion === 'long-analytic-v35';
+    if (mode !== 'bot' || botDifficulty !== 'hard' || spectatorMode || !supported
+      || !remoteCode || !restored?.startedAt
+      || !Array.isArray(remoteMemory.decisions) || remoteMemory.decisions.length !== 0) return restored;
+    let turns;
+    const replayShort = () => (turns ||= shortPlayedTurns(restored, NarduGame.opponentOf(playerColor)));
+    let best = retainMatchedBotTelemetry(restored, local, replayShort);
 
     // Creating a room and returning from the lobby generate different query
     // strings. Match saved telemetry by room and verified history, while the
@@ -985,8 +1119,8 @@ window.NarduController = (function () {
         const snapshot = readRoomSnapshot(localStorage, key);
         if (!snapshotMatches(snapshot, expected, ROOM_PERSIST_MAX_AGE_MS, signature)
           || snapshot.mode !== mode || snapshot.playerColor !== playerColor
-          || snapshot.state.analysis?.botMemory?.telemetryCheckpoint !== LONG_BOT_LOCAL_CHECKPOINT_SCHEMA) continue;
-        const candidate = retainMatchedBotTelemetry(restored, snapshot.state);
+          || (!short && snapshot.state.analysis?.botMemory?.telemetryCheckpoint !== LONG_BOT_LOCAL_CHECKPOINT_SCHEMA)) continue;
+        const candidate = retainMatchedBotTelemetry(restored, snapshot.state, replayShort);
         if (candidate.analysis.botMemory.decisions.length > best.analysis.botMemory.decisions.length) best = candidate;
       }
     } catch {}
@@ -6033,6 +6167,12 @@ window.NarduController = (function () {
       ? state.analysis.botMemory
       : {};
     const decisions = Array.isArray(memory.decisions) ? memory.decisions : [];
+    if (variant === 'short') {
+      decision.rollEventCount = state.history.length;
+      if (decisions.some(item => item?.id === decision.id && item.rollEventCount !== decision.rollEventCount)) {
+        decision.id = `${decision.id}-roll-${decision.rollEventCount}`;
+      }
+    }
     const existing = decisions.find(item => item?.id === decision.id);
     activeBotDecisionId = decision.id || '';
     if (existing) return existing;
@@ -6135,6 +6275,7 @@ window.NarduController = (function () {
       return true;
     };
     let coverage;
+    let validHistory = true;
     let expectedBotPositionIds = [];
     if (variant === 'long') {
       const recovery = window.NarduStrongBot?.recoverBotDecisions
@@ -6203,17 +6344,12 @@ window.NarduController = (function () {
         checkedAt: new Date().toISOString(),
       };
     } else {
-      const recordedBotDecisions = decisions
-        .filter(decision => decision?.actor !== 'opponent').length;
-      coverage = {
-        expectedBotDecisions: recordedBotDecisions,
-        recordedBotDecisions,
-        recoveredBotDecisions: 0,
-        complete: true,
-        checkedAt: new Date().toISOString(),
-      };
+      const ledger = shortDecisionLedger(memory, botColor);
+      decisions.splice(0, decisions.length, ...ledger.decisions);
+      coverage = ledger.coverage;
+      validHistory = ledger.validHistory;
     }
-    const opponentDecisions = window.NarduStrongBot?.captureOpponentDecisions
+    const opponentDecisions = validHistory && window.NarduStrongBot?.captureOpponentDecisions
       ? window.NarduStrongBot.captureOpponentDecisions(window.NarduOpeningTurn.forTurnAnalysis(state), botColor)
       : [];
     opponentDecisions.forEach((decision) => {
@@ -6238,6 +6374,7 @@ window.NarduController = (function () {
     }
     state.analysis.botMemory = {
       ...memory,
+      ...(variant === 'short' && !memory.engineVersion ? { engineVersion: window.NarduShortBotEngine?.version } : {}),
       format: 2,
       decisions,
       coverage,
