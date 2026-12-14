@@ -70,8 +70,8 @@
       ['Rating visibility', 'Use Privacy to choose whether other players can see your rating.']],
   ];
   const practiceStep = [lobby, '#start-onboarding',
-      ['Пробная партия с ботом', 'Попробуйте длинные нарды без рейтинга и куба удвоения. Вы начнёте белыми, сыграете два хода, проверите бросок и потренируетесь снимать шашки.'],
-      ['Practice with a bot', 'Try an unrated game of long backgammon without the doubling cube. You go first as White. Play two turns, check a roll and practice bearing off.'],
+      ['Пробная партия с ботом', 'Попробуйте длинные нарды без рейтинга и куба удвоения. Сыграйте два хода белыми и проверьте бросок. Чтобы снять шашку, выберите её и нажмите на свой лоток для сброса.'],
+      ['Practice with a bot', 'Try an unrated game of long backgammon without the doubling cube. Play two turns as White and check a roll. To bear off a checker, select it and then click or tap your tray.'],
   ];
   const labels = {
     ru: { title: 'Знакомство с сайтом', guestIntro: 'Узнайте, как найти соперника, настроить броски и куб удвоения. Затем попробуйте сыграть с ботом без регистрации.', intro: 'Настройте игру, узнайте, как пригласить соперника и где найти историю партий. В конце можно потренироваться с ботом.',

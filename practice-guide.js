@@ -28,8 +28,9 @@
       confirm: ['Подтвердите ход', 'Нажмите «Подтвердить ход» под доской. Подтверждение нужно только в пробной партии. В обычной игре ход завершается автоматически.'],
       verify: ['Проверьте свой бросок', 'Нажмите «Проверить бросок» здесь или «Проверить» рядом с броском в истории. После нажатия «Ко второму ходу» ответит бот.'],
       'home-ready': ['Два хода сыграны', 'Снимать шашки можно, когда все они в доме. Нажмите «К снятию шашек», чтобы перейти к учебной позиции.'],
-      'bear-button': ['Снимите шашку кнопкой', 'Нажмите на подсвеченную белую шашку в доме, затем нажмите «Снять» под доской.'],
-      'bear-drag': ['Снимите шашку вручную', 'Перетащите подсвеченную шашку в лоток «Белые». Или выберите шашку и нажмите на лоток.'],
+      'bear-select': ['Снятие через лоток', 'Выберите подсвеченную белую шашку, затем нажмите на лоток для сброса «Белые».'],
+      'bear-tray': ['Лоток «Белые»', 'Чтобы снять выбранную шашку, щёлкните по подсвеченному лотку мышью или коснитесь его пальцем.'],
+      'bear-button': ['Снимите ещё одну шашку', 'Выберите шашку и нажмите «Снять» под доской. Можно также перетащить шашку в лоток.'],
       'bear-retry': ['Попробуйте снятие ещё раз', 'Кубики использованы. Начните новую учебную расстановку и снимите две шашки.'],
       'fullscreen-enter': ['Разверните доску', 'Нажмите «Развернуть поле» над доской. На телефоне в горизонтальном режиме лотки будут по бокам. Для выхода нажмите «Свернуть поле» под доской.'],
       'fullscreen-exit': ['Сверните доску', 'Нажмите значок «Свернуть поле» под доской.'],
@@ -50,8 +51,9 @@
       confirm: ['Confirm your turn', 'Select Confirm turn below the board. Only practice turns need confirmation. In regular games your turn ends automatically.'],
       verify: ['Check your roll', 'Select Check roll here or next to your roll in the move history. Select Play the second turn and wait for the bot to move.'],
       'home-ready': ['Two turns played', 'You can bear off once all your checkers are home. Select Practice bearing off to try it in a new position.'],
-      'bear-button': ['Use the Bear off button', 'Select a highlighted white checker in your home board, then select Bear off below the board.'],
-      'bear-drag': ['Bear off a checker by dragging', 'Hold down a highlighted checker and drag it to the white bear-off tray. You can also select the checker and then select the tray.'],
+      'bear-select': ['Bear off using the tray', 'Select a highlighted white checker, then click or tap the White tray.'],
+      'bear-tray': ['White tray', 'Click or tap the highlighted tray to bear off the selected checker.'],
+      'bear-button': ['Bear off one more checker', 'Select a checker and press Bear off below the board. You can also drag a checker into the tray.'],
       'bear-retry': ['Try bearing off again', 'The dice have been used. Start a new practice position and bear off two checkers.'],
       'fullscreen-enter': ['Expand the board', 'Select Expand board. On a phone in landscape, the trays move to the sides. To return, select Exit board view below the board.'],
       'fullscreen-exit': ['Exit full screen', 'Select the Exit board view icon below the board.'],
@@ -106,7 +108,7 @@
   const collapse = document.querySelector('.action-exit-focus');
   const bearTrack = document.querySelector('.bear-track.white');
   let current = controller?.getPracticeStatus?.();
-  let keyboardPoint = false;
+  let keyboardAction = false;
 
   function finish(status) {
     if (!active) return;
@@ -129,7 +131,7 @@
   function clearHighlights() {
     for (const element of highlights) {
       element.classList.remove('practice-target');
-      if (element.classList.contains('point')) {
+      if (element === bearTrack || element.classList.contains('point')) {
         element.removeAttribute('tabindex');
         element.removeAttribute('role');
         element.removeAttribute('aria-label');
@@ -174,8 +176,10 @@
     if (current.paused) return ['bear-retry', []];
     if (!current.canMove) return null;
     const sources = pointsAt(window.NarduGame.legalNextMoves(state).filter(move => move.bearOff).map(move => move.from));
-    if (current.offCount === 0) return ['bear-button', bear?.disabled ? sources : [bear]];
-    return ['bear-drag', [...sources, bearTrack]];
+    if (current.offCount === 0 && bearTrack) {
+      return bearTrack.classList.contains('target') ? ['bear-tray', [bearTrack]] : ['bear-select', sources];
+    }
+    return ['bear-button', bear?.disabled ? sources : [bear]];
   }
 
   function turnLesson(state) {
@@ -216,10 +220,11 @@
     highlights = targets.filter(Boolean);
     for (const element of highlights) {
       element.classList.add('practice-target');
-      if (element.classList.contains('point')) {
+      if (element === bearTrack || element.classList.contains('point')) {
         element.tabIndex = 0;
         element.setAttribute('role', 'button');
-        element.setAttribute('aria-label', `${strings.point} ${element.dataset.point}`);
+        const label = element === bearTrack ? strings['bear-tray'][0] : `${strings.point} ${element.dataset.point}`;
+        element.setAttribute('aria-label', label);
       }
     }
 
@@ -243,9 +248,9 @@
       next.hidden = !nextLabel;
     }
     const target = highlights[0];
-    if (target && !verifying && (change || keyboardPoint)) reveal(target);
-    if (target && keyboardPoint && !target.disabled) target.focus({ preventScroll: true });
-    keyboardPoint = false;
+    if (target && !verifying && (change || keyboardAction)) reveal(target);
+    if (target && keyboardAction && !target.disabled) target.focus({ preventScroll: true });
+    keyboardAction = false;
     if (change && blockingLesson) (verifying && !check.disabled ? check : next).focus({ preventScroll: true });
     lastStep = step;
   }
@@ -269,11 +274,11 @@
       event.preventDefault();
       skipGuide();
     } else if (event.key === 'Enter' || event.key === ' ') {
-      const point = event.target.closest?.('.point.practice-target');
-      if (!point) return;
+      const target = event.target.closest?.('.point.practice-target, .bear-track.practice-target');
+      if (!target) return;
       event.preventDefault();
-      keyboardPoint = true;
-      point.click();
+      keyboardAction = true;
+      target.click();
     }
   }
 
