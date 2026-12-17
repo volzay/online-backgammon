@@ -27,32 +27,38 @@
   border-radius: 22px;
   box-shadow: var(--shadow-md);
 }
+.register-cover, .register-description { grid-area: 1 / 1 / -1 / 2; }
+.register-description {
+  z-index: 1;
+  padding: clamp(32px, 5vh, 44px) var(--inset) 260px;
+  color: #fff9ed;
+}
 .register-cover {
-  grid-area: 1 / 1 / -1 / 2;
-  padding: clamp(32px, 5vh, 56px) var(--inset);
   border-radius: 21px 0 0 21px;
 }
 .register-cover::after { display: none; }
-.register-cover p, .registration h1 {
+.register-description p, .registration h1 {
   margin: 0;
   font: 400 clamp(38px, 4.3vw, 54px)/1.07 var(--club-serif);
   letter-spacing: -.04em;
 }
-.register-cover:lang(en) p { font-size: clamp(30px, 3.65vw, 47px); }
-.register-cover ul {
+.register-description:lang(en) p { font-size: clamp(30px, 3.65vw, 47px); }
+.register-description ul {
   padding: 0;
-  margin: 26px 0 0;
+  margin: 21px 0 0;
   list-style: none;
   display: grid;
-  gap: 16px;
+  gap: 11px;
   font-size: 16px;
+  line-height: 1.4;
 }
-.register-cover li { display: flex; align-items: center; gap: 13px; }
-.register-cover li svg { flex: none; color: #ffda90; }
+.register-description li { display: flex; align-items: center; gap: 13px; }
+.register-highlight span { text-wrap: balance; }
+.register-description li svg { flex: none; color: #ffda90; }
 .register-cover .lobby-board-art {
   top: auto;
-  bottom: -9%;
-  width: max(115%, 488px);
+  bottom: -18%;
+  width: max(111%, 475px);
   right: -14%;
   transform: perspective(1000px) rotateX(27deg) rotateZ(-14deg);
 }
@@ -122,7 +128,11 @@
   }
   .register-cover, .registration h1 { grid-area: 1 / 1; }
   .register-cover { border-radius: 16px 16px 0 0; padding: 0; }
-  .register-cover :is(p, ul) { display: none; }
+  .register-description { grid-area: 2 / 1; padding: 16px var(--inset) 0; color: var(--ink-2); }
+  .register-description p, .register-description li:not(.register-highlight) { display: none; }
+  .register-description ul { margin: 0; gap: 7px; font-size: 13px; }
+  .register-description li { gap: 9px; }
+  .register-description li svg { width: 17px; height: 17px; color: var(--play); }
   .register-cover .lobby-board-art {
     width: 74%;
     right: -9%;
@@ -162,6 +172,8 @@
   .registration { --inset: 20px; max-width: 790px; margin-block: 10px; }
   .register-cover .lobby-board-art { width: 43%; right: -3%; top: 67%; }
   .registration h1 { font-size: 28px; padding-block: 12px; }
+  .register-description { grid-row: 3; padding-block: 0 12px; }
+  .register-description ul { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
   .registration .auth-form {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
