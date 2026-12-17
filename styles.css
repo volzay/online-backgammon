@@ -28,14 +28,16 @@
   /* checkers — light = warm cream pine, dark = deep walnut */
   --chk-w-rim: oklch(0.55 0.080 65);
   --chk-w-face-1: oklch(0.93 0.05 80);
-  --chk-w-face-2: oklch(0.83 0.07 75);
+  --chk-w-face-2: var(--board-w-face);
+  --board-w-face: oklch(0.83 0.07 75);
   --chk-w-bowl-1: oklch(0.74 0.07 70);
   --chk-w-bowl-2: oklch(0.60 0.080 60);
   --chk-w-center: oklch(0.42 0.06 55);
 
   --chk-d-rim: oklch(0.40 0.06 50);
   --chk-d-face-1: oklch(0.68 0.075 55);
-  --chk-d-face-2: oklch(0.55 0.075 50);
+  --chk-d-face-2: var(--board-d-face);
+  --board-d-face: oklch(0.55 0.075 50);
   --chk-d-bowl-1: oklch(0.48 0.065 50);
   --chk-d-bowl-2: oklch(0.38 0.055 48);
   --chk-d-center: oklch(0.32 0.045 45);
@@ -80,14 +82,14 @@
 
   --chk-w-rim: oklch(0.52 0.080 60);
   --chk-w-face-1: oklch(0.96 0.05 85);
-  --chk-w-face-2: oklch(0.86 0.07 75);
+  --board-w-face: oklch(0.86 0.07 75);
   --chk-w-bowl-1: oklch(0.76 0.07 65);
   --chk-w-bowl-2: oklch(0.62 0.080 55);
   --chk-w-center: oklch(0.40 0.06 50);
 
   --chk-d-rim: oklch(0.38 0.055 45);
   --chk-d-face-1: oklch(0.70 0.075 55);
-  --chk-d-face-2: oklch(0.56 0.075 50);
+  --board-d-face: oklch(0.56 0.075 50);
   --chk-d-bowl-1: oklch(0.48 0.065 50);
   --chk-d-bowl-2: oklch(0.38 0.055 48);
   --chk-d-center: oklch(0.30 0.045 45);
@@ -110,10 +112,16 @@ html[data-board-style="bone"] {
   --wood-grain: oklch(0.32 0.052 60 / 0.12);
   --chk-w-rim: oklch(0.50 0.065 72);
   --chk-w-face-1: oklch(0.98 0.030 88);
-  --chk-w-face-2: oklch(0.88 0.045 82);
+  --board-w-face: oklch(0.88 0.045 82);
+  --chk-w-bowl-1: oklch(0.91 0.04 83);
+  --chk-w-bowl-2: oklch(0.75 0.06 77);
+  --chk-w-center: oklch(0.47 0.06 72);
   --chk-d-rim: oklch(0.33 0.035 250);
   --chk-d-face-1: oklch(0.57 0.030 250);
-  --chk-d-face-2: oklch(0.43 0.028 250);
+  --board-d-face: oklch(0.43 0.028 250);
+  --chk-d-bowl-1: oklch(0.47 0.030 250);
+  --chk-d-bowl-2: oklch(0.32 0.028 250);
+  --chk-d-center: oklch(0.19 0.022 250);
 }
 
 html[data-board-style="stone"] {
@@ -127,10 +135,16 @@ html[data-board-style="stone"] {
   --wood-grain: oklch(1 0 0 / 0.08);
   --chk-w-rim: oklch(0.50 0.035 230);
   --chk-w-face-1: oklch(0.86 0.018 220);
-  --chk-w-face-2: oklch(0.73 0.020 230);
+  --board-w-face: oklch(0.73 0.020 230);
+  --chk-w-bowl-1: oklch(0.80 0.020 220);
+  --chk-w-bowl-2: oklch(0.61 0.030 230);
+  --chk-w-center: oklch(0.37 0.030 230);
   --chk-d-rim: oklch(0.22 0.018 250);
   --chk-d-face-1: oklch(0.43 0.022 250);
-  --chk-d-face-2: oklch(0.31 0.020 250);
+  --board-d-face: oklch(0.31 0.020 250);
+  --chk-d-bowl-1: oklch(0.40 0.024 250);
+  --chk-d-bowl-2: oklch(0.25 0.018 250);
+  --chk-d-center: oklch(0.14 0.015 250);
 }
 
 html[data-white-checker="white"] {
@@ -873,7 +887,6 @@ body::before {
   left: 0;
   width: var(--checker-size); height: var(--checker-size);
   display: block;
-  filter: drop-shadow(0 0 0 transparent); /* no shadow */
   pointer-events: auto;
   touch-action: none;
   user-select: none;

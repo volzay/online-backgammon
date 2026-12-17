@@ -127,6 +127,14 @@
           <button type="button" data-board-style-set="bone" data-i18n="bone">Кость</button>
           <button type="button" data-board-style-set="stone" data-i18n="stone">Камень</button>
         </div>
+        <div class="theme-switch checker-choice" role="group" aria-label="Тёмные шашки" data-i18n-aria="dark_checkers">
+          <button type="button" class="active" data-checker-side="dark" data-checker-style-set="board" aria-pressed="true" data-i18n="dark">Тёмные</button>
+          <button type="button" data-checker-side="dark" data-checker-style-set="black" aria-pressed="false" data-i18n="checker_black">Чёрные</button>
+        </div>
+        <div class="theme-switch checker-choice" role="group" aria-label="Светлые шашки" data-i18n-aria="light_checkers">
+          <button type="button" class="active" data-checker-side="white" data-checker-style-set="board" aria-pressed="true" data-i18n="checker_light">Светлые</button>
+          <button type="button" data-checker-side="white" data-checker-style-set="white" aria-pressed="false" data-i18n="checker_white">Белые</button>
+        </div>
         <label class="point-preference"><input type="checkbox" id="point-numbers" /><span data-i18n="point_numbers">Номера пунктов</span></label>
         <button class="ghostbtn" type="button" data-room-reload title="Перезагрузить комнату и вернуться к сохранённой позиции" data-i18n-title="reload_room_title">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-9-9"/><path d="M21 3v6h-6"/></svg>
@@ -529,29 +537,27 @@ const SHORT_TR_DARK_VIEW = [ 6,  5,  4,  3,  2,  1];
 const SHORT_BL_DARK_VIEW = [13, 14, 15, 16, 17, 18];
 const SHORT_BR_DARK_VIEW = [19, 20, 21, 22, 23, 24];
 
-/* 3D wooden checker SVG — concentric rings + bowl depression */
+/* Keep the edge readable even in small, tightly overlapped stacks. */
 function checkerSVG(color) {
-  const isW = color === 'white';
+  const side = color === 'white' ? 'w' : 'd';
+  const rim = `var(--chk-${side}-rim)`;
+  const center = `var(--chk-${side}-center)`;
   return `
-    <svg viewBox="0 0 60 60" class="chk-svg ${color}" xmlns="http://www.w3.org/2000/svg">
-      <!-- outer body (cylinder side hint) -->
-      <circle cx="30" cy="32" r="28" fill="${isW ? 'var(--chk-w-rim)' : 'var(--chk-d-rim)'}"/>
-      <!-- top face -->
-      <circle cx="30" cy="30" r="27" fill="url(#${isW ? 'wFaceGrad' : 'dFaceGrad'})"
-              stroke="${isW ? 'var(--chk-w-rim)' : 'var(--chk-d-rim)'}" stroke-width="0.5"/>
-      <!-- bowl ring (outer groove) -->
-      <circle cx="30" cy="30" r="21.5" fill="none"
-              stroke="${isW ? 'var(--chk-w-rim)' : 'var(--chk-d-rim)'}" stroke-width="1.2" opacity="0.55"/>
-      <!-- bowl base (slight darker depression) -->
-      <circle cx="30" cy="30" r="20.5" fill="url(#${isW ? 'wBowlGrad' : 'dBowlGrad'})"/>
-      <!-- inner ring -->
-      <circle cx="30" cy="30" r="11" fill="none"
-              stroke="${isW ? 'var(--chk-w-rim)' : 'var(--chk-d-rim)'}" stroke-width="0.7" opacity="0.55"/>
-      <!-- center boss -->
-      <circle cx="30" cy="30" r="4.5"
-              fill="${isW ? 'var(--chk-w-center)' : 'var(--chk-d-center)'}" opacity="0.45"/>
-      <!-- subtle top-left highlight -->
-      <ellipse cx="20" cy="18" rx="11" ry="5" fill="#fff" opacity="${isW ? '0.30' : '0.22'}" transform="rotate(-22 20 18)"/>
+    <svg viewBox="0 0 60 60" class="chk-svg ${color}" shape-rendering="geometricPrecision"
+         aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+      <circle cx="30" cy="31" r="28" fill="${rim}" stroke="#100c09" stroke-opacity=".85"
+              stroke-width="1" vector-effect="non-scaling-stroke"/>
+      <circle cx="30" cy="29" r="26.5" fill="url(#${side}FaceGrad)" stroke="white"
+              stroke-opacity=".56" stroke-width=".85" vector-effect="non-scaling-stroke"/>
+      <circle cx="30" cy="29" r="21.5" fill="url(#${side}BowlGrad)" stroke="${center}"
+              stroke-opacity=".85" stroke-width="1" vector-effect="non-scaling-stroke"/>
+      <path d="M 10 39 A 22.4 22.4 0 0 0 50 39" fill="none" stroke="white"
+            stroke-width="1.25" stroke-opacity=".55" stroke-linecap="round"/>
+      <circle cx="30" cy="29" r="11" fill="none" stroke="${center}" stroke-opacity=".75"
+              stroke-width=".85" vector-effect="non-scaling-stroke"/>
+      <circle cx="30" cy="29" r="4.3" fill="${center}" opacity=".88"/>
+      <path d="M 9 16 A 25 25 0 0 1 32 4" fill="none" stroke="white" stroke-opacity=".66"
+            stroke-width="1.75" stroke-linecap="round"/>
     </svg>
   `;
 }
