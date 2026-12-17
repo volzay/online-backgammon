@@ -53,7 +53,7 @@ function load({ variant = 'long', guest = false, storage = new Map(), storageErr
     localStorage: { getItem(key) { order.push('storage-read'); if (storageError) throw new Error('storage disabled'); return storage.get(key) || null; },
       setItem(key, value) { order.push('storage-write'); if (storageError) throw new Error('storage disabled'); storage.set(key, value); } },
     crypto: cryptoMissing ? undefined : { getRandomValues(bytes) { order.push('entropy'); entropy.push(bytes.length); bytes.fill(0x42); return bytes; } },
-    setTimeout(fn, ms) { if (ms < 12000) return queueMicrotask(fn); const id = ++timerId; timers.set(id, { fn, ms }); return id; }, clearTimeout(id) { timers.delete(id); },
+    setTimeout(fn, ms) { if ([300, 1000, 3000].includes(ms)) return queueMicrotask(fn); const id = ++timerId; timers.set(id, { fn, ms }); return id; }, clearTimeout(id) { timers.delete(id); },
   };
   const math = Object.create(Math); math.random = () => { throw new Error('Math.random forbidden'); };
   const context = { window, URL, AbortController, Error, Map, Set, TextEncoder, Uint8Array, Promise, Math: math,
@@ -282,7 +282,7 @@ test('timeout retries a reserved roll, but caller cancellation never does', asyn
       return new Promise((resolve, reject) => {
         signal.addEventListener('abort', () => reject(signal.reason), { once: true });
         if (cancel) caller.abort();
-        else [...client.timers.values()].find(timer => timer.ms === 12000).fn();
+        else [...client.timers.values()].find(timer => timer.ms === 2200).fn();
       });
     } });
     const roll = client.rooms.requestFairDice(CODE, { label: 'roll', color: 'white' }, { signal: caller.signal });
@@ -307,4 +307,76 @@ test('a sustained rate limit backs off and stops when the controller cancels rec
   assert.deepEqual(delays, [300, 1000, 3000, 15000, 15000]);
   assert.equal(client.requests.length, 5);
   assert.deepEqual(client.entropy, []);
+});
+
+function journalClient(interrupt) {
+  const client = load({ variant: 'short', interrupt(route, body, index) {
+    const special = interrupt?.(route, body, index);
+    if (special) return special;
+    return { status: 200, ok: true, json: async () => ({ ok: true, version: body.version + 1,
+      gameId: GAME_ID, historyDelta: true, protocol: 'system-csprng-v1', variant: 'short' }) };
+  } });
+  Object.assign(client.row.game_state, { mode: 'bot', history: [{ opening: true, sha256Input: 'long'.repeat(5000) }] });
+  return client;
+}
+
+test('only an acknowledged identical bot journal is elided and the live history is never modified', async () => {
+  const c = journalClient();
+  const state = c.row.game_state;
+  await c.rooms.putGameState(CODE, state, 7);
+  const event = { from: 6, to: 5, die: 1 };
+  state.history.unshift(event);
+  await c.rooms.putGameState(CODE, state, 8);
+  assert.deepEqual(c.requests[1].body.historyBase, { gameId: GAME_ID, length: 1 });
+  assert.deepEqual(c.requests[1].body.state.history, [event]);
+  assert.ok(c.requests[1].options.body.length < c.requests[0].options.body.length / 10);
+  assert.equal(state.history.length, 2);
+  state.history.at(-1).sha256Input = 'changed';
+  await c.rooms.putGameState(CODE, state, 9);
+  assert.deepEqual(c.requests[2].body.state.history, state.history);
+  assert.equal(c.requests[2].body.historyBase, undefined);
+  await c.rooms.putGameState(CODE, state, 12);
+  assert.equal(c.requests[3].body.historyBase, undefined);
+  await c.rooms.getGameState(CODE);
+  await c.rooms.putGameState(CODE, state, 13);
+  assert.equal(c.requests[4].body.historyBase, undefined);
+});
+
+test('retry a lost delta ACK byte-for-byte, fall back to full only for an older service rejecting the new field', async () => {
+  const c = journalClient((route, body, index) => {
+    if (index === 2) throw new TypeError('lost');
+    if (index === 4) return { status: 400, ok: false, json: async () => ({ code: 'INVALID_FIELDS' }) };
+  });
+  const state = c.row.game_state;
+  await c.rooms.putGameState(CODE, state, 7);
+  state.history.unshift({ roll: '4:5' });
+  await c.rooms.putGameState(CODE, state, 8);
+  assert.ok(c.requests[1].body.historyBase);
+  assert.equal(c.requests[1].options.body, c.requests[2].options.body);
+  await c.rooms.putGameState(CODE, state, 9);
+  assert.deepEqual(c.requests[3].body.state.history, []);
+  assert.equal(c.requests[4].body.historyBase, undefined);
+  assert.deepEqual(c.requests[4].body.state.history, state.history);
+});
+
+test('a stuck fetch, stalled JSON reader and stalled session are bounded even when they ignore abort', async () => {
+  const never = new Promise(() => {});
+  const client = load({ interrupt(route, body, index) {
+    if (index === 1) return never;
+    if (index === 2) return { status: 200, ok: true, json: () => never };
+  } });
+  const api = await client.window.NarduSupabase.client();
+  const getSession = api.auth.getSession;
+  api.auth.getSession = () => { api.auth.getSession = getSession; return never; };
+  const roll = client.rooms.requestFairDice(CODE, { label: 'roll', color: 'white' });
+  for (const ms of [2200, 4500, 12000]) {
+    await new Promise(resolve => setImmediate(resolve));
+    const [timer] = client.timers.values();
+    assert.equal(timer.ms, ms);
+    timer.fn();
+  }
+  assert.equal((await roll).request.id, client.receipt.request.id);
+  assert.deepEqual(client.entropy, [32]);
+  assert.deepEqual(client.requests.map(r => r.route), ['reserve', 'reserve', 'reserve', 'challenge']);
+  assert.equal(client.timers.size, 0);
 });

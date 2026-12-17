@@ -30,6 +30,7 @@ function assertCompactStateAck(response, expected) {
     protocol: expected.protocol ?? FairDice.PROTOCOL,
     ...(expected.unchanged ? { unchanged: true } : {}),
     ...(expected.deferred ? { deferred: true } : {}),
+    ...(expected.historyDelta ? { historyDelta: true } : {}),
   });
   assert.equal(Object.hasOwn(response.data, 'state'), false);
   assert.ok(Buffer.byteLength(JSON.stringify(response.data), 'utf8') < 256);
@@ -289,7 +290,7 @@ test('system coordinator accepts a first-checker undo without top-level policy m
   assert.equal(forged.data.code, 'fair_roll_history_changed');
   assert.equal(store.version, rejectedVersion);
   const undone = await save(rolled);
-  assertCompactStateAck(undone, { version: store.version, protocol: FairDice.SYSTEM_PROTOCOL });
+  assertCompactStateAck(undone, { version: store.version, protocol: FairDice.SYSTEM_PROTOCOL, historyDelta: true });
   assert.deepEqual(store.state, clone(rolled));
   assert.deepEqual(store.state.history[0].fairDiceProof, turnProof);
   assert.deepEqual(store.state.rolled, turnProof.dice);

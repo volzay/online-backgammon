@@ -362,3 +362,102 @@ test('protected rules reject unknown or mixed room dice protocols', () => {
   assert.throws(() => validateTransition(state, state, { actorColor: 'white', fairDiceProtocol: FairDice.PROTOCOL }),
     error => error.code === 'fair_proof_required');
 });
+
+async function botHistoryFixture(t) {
+  const h = harness(t);
+  const { store } = h;
+  store.bot = true;
+  Object.assign(store.state, { mode: 'bot', phase: 'roll', turn: 'dark' });
+  const receipt = await reserve(h, 'roll', 'dark');
+  const { data: { proof } } = await h.request('/challenge', challenge(receipt));
+  const next = clone(store.state);
+  const [a, b] = proof.dice;
+  rules.applyRoll(next, a === b ? [a, a, a, a] : [a, b]);
+  next.history.unshift({ color: 'dark', roll: proof.dice.join(':'), fairDiceProof: proof,
+    sha256: proof.sha256, sha256Input: proof.sha256Input });
+  const saved = await h.request('/state', { code: CODE, version: 0, state: next });
+  assert.equal(saved.status, 200, JSON.stringify(saved.data));
+  assert.equal(saved.data.historyDelta, true);
+  assert.equal(store.record.consumed, true);
+
+  const repeated = await h.request('/state', { code: CODE, version: 0, state: next });
+  assert.equal(repeated.status, 200);
+  assert.equal(repeated.data.unchanged, true);
+  assert.equal(store.version, 1);
+  assert.equal(store.proofCommits, 1);
+
+  const full = clone(store.state);
+  const sequence = rules.bestMoveSequences(full, full.turn)[0];
+  assert.ok(sequence.length > 0);
+  for (const { from, die } of sequence) assert.ok(rules.applyMove(full, from, die, { autoEnd: false }));
+  rules.endTurn(full);
+  const length = store.state.history.length;
+  const delta = { code: CODE, version: store.version, historyBase: { gameId: GAME, length },
+    state: { ...clone(full), history: clone(full.history.slice(0, -length)) } };
+  return { h, full: clone(full), delta };
+}
+
+test('bot delta reconstructs the signed journal and acknowledges an exact lost-response retry once', async t => {
+  const { h, full, delta } = await botHistoryFixture(t);
+  const first = await h.request('/state', delta);
+  assert.equal(first.status, 200, JSON.stringify(first.data));
+  assert.equal(first.data.historyDelta, true);
+  assert.equal(first.data.version, 2);
+  assert.equal(Object.hasOwn(first.data, 'state'), false);
+  assert.deepEqual(h.store.state, full);
+  const retry = await h.request('/state', delta);
+  assert.equal(retry.status, 200, JSON.stringify(retry.data));
+  assert.equal(retry.data.unchanged, true);
+  assert.equal(retry.data.version, 2);
+  const other = clone(delta);
+  other.state.turnClock.white += 1;
+  assert.equal((await h.request('/state', other)).status, 409);
+  assert.equal(h.store.version, 2);
+  assert.deepEqual(h.store.state, full);
+  assert.equal(h.store.proofCommits, 1);
+});
+
+test('bot delta rejects stale bases, forged moves and an attempt to reuse an issued roll', async t => {
+  const { h, delta } = await botHistoryFixture(t);
+  const before = clone(h.store.state);
+  for (const body of [
+    { ...delta, version: delta.version + 1 },
+    { ...delta, historyBase: { ...delta.historyBase, gameId: REQUEST } },
+    { ...delta, historyBase: { ...delta.historyBase, length: delta.historyBase.length + 1 } },
+  ]) assert.equal((await h.request('/state', body)).status, 409);
+  const forged = clone(delta);
+  forged.state.history[0].to = 99;
+  assert.equal((await h.request('/state', forged)).status, 422);
+  const duplicate = clone(delta);
+  duplicate.state.history.unshift(clone(before.history[0]));
+  assert.equal((await h.request('/state', duplicate)).status, 422);
+  assert.equal(h.store.version, 1);
+  assert.deepEqual(h.store.state, before);
+});
+
+test('history delta requires a system bot room and a verified host', async t => {
+  const { h, delta } = await botHistoryFixture(t);
+  const denied = async auth => {
+    const reply = await h.request('/state', delta, auth);
+    assert.ok([400, 403, 409, 422].includes(reply.status), JSON.stringify(reply));
+  };
+  await denied('dark');
+  await denied('stranger');
+  h.store.bot = false;
+  await denied('white');
+  h.store.bot = true;
+  h.store.protocol = FairDice.PROTOCOL;
+  await denied('white');
+  assert.equal(h.store.version, 1);
+});
+
+test('history delta enforces the byte limit again after expansion', async t => {
+  const { h, delta } = await botHistoryFixture(t);
+  const limit = 4 * 1024 * 1024;
+  delta.state.padding = '';
+  delta.state.padding = 'a'.repeat(limit - Buffer.byteLength(JSON.stringify(delta)) - 64);
+  assert.ok(Buffer.byteLength(JSON.stringify(delta)) < limit);
+  assert.ok(Buffer.byteLength(JSON.stringify(h.store.state.history)) > 512);
+  assert.equal((await h.request('/state', delta)).status, 413);
+  assert.equal(h.store.version, 1);
+});
