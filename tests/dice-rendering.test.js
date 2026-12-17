@@ -80,9 +80,36 @@ test("the first player transfers opening dice without another throw", () => {
 
   assert.match(transition, /NarduOpeningTurn\.start\(state, NarduGame\)/);
   assert.match(transition, /'opening-turn'/);
-  assert.match(transition, /await publishRemoteState\(\)/);
+  assert.match(transition, /await publishRemoteState\(\{ protectedRoll: true \}\)/);
   assert.doesNotMatch(transition, /animateDiceRoll|shaDiceRoll|NarduSound\.dice/);
   const html = fs.readFileSync(path.join(ROOT, 'room.html'), 'utf8');
   assert.ok(html.indexOf('src="opening-turn.js"') < html.indexOf('src="game-controller.js'));
 
+});
+
+test('Canvas and WebGL settle to the requested screen angles without a last-frame snap', () => {
+  // Expose the private geometry functions only inside these isolated test contexts.
+  function geometry(file, name) {
+    const source = fs.readFileSync(path.join(ROOT, file), 'utf8');
+    const window = { innerWidth: 1024, innerHeight: 768 };
+    const before = source.lastIndexOf('\n  return {');
+    assert.ok(before > 0);
+    vm.runInNewContext(source.slice(0, before) + '\n  window.geometry = ' + name + ';' +
+      source.slice(before), { window, document: {} });
+    return window.geometry;
+  }
+  const bodyTransform = geometry('dice-webgl.js', 'bodyTransform');
+  const dieShape = geometry('board-engine.js', 'dieShape');
+  for (const degrees of [-9, 7]) {
+    const restYaw = degrees * Math.PI / 180;
+    for (const rolling of [true, false]) {
+      const body = { x: 620, y: 240, z: 0, rx: 120, ry: -215, rz: 582, rolling, settle: 1, restYaw };
+      const { rot } = bodyTransform(body, 820, 480);
+      const glAngle = Math.atan2(-rot[1], rot[0]);
+      const [a, b] = dieShape(body).top;
+      const canvasAngle = Math.atan2(b.y - a.y, b.x - a.x);
+      assert.ok(Math.abs(glAngle - restYaw) < 1e-8);
+      assert.ok(Math.abs(canvasAngle - restYaw) < 1e-8);
+    }
+  }
 });

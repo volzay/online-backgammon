@@ -14,8 +14,7 @@ window.NarduDiceWebGL = (function () {
 
   /* Cube face geometry. `pos` keys which slot the face occupies; the pip value in
      that slot is assigned per die so the rolled value always lands on +Z (top).
-     Every die rests in the SAME orientation, so they all sit at one angle and
-     catch the light identically - only the numbers differ. */
+     Screen rotation changes only the angle of that top face. */
   const CUBE_FACES = [
     { pos: 'pz', n: [0, 0, 1], u: [1, 0, 0], v: [0, 1, 0] },
     { pos: 'nz', n: [0, 0, -1], u: [1, 0, 0], v: [0, -1, 0] },
@@ -40,16 +39,14 @@ window.NarduDiceWebGL = (function () {
   }
 
   const COLORS = {
-    edge: [0.87, 0.77, 0.63, 1],     // darker ivory for the cube body / bevel
-    face: [1.00, 0.97, 0.90, 1],     // bright ivory face inset
-    pip: [0.13, 0.09, 0.08, 1],      // engraved dark pips
-    pipRim: [0.62, 0.60, 0.56, 0.55],// subtle light catch on the pip lip
+    edge: [0.96, 0.85, 0.71, 1],
+    face: [1, 246 / 255, 227 / 255, 1],
+    pip: [37 / 255, 27 / 255, 24 / 255, 1],
     shadow: [0.02, 0.02, 0.03, 1],   // soft neutral contact shadow
   };
 
-  // A gentle, consistent camera tilt so every die shows its top plus a sliver of
-  // its front/right faces - the 3/4 view that makes a die read as a cube.
-  const VIEW_TILT = mat3Multiply(rotationMat3X(degToRad(-14)), rotationMat3Y(degToRad(-5)));
+  // Leave a narrow strip of depth beneath the reading face.
+  const VIEW_TILT = rotationMat3X(degToRad(-6));
 
   const VERTEX_SHADER = `
     attribute vec3 a_position;
@@ -71,7 +68,7 @@ window.NarduDiceWebGL = (function () {
       float diffuse = max(dot(N, L), 0.0);
       float spec = pow(max(dot(N, H), 0.0), 26.0);
       float ambient = 0.50 + 0.12 * max(dot(N, vec3(0.0, 0.0, 1.0)), 0.0);
-      v_shade = ambient + diffuse * 0.52 + spec * 0.42;
+      v_shade = min(1.0, ambient + diffuse * 0.52 + spec * 0.42);
       v_color = a_color;
       gl_Position = u_matrix * vec4(a_position, 1.0);
     }
@@ -125,11 +122,7 @@ window.NarduDiceWebGL = (function () {
       gl.clearDepth(1);
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
 
-      // Orthographic, not perspective: a perspective frustum makes a die that
-      // sits off-centre appear tilted (it is viewed at an oblique angle), so two
-      // dice in different spots looked like they were at different angles. With
-      // an orthographic camera every die shows the identical VIEW_TILT pose
-      // wherever it lands on the board.
+      // Orthographic projection keeps the chosen angles stable on either side of the bar.
       const matrix = orthoBoardMatrix(rect.width, rect.height);
       const scene = buildScene(bodies, rect.width, rect.height, opts.diceSize || 40);
 
@@ -286,14 +279,18 @@ window.NarduDiceWebGL = (function () {
     const used = Boolean(body.used);
     const half = diceSize / 2;
     const corner = Math.min(half * 0.42, Math.max(4.5, diceSize * 0.16));
-    const bevel = Math.max(2.6, diceSize * 0.085);
-    const pipRadius = Math.max(2.4, diceSize * 0.082);
+    const bevel = Math.min(1, diceSize * 0.025);
+    const pipRadius = diceSize * 0.0715;
     const faceColor = used ? dim(COLORS.face, 0.74) : COLORS.face;
     const edgeColor = used ? dim(COLORS.edge, 0.74) : COLORS.edge;
     const pipColor = used ? dim(COLORS.pip, 1.35) : COLORS.pip;
     const values = dieFaceValues(body.face || 1);
+    // Near the reading pose, separate side quads would poke through the curved
+    // corners. Project the same rounded outline just below the top instead.
+    const shallow = transform.rot[8] > 0.99;
 
     CUBE_FACES.forEach(face => {
+      if (shallow && face.pos !== 'pz') return;
       const worldNormal = applyMat3(transform.rot, face.n);
       // Only draw faces that point toward the viewer (with a small bias so the
       // silhouette edges fill in). Depth testing sorts the rest.
@@ -302,12 +299,18 @@ window.NarduDiceWebGL = (function () {
       const center = scale(face.n, half);
       const inset = half - bevel;
 
+      if (shallow) {
+        const base = scale(face.n, -half * 0.65);
+        addRoundedRect(out, transform, base, face.n, face.u, face.v, half, half, corner, dim(edgeColor, 0.82));
+      }
       // Cube body (full rounded square in the darker ivory) gives the bevel.
       addRoundedRect(out, transform, center, face.n, face.u, face.v, half, half, corner, edgeColor);
+      // A nearly edge-on side is the narrow rim. Its pips would merge into a line.
+      if (worldNormal[2] < 0.15) return;
       // Bright face inset, nudged out along the normal to avoid z-fighting.
-      addRoundedRect(out, transform, add(center, scale(face.n, 0.6)), face.n, face.u, face.v, inset, inset, corner * 0.7, faceColor);
+      addRoundedRect(out, transform, add(center, scale(face.n, 0.6)), face.n, face.u, face.v, inset, inset, corner - bevel, faceColor);
       // Pips for whichever value sits in this face slot.
-      addPips(out, transform, add(center, scale(face.n, 1.1)), face.n, face.u, face.v, values[face.pos], inset * 1.46, pipRadius, pipColor);
+      addPips(out, transform, add(center, scale(face.n, 1.1)), face.n, face.u, face.v, values[face.pos], diceSize, pipRadius, pipColor);
     });
   }
 
@@ -343,10 +346,8 @@ window.NarduDiceWebGL = (function () {
   function addPips(out, transform, center, normal, uAxis, vAxis, value, spread, radius, color) {
     pipSpots(value).forEach(([u, v]) => {
       const cx = (u - 0.5) * spread;
-      const cy = (v - 0.5) * spread;
+      const cy = (0.5 - v) * spread;
       const pipCenter = add(add(center, scale(uAxis, cx)), scale(vAxis, cy));
-      // faint light rim under the pip, then the dark pip on top
-      addDisc(out, transform, add(pipCenter, scale(normal, -0.05)), normal, uAxis, vAxis, radius * 1.16, COLORS.pipRim, 20);
       addDisc(out, transform, pipCenter, normal, uAxis, vAxis, radius, color, 22);
     });
   }
@@ -417,15 +418,15 @@ window.NarduDiceWebGL = (function () {
       height / 2 - screenY,
       lift * 0.36,
     ];
-    return { translate, rot: mat3Multiply(VIEW_TILT, orientationMatrix(body)) };
+    // WebGL's positive Y points up. Rotate in screen space after camera tilt,
+    // easing in the target angle at the same rate as the tumble settles.
+    const progress = body.rolling ? easeInOut(body.settle || 0) : 1;
+    const yaw = rotationMat3Z(-(body.restYaw || 0) * progress);
+    const rot = mat3Multiply(yaw, mat3Multiply(VIEW_TILT, orientationMatrix(body)));
+    return { translate, rot };
   }
 
-  // Orientation of the cube in its own space, before the shared camera tilt.
-  // Every die settles to ONE shared orientation (identity); the rolled value is
-  // painted onto the top slot by dieFaceValues, so all resting dice sit at the
-  // exact same angle. While tumbling we follow the spin; in the last stretch of
-  // the roll (body.settle 0->1) we slerp the frozen tumble pose to that shared
-  // resting pose, so the die rotates to a stop with no snap and no pop.
+  // Settle the rolled face to +Z before applying the view and screen rotation.
   function orientationMatrix(body) {
     if (body.q) return quatToMat3(body.q);
     if (body.rolling) {
@@ -470,9 +471,9 @@ window.NarduDiceWebGL = (function () {
   }
 
   function pipSpots(face) {
-    const low = 0.22;
+    const low = 0.235;
     const mid = 0.5;
-    const high = 0.78;
+    const high = 0.765;
     const map = {
       1: [[mid, mid]],
       2: [[low, low], [high, high]],

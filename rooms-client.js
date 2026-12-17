@@ -1571,24 +1571,65 @@
       throw roomError("Небезопасный адрес сервиса бросков.", 503);
     }
     if (base.username || base.password || base.search || base.hash) throw roomError("Неверный адрес сервиса бросков.", 503);
+    const policy = fairDicePolicies.get(body.code);
+    const protectedStep = policy?.protocol === 'system-csprng-v1'
+      && ['reserve', 'challenge', 'state'].includes(path);
+    const ensureCurrent = () => {
+      const current = fairDicePolicies.get(body.code);
+      if ((options.isCurrent && !options.isCurrent()) || (protectedStep &&
+          (!current?.required || current.gameId !== policy.gameId || current.protocol !== policy.protocol))) {
+        throw roomError("Запрос относится к предыдущей партии.", 409);
+      }
+    };
     const client = await supabase();
     const { data, error } = await client.auth.getSession();
     if (error) throw supabaseError(error, "Could not load dice session.");
     const token = localUserIsGuest() ? window.NARDU_ENV.supabaseAnonKey
       : data?.session?.access_token || window.NARDU_ENV.supabaseAnonKey;
+    const url = `${base.href.replace(/\/$/, '')}/${path}`;
+    const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${token}`,
+      ...(window.NarduApp?.guestRequestHeaders?.() || {}) };
+    // Freeze the exact bytes before the first send. A lost response must not
+    // change the checkpoint version, reservation or client contribution.
+    const payload = JSON.stringify(body);
+    for (let attempt = 0; ; attempt++) {
+      throwIfAborted(options.signal);
+      ensureCurrent();
+      try {
+        const result = await sendFairDiceJson(url, headers, payload, options.signal);
+        ensureCurrent();
+        return result;
+      } catch (failure) {
+        if (!protectedStep || !failure.retryDiceTransport || options.signal?.aborted) throw failure;
+        const delay = [300, 1000, 3000][attempt];
+        if (typeof options.waitForRetry === 'function') {
+          if (!await options.waitForRetry(delay ?? 15000)) throw failure;
+        } else if (delay) {
+          await new Promise(resolve => window.setTimeout(resolve, delay));
+        } else throw failure;
+      }
+    }
+  }
+
+  async function sendFairDiceJson(url, headers, payload, signal) {
     const controller = new AbortController();
     const abort = () => controller.abort();
-    if (options.signal?.aborted) controller.abort();
-    options.signal?.addEventListener('abort', abort, { once: true });
+    if (signal?.aborted) controller.abort();
+    signal?.addEventListener('abort', abort, { once: true });
     const timeout = window.setTimeout(abort, 12000);
     try {
-      const response = await fetch(`${base.href.replace(/\/$/, '')}/${path}`, {
+      const response = await fetch(url, {
         method: 'POST', cache: 'no-store', credentials: 'omit', signal: controller.signal,
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}`,
-          ...(window.NarduApp?.guestRequestHeaders?.() || {}) },
-        body: JSON.stringify(body),
+        headers, body: payload,
       });
-      const result = await response.json();
+      // A gateway can return an HTML 502/504. Keep its actual status so
+      // e.g. a non-JSON 403 is never retried as a temporary outage.
+      let result;
+      try { result = await response.json(); }
+      catch (error) {
+        if (response.ok || error?.name !== 'SyntaxError') throw error;
+        result = {};
+      }
       throwIfAborted(controller.signal);
       if (!result || typeof result !== 'object' || Array.isArray(result)) {
         throw roomError("Некорректный ответ сервиса бросков.", 502);
@@ -1596,18 +1637,24 @@
       if (!response.ok) {
         const err = roomError("Подтверждённый бросок временно недоступен. Повторный запрос сохранит те же кости.", response.status, result);
         err.code = result.code || 'FAIR_DICE_UNAVAILABLE';
+        err.retryDiceTransport = [408, 429, 500, 502, 503, 504].includes(response.status)
+          && ['FAIR_DICE_UNAVAILABLE', 'FAIR_DICE_STORE_ERROR', 'SOURCE_BUSY', 'RATE_LIMITED', 'SERVICE_STOPPING'].includes(err.code);
         throw err;
       }
       return result;
     } catch (error) {
-      if (controller.signal.aborted && !options.signal?.aborted) {
-        throw roomError("Сервис бросков не ответил вовремя. Повторный запрос сохранит тот же бросок.", 503);
+      if (!signal?.aborted && (controller.signal.aborted || error?.name === 'TypeError')) {
+        const unavailable = roomError(controller.signal.aborted
+          ? "Сервис бросков не ответил вовремя. Повторный запрос сохранит тот же бросок."
+          : "Связь с сервисом бросков прервана.", 503);
+        unavailable.retryDiceTransport = true;
+        throw unavailable;
       }
       if (error?.name === 'SyntaxError') throw roomError("Некорректный ответ сервиса бросков.", 502);
       throw error;
     } finally {
       window.clearTimeout(timeout);
-      options.signal?.removeEventListener('abort', abort);
+      signal?.removeEventListener('abort', abort);
     }
   }
 
@@ -1619,7 +1666,7 @@
     return fairDiceJson('cube', { code: normalizeCode(code), ...payload });
   }
 
-  async function requestFairDice(code, { label, color } = {}) {
+  async function requestFairDice(code, { label, color } = {}, options = {}) {
     const normalizedCode = normalizeCode(code);
     // A successful /state checkpoint returns this one-use authoritative
     // context. It removes a redundant metadata round trip while keeping epoch
@@ -1639,7 +1686,7 @@
     if (!policy?.required) throw roomError("Эта партия использует прежний протокол бросков.", 422);
     if (!['long', 'short'].includes(current.variant)) throw roomError("Не удалось подтвердить вид нард этой комнаты.", 422);
     const context = { roomCode: normalizedCode, gameId: policy.gameId, label, color, variant: current.variant };
-    const reserved = await fairDiceJson('reserve', { code: normalizedCode, label, color });
+    const reserved = await fairDiceJson('reserve', { code: normalizedCode, label, color }, options);
     const receipt = reserved.receipt || reserved;
     if (!window.NarduFairDice?.verifyReservation(receipt, window.NARDU_ENV.fairDicePublicKey, context)) {
       throw roomError("Не удалось подтвердить серверную запись броска.", 422);
@@ -1687,7 +1734,7 @@
       try { window.localStorage.setItem(storageKey, JSON.stringify(witness)); }
       catch { throw roomError("Не удалось сохранить данные проверки броска. Освободите хранилище сайта и повторите тот же запрос.", 503); }
       const result = await fairDiceJson('challenge', { code: normalizedCode, requestId: receipt.request.id,
-        requestHash: receipt.requestHash, clientSeed });
+        requestHash: receipt.requestHash, clientSeed }, options);
       if (!result.proof || result.proof.protocol !== policy.protocol
         || result.proof.requestHash !== receipt.requestHash
         || result.proof.receiptSignature !== receipt.receiptSignature
@@ -1738,7 +1785,7 @@
     }
   }
 
-  async function putGameState(code, state, version = 0) {
+  async function putGameState(code, state, version = 0, options = {}) {
     const normalizedCode = normalizeCode(code);
     state = publishedBotState(state);
     if (!configured()) {
@@ -1750,7 +1797,7 @@
     }
     await assertPinnedNeuralRoom(normalizedCode, state);
     if ((await fairDicePolicy(normalizedCode))?.required) {
-      const result = await fairDiceJson('state', { code: normalizedCode, state, version: Number(version) || 0 });
+      const result = await fairDiceJson('state', { code: normalizedCode, state, version: Number(version) || 0 }, options);
       const previousPolicy = fairDicePolicies.get(normalizedCode) || {};
       const gameId = typeof result.gameId === 'string' ? result.gameId : previousPolicy.gameId;
       const protocol = typeof result.protocol === 'string' ? result.protocol : previousPolicy.protocol;
