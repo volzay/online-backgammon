@@ -77,6 +77,19 @@
 .game-room .room-menu .theme-switch button { display: flex; justify-content: center; padding-inline: 5px; flex: 1; height: 36px; }
 .game-room .room-menu .theme-switch button span, .game-room .room-menu .ghostbtn span.lbl { display: inline; }
 .game-room .room-menu .theme-switch { height: 44px; }
+/* Swatches show both alternatives even when a checker override is active. */
+.room-menu .checker-choice button::before {
+  content: "";
+  flex: 0 0 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 34% 26%, #fff5, transparent 55%, #0003), var(--swatch);
+  box-shadow: inset 0 0 0 1px #0005, inset 0 0 0 2px #fff3, 0 0 0 1px var(--line-2);
+}
+.room-menu [data-checker-side="dark"] { --swatch: var(--board-d-face); }
+.room-menu [data-checker-side="white"] { --swatch: var(--board-w-face); }
+.room-menu [data-checker-style-set="black"] { --swatch: #242424; }
+.room-menu [data-checker-style-set="white"] { --swatch: #f2f2f2; }
 .game-room .room-menu .room-toolbar > button { justify-content: center; height: 44px; font-size: 14px; }
 .game-room .room-menu #resign-btn { color: #ffaba2; }
 [data-theme="day"] .game-room #resign-btn { color: #a23028; }
