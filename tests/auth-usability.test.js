@@ -414,6 +414,39 @@ test('a repeated profile network failure is retried once and remains actionable'
   assert.equal(calls.nicknameLookups, 1);
 });
 
+test('both auth URLs show the same card with only the requested form active', () => {
+  assert.equal(registerHtml, loginHtml);
+  const inline = loginHtml.match(/<script>([\s\S]*?function selectAuthView\(\)[\s\S]*?)<\/script>/);
+  assert.ok(inline);
+  const views = ['login', 'register'].map(name => ({
+    id: name + '-view',
+    toggleAttribute(key, value) { this[key] = value; },
+  }));
+  const tabs = views.map(view => ({
+    getAttribute(key) { if (key === 'aria-controls') return view.id; },
+    setAttribute(key, value) { this[key] = value; },
+    removeAttribute(key) { delete this[key]; },
+    classList: { toggle(key, value) { this[key] = value; } },
+  }));
+  const title = { dataset: {} };
+  const location = { pathname: '/online-backgammon/register.html' };
+  const document = {
+    querySelectorAll: selector => selector === '.auth-tab' ? tabs : [],
+    getElementById: id => views.find(view => view.id === id),
+    querySelector: selector => selector === 'title' ? title : null,
+  };
+  const context = { document, location, window: {} };
+  vm.runInNewContext(inline[1], context);
+  assert.equal(title.dataset.i18n, 'title_register');
+  assert.deepEqual(views.map(view => view.inert), [true, false]);
+  assert.deepEqual(tabs.map(tab => tab['aria-current']), [undefined, 'page']);
+  location.pathname = '/online-backgammon/login.html';
+  context.selectAuthView();
+  assert.equal(title.dataset.i18n, 'title_login');
+  assert.deepEqual(views.map(view => view.inert), [false, true]);
+  assert.deepEqual(tabs.map(tab => tab['aria-current']), ['page', undefined]);
+});
+
 test('auth pages expose honest controls and guard every asynchronous form', () => {
   assert.doesNotMatch(loginHtml, /Запомнить меня|data-i18n="remember"/);
   assert.doesNotMatch(`${loginHtml}\n${registerHtml}`, /href="#"/);

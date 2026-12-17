@@ -9,136 +9,182 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 <link href="https://fonts.googleapis.com/css2?family=Geist:wght@300;400;500;600;700&family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
 <link rel="stylesheet" href="styles.css" />
+<link rel="stylesheet" href="lobby.css" />
+<link rel="stylesheet" href="register.css" />
 </head>
-<body class="auth-body">
+<body class="lobby register-page">
 
-<div class="auth-page">
+<div class="app">
 
-  <header class="auth-topbar">
+  <header class="topbar">
     <a class="brand" href="login.html">
       <div class="brand-mark" data-i18n="brand_mark">Н</div>
       <div class="brand-text">
         <div class="name" data-i18n="brand_name">Нарды</div>
-        <div class="sub" data-i18n="brand_sub">длинные · короткие · онлайн</div>
       </div>
     </a>
-    <div class="topbar-mini">
-      <div class="theme-switch" role="tablist">
-        <button data-theme-set="day" aria-label="Дневная тема" data-i18n-aria="day">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>
-          <span data-i18n="day">День</span>
-        </button>
-        <button data-theme-set="night" class="active">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
-          <span data-i18n="night">Ночь</span>
-        </button>
-      </div>
+    <div class="theme-switch">
+      <button data-theme-set="day" aria-label="День" data-i18n-aria="day" title="День" data-i18n-title="day"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg><span data-i18n="day">День</span></button>
+      <button data-theme-set="night" aria-label="Ночь" data-i18n-aria="night" title="Ночь" data-i18n-title="night" class="active"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg><span data-i18n="night">Ночь</span></button>
+    </div>
+    <div class="register-languages">
       <div class="theme-switch lang-switch">
-        <button data-lang-set="ru" class="active"><span>RU</span></button>
-        <button data-lang-set="en"><span>EN</span></button>
+        <button data-lang-set="ru" lang="ru" aria-pressed="true" class="active">RU</button>
+        <button data-lang-set="en" lang="en" aria-pressed="false">EN</button>
       </div>
     </div>
   </header>
 
-  <main class="auth-stage">
-    <aside class="auth-aside">
-      <h2 class="auth-eyebrow" data-i18n="auth_login_eyebrow">длинные нарды · онлайн</h2>
-      <h1 class="auth-headline" data-i18n-html="auth_login_headline_html">Играй с друзьями <em>или ищи</em> сильного соперника по рейтингу.</h1>
-      <ul class="auth-bullets">
-        <li><span class="b-mark">·</span> <span data-i18n="auth_bullet_fair">Провабли-фейр кубики с публикуемыми хэшами</span></li>
-        <li><span class="b-mark">·</span> <span data-i18n="auth_bullet_chat">Чат и голосовые сообщения после регистрации</span></li>
-        <li><span class="b-mark">·</span> <span data-i18n="auth_bullet_rating">Рейтинг ELO + сезоны и трофеи</span></li>
-        <li><span class="b-mark">·</span> <span data-i18n="auth_bullet_variants">Поддержка длинных и коротких нард</span></li>
+  <main class="registration">
+    <div class="new-game register-cover" data-variant="short">
+      <div class="lobby-board-art" aria-hidden="true"></div>
+    </div>
+    <div class="register-description">
+      <h1 data-i18n="register_title">Нарды онлайн</h1>
+      <ul>
+        <li class="register-highlight">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="3.5" width="19" height="17" rx="2"/><path d="M12 4v16M6 4l1 6 1-6m8 16 1-6 1 6"/></svg>
+          <span data-i18n="auth_bullet_variants">Поддержка длинных и коротких нард</span>
+        </li>
+        <li class="register-highlight">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 18 3 21V7a4 4 0 0 1 4-4h10a4 4 0 0 1 4 4v7a4 4 0 0 1-4 4H8Z"/><path d="M8 10v1m4-4v7m4-5v3"/></svg>
+          <span data-i18n="auth_bullet_chat">Чат и голосовые сообщения после регистрации</span>
+        </li>
+        <li><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 3h10v6a5 5 0 0 1-10 0V3ZM7 5H3v2a5 5 0 0 0 5 5m9-7h4v2a5 5 0 0 1-5 5m-4 2v4m-4 3h8m-7 0 1-3h4l1 3"/></svg><span data-i18n="register_rating">Личный рейтинг</span></li>
+        <li><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11a9 9 0 1 1 2.5 7M3 4v7h7M12 7v5l3 2"/></svg><span data-i18n="match_history_title">История партий</span></li>
+        <li><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="4"/><path d="M2 20v-1a4 4 0 0 1 4-4h6a4 4 0 0 1 4 4v1M16 4.3a4 4 0 0 1 0 7.4M18 15a4.5 4.5 0 0 1 4 4.5v.5"/></svg><span data-i18n="register_friends">Приватные партии с друзьями</span></li>
       </ul>
-    </aside>
+    </div>
 
-    <section class="auth-card">
-      <div class="auth-tabs">
-        <a href="login.html" class="auth-tab active" data-i18n="login">Войти</a>
-        <a href="register.html" class="auth-tab" data-i18n="register">Регистрация</a>
-      </div>
+    <nav class="auth-tabs" aria-label="Вход и регистрация" data-i18n-aria="auth_forms">
+      <a href="login.html" class="auth-tab" id="tab-login" aria-controls="login-view" data-i18n="login">Войти</a>
+      <a href="register.html" class="auth-tab" id="tab-register" aria-controls="register-view" data-i18n="register">Регистрация</a>
+    </nav>
 
-      <h2 class="auth-title" id="auth-card-title" data-i18n="welcome">Добро пожаловать</h2>
-      <p class="auth-sub" id="auth-card-sub" data-i18n="welcome_sub">Войдите, чтобы начать партию</p>
+    <div class="auth-views">
+      <section class="auth-view" id="login-view" aria-labelledby="tab-login">
+        <h2 class="auth-title" id="auth-card-title" data-i18n="welcome">Добро пожаловать</h2>
+        <p class="auth-sub" id="auth-card-sub" data-i18n="welcome_sub">Войдите, чтобы начать партию</p>
 
-      <form class="auth-form" id="login-form" autocomplete="on">
-        <label class="field">
-          <span class="field-lbl" data-i18n="identifier">Никнейм или email</span>
-          <input type="text" name="identifier" id="login-nick" autocomplete="username" required />
-        </label>
-        <label class="field">
-          <span class="field-lbl" data-i18n="password">Пароль</span>
-          <div class="password-field">
-            <input type="password" name="password" id="login-pass" autocomplete="current-password" required />
-            <button class="password-toggle" type="button" data-password-toggle aria-label="Показать пароль" aria-pressed="false" title="Показать пароль" data-i18n-aria="show_password" data-i18n-title="show_password">
-              <span class="password-toggle-eye" aria-hidden="true"></span>
-            </button>
+        <form method="post" class="auth-form" id="login-form" autocomplete="on">
+          <label class="field">
+            <span class="field-lbl" data-i18n="identifier">Никнейм или email</span>
+            <input type="text" name="identifier" id="login-nick" autocomplete="username" autocapitalize="none" spellcheck="false" required />
+          </label>
+          <div class="field">
+            <label class="field-lbl" for="login-pass" data-i18n="password">Пароль</label>
+            <div class="password-field">
+              <input type="password" name="password" id="login-pass" autocomplete="current-password" required />
+              <button class="password-toggle" type="button" data-password-toggle aria-label="Показать пароль" aria-pressed="false" title="Показать пароль" data-i18n-aria="show_password" data-i18n-title="show_password">
+                <span class="password-toggle-eye" aria-hidden="true"></span>
+              </button>
+            </div>
           </div>
-        </label>
-        <div class="form-row">
-          <button type="button" class="auth-link auth-link-btn" id="forgot-toggle" data-i18n="forgot">Забыли пароль?</button>
-        </div>
-        <p class="auth-message" id="login-message" role="alert"></p>
-        <button type="submit" class="auth-submit" data-i18n="login">Войти</button>
+          <div class="form-row">
+            <button type="button" class="auth-link auth-link-btn" id="forgot-toggle" aria-controls="recovery-panel" data-i18n="forgot">Забыли пароль?</button>
+          </div>
+          <p class="auth-message" id="login-message" role="alert"></p>
+          <button type="submit" class="auth-submit" data-i18n="login">Войти</button>
 
-        <div class="auth-foot">
-          <button type="button" class="ghostlink" id="guest-btn" data-i18n="continue_guest">Продолжить как гость</button>
-        </div>
-      </form>
+          <div class="auth-foot">
+            <button type="button" class="ghostlink" id="guest-btn" data-i18n="continue_guest">Продолжить как гость</button>
+          </div>
+        </form>
 
-      <section class="recovery-panel" id="recovery-panel" hidden>
-        <div class="recovery-head">
-          <h3 data-i18n="recovery_title">Восстановление пароля</h3>
-          <button type="button" class="auth-link auth-link-btn" id="recovery-close" data-i18n="hide">Скрыть</button>
-        </div>
-        <p class="auth-sub" id="recovery-description" data-auth-copy-ru="Введите email аккаунта. Мы отправим инструкции для восстановления." data-auth-copy-en="Enter your account email. We will send recovery instructions.">Введите email аккаунта. Мы отправим инструкции для восстановления.</p>
-        <form class="auth-form recovery-form" id="recovery-request-form">
-          <label class="field">
-            <span class="field-lbl">Email</span>
-            <input type="email" id="recovery-email" autocomplete="email" required />
-          </label>
-          <button type="submit" class="auth-submit" data-auth-copy-ru="Отправить инструкции" data-auth-copy-en="Send recovery instructions">Отправить инструкции</button>
-        </form>
-        <form class="auth-form recovery-form" id="recovery-reset-form" hidden>
-          <label class="field">
-            <span class="field-lbl" data-i18n="recovery_code">Код из письма</span>
-            <input type="text" id="recovery-code" inputmode="numeric" autocomplete="one-time-code" required />
-          </label>
-          <label class="field">
-            <span class="field-lbl" data-i18n="new_password">Новый пароль</span>
-            <div class="password-field">
-              <input type="password" id="recovery-pass" minlength="6" autocomplete="new-password" required />
-              <button class="password-toggle" type="button" data-password-toggle aria-label="Показать пароль" aria-pressed="false" title="Показать пароль" data-i18n-aria="show_password" data-i18n-title="show_password">
-                <span class="password-toggle-eye" aria-hidden="true"></span>
-              </button>
-            </div>
-          </label>
-          <button type="submit" class="auth-submit" data-i18n="change_password_submit">Сменить пароль</button>
-        </form>
-        <form class="auth-form recovery-form" id="recovery-link-form" hidden>
-          <label class="field">
-            <span class="field-lbl" data-i18n="new_password">Новый пароль</span>
-            <div class="password-field">
-              <input type="password" id="recovery-link-pass" minlength="6" autocomplete="new-password" required />
-              <button class="password-toggle" type="button" data-password-toggle aria-label="Показать пароль" aria-pressed="false" title="Показать пароль" data-i18n-aria="show_password" data-i18n-title="show_password">
-                <span class="password-toggle-eye" aria-hidden="true"></span>
-              </button>
-            </div>
-          </label>
-          <label class="field">
-            <span class="field-lbl" data-i18n="password_confirm">Подтвердите пароль</span>
-            <div class="password-field">
-              <input type="password" id="recovery-link-pass2" minlength="6" autocomplete="new-password" required />
-              <button class="password-toggle" type="button" data-password-toggle aria-label="Показать пароль" aria-pressed="false" title="Показать пароль" data-i18n-aria="show_password" data-i18n-title="show_password">
-                <span class="password-toggle-eye" aria-hidden="true"></span>
-              </button>
-            </div>
-          </label>
-          <button type="submit" class="auth-submit" data-i18n="change_password_submit">Сменить пароль</button>
-        </form>
-        <p class="auth-message" id="recovery-message" role="alert"></p>
+        <section class="recovery-panel" id="recovery-panel" hidden>
+          <div class="recovery-head">
+            <h3 data-i18n="recovery_title">Восстановление пароля</h3>
+            <button type="button" class="auth-link auth-link-btn" id="recovery-close" data-i18n="hide">Скрыть</button>
+          </div>
+          <p class="auth-sub" id="recovery-description" data-auth-copy-ru="Введите email аккаунта. Мы отправим инструкции для восстановления." data-auth-copy-en="Enter your account email. We will send recovery instructions.">Введите email аккаунта. Мы отправим инструкции для восстановления.</p>
+          <form method="post" class="auth-form recovery-form" id="recovery-request-form">
+            <label class="field">
+              <span class="field-lbl">Email</span>
+              <input type="email" id="recovery-email" autocomplete="email" required />
+            </label>
+            <button type="submit" class="auth-submit" data-auth-copy-ru="Отправить инструкции" data-auth-copy-en="Send recovery instructions">Отправить инструкции</button>
+          </form>
+          <form method="post" class="auth-form recovery-form" id="recovery-reset-form" hidden>
+            <label class="field">
+              <span class="field-lbl" data-i18n="recovery_code">Код из письма</span>
+              <input type="text" id="recovery-code" inputmode="numeric" autocomplete="one-time-code" required />
+            </label>
+            <label class="field">
+              <span class="field-lbl" data-i18n="new_password">Новый пароль</span>
+              <div class="password-field">
+                <input type="password" id="recovery-pass" minlength="6" autocomplete="new-password" required />
+                <button class="password-toggle" type="button" data-password-toggle aria-label="Показать пароль" aria-pressed="false" title="Показать пароль" data-i18n-aria="show_password" data-i18n-title="show_password">
+                  <span class="password-toggle-eye" aria-hidden="true"></span>
+                </button>
+              </div>
+            </label>
+            <button type="submit" class="auth-submit" data-i18n="change_password_submit">Сменить пароль</button>
+          </form>
+          <form method="post" class="auth-form recovery-form" id="recovery-link-form" hidden>
+            <label class="field">
+              <span class="field-lbl" data-i18n="new_password">Новый пароль</span>
+              <div class="password-field">
+                <input type="password" id="recovery-link-pass" minlength="6" autocomplete="new-password" required />
+                <button class="password-toggle" type="button" data-password-toggle aria-label="Показать пароль" aria-pressed="false" title="Показать пароль" data-i18n-aria="show_password" data-i18n-title="show_password">
+                  <span class="password-toggle-eye" aria-hidden="true"></span>
+                </button>
+              </div>
+            </label>
+            <label class="field">
+              <span class="field-lbl" data-i18n="password_confirm">Подтвердите пароль</span>
+              <div class="password-field">
+                <input type="password" id="recovery-link-pass2" minlength="6" autocomplete="new-password" required />
+                <button class="password-toggle" type="button" data-password-toggle aria-label="Показать пароль" aria-pressed="false" title="Показать пароль" data-i18n-aria="show_password" data-i18n-title="show_password">
+                  <span class="password-toggle-eye" aria-hidden="true"></span>
+                </button>
+              </div>
+            </label>
+            <button type="submit" class="auth-submit" data-i18n="change_password_submit">Сменить пароль</button>
+          </form>
+          <p class="auth-message" id="recovery-message" role="alert"></p>
+        </section>
       </section>
-    </section>
+      <section class="auth-view" id="register-view" aria-labelledby="tab-register" inert>
+        <form method="post" class="auth-form" id="register-form" autocomplete="on">
+          <label class="field">
+            <span class="field-lbl" data-i18n="nickname">Никнейм</span>
+            <input type="text" name="nickname" id="reg-nick" minlength="3" maxlength="20" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="От 3 до 20 символов" data-i18n-ph="register_nickname_ph" required />
+          </label>
+          <div class="field">
+            <label class="field-lbl" for="reg-pass" data-i18n="password">Пароль</label>
+            <div class="password-field">
+              <input type="password" name="password" id="reg-pass" minlength="6" autocomplete="new-password" placeholder="Не менее 6 символов" data-i18n-ph="register_password_ph" required />
+              <button class="password-toggle" type="button" data-password-toggle aria-label="Показать пароль" aria-pressed="false" title="Показать пароль" data-i18n-aria="show_password" data-i18n-title="show_password">
+                <span class="password-toggle-eye" aria-hidden="true"></span>
+              </button>
+            </div>
+          </div>
+          <div class="field">
+            <label class="field-lbl" for="reg-pass2" data-i18n="password_confirm">Подтвердите пароль</label>
+            <div class="password-field">
+              <input type="password" name="password2" id="reg-pass2" minlength="6" autocomplete="new-password" placeholder="Повторите пароль" data-i18n-ph="register_repeat_ph" required />
+              <button class="password-toggle" type="button" data-password-toggle aria-label="Показать пароль" aria-pressed="false" title="Показать пароль" data-i18n-aria="show_password" data-i18n-title="show_password">
+                <span class="password-toggle-eye" aria-hidden="true"></span>
+              </button>
+            </div>
+          </div>
+          <label class="field">
+            <span class="field-lbl">
+              <span data-i18n="register_email">Email для восстановления</span>
+              <small data-i18n="register_optional">Необязательно</small>
+            </span>
+            <input type="email" name="email" id="reg-email" autocomplete="email" placeholder="name@example.com" />
+          </label>
+          <label class="checkbox">
+            <input type="checkbox" id="reg-tos" required />
+            <span class="cbox"></span>
+            <span class="cbox-lbl"><span data-i18n="register_agree">Я принимаю</span> <a class="auth-link" href="rules.html" data-i18n="rules">правила игры</a></span>
+          </label>
+          <p class="auth-message" id="register-message" role="alert"></p>
+          <button type="submit" class="auth-submit" data-i18n="create_account">Создать аккаунт</button>
+        </form>
+      </section>
+    </div>
   </main>
 
   <footer class="auth-foot-bar">
@@ -151,6 +197,29 @@
 
 </div>
 
+<script>
+  const authTabs = document.querySelectorAll('.auth-tab');
+  const loginView = document.getElementById('login-view');
+  const registerView = document.getElementById('register-view');
+  const authPageTitle = document.querySelector('title');
+
+  // Reserve the same space for both forms, keeping only the selected one interactive.
+  function selectAuthView() {
+    const register = location.pathname.endsWith('/register.html');
+    loginView.toggleAttribute('inert', register);
+    registerView.toggleAttribute('inert', !register);
+    const current = register ? registerView : loginView;
+    for (const tab of authTabs) {
+      const active = tab.getAttribute('aria-controls') === current.id;
+      tab.classList.toggle('active', active);
+      if (active) tab.setAttribute('aria-current', 'page');
+      else tab.removeAttribute('aria-current');
+    }
+    authPageTitle.dataset.i18n = register ? 'title_register' : 'title_login';
+    if (window.NarduApp) authPageTitle.textContent = NarduApp.t(authPageTitle.dataset.i18n);
+  }
+  selectAuthView();
+</script>
 <script src="runtime-config.js"></script>
 <script src="supabase-client.js?v=20260916-long-bot-v35-v37"></script>
 <script src="app.js?v=20260916-long-bot-v35-v37"></script>
@@ -161,30 +230,49 @@
   NarduAuth.preservePostAuthLinks();
   let recoveryProfile = null;
 
+  window.addEventListener('popstate', () => {
+    selectAuthView();
+    if (!recoveryProfile) showLoginForm({ focus: false });
+  });
+  for (const tab of authTabs) {
+    tab.addEventListener('click', event => {
+      if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      event.preventDefault();
+      if (document.querySelector('form[aria-busy="true"]') || document.getElementById('guest-btn').disabled) return;
+      if (!tab.hasAttribute('aria-current')) {
+        history.pushState(null, '', tab.href);
+        selectAuthView();
+      }
+      if (!recoveryProfile && !document.getElementById('recovery-panel').hidden) showLoginForm({ focus: false });
+    });
+  }
+
   function applyAuthCopy() {
     const lang = document.documentElement.lang === 'en' ? 'en' : 'ru';
-    document.querySelectorAll('[data-auth-copy-ru]').forEach((element) => {
+    document.querySelectorAll('[data-auth-copy-ru]:not([data-i18n])').forEach((element) => {
       element.textContent = element.dataset[`authCopy${lang === 'en' ? 'En' : 'Ru'}`];
     });
   }
   applyAuthCopy();
   window.addEventListener('nardu:langchange', applyAuthCopy);
 
-  function beginSubmit(form, ru, en) {
+  function beginSubmit(form, busyKey) {
     if (form.getAttribute('aria-busy') === 'true') return null;
     const button = form.querySelector('button[type="submit"]');
     form.setAttribute('aria-busy', 'true');
-    if (button) {
-      button.disabled = true;
-      button.dataset.idleLabel = button.textContent;
-      button.textContent = document.documentElement.lang === 'en' ? en : ru;
-    }
+    const label = button.dataset.i18n;
+    button.disabled = true;
+    button.dataset.i18n = busyKey;
+    button.textContent = NarduApp.t(busyKey);
     return () => {
       form.setAttribute('aria-busy', 'false');
-      if (button) {
-        button.disabled = false;
-        button.textContent = button.dataset.idleLabel || button.textContent;
-        delete button.dataset.idleLabel;
+      button.disabled = false;
+      if (label) {
+        button.dataset.i18n = label;
+        button.textContent = NarduApp.t(label);
+      } else {
+        delete button.dataset.i18n;
+        applyAuthCopy();
       }
     };
   }
@@ -222,6 +310,13 @@
   }
 
   (async () => {
+    if (loginView.hasAttribute('inert')) {
+      NarduApp.requireGuest();
+      return;
+    }
+    const callback = /[?&#](?:recovery|code|access_token|error|error_description)=/.test(location.search + location.hash);
+    const nav = document.querySelector('.auth-tabs');
+    if (callback) nav.inert = true;
     const reauth = NarduApp.reauthContext?.();
     const sessionExpired = new URL(location.href).searchParams.get('reason') === 'session-expired';
     if (reauth?.identifier) document.getElementById('login-nick').value = reauth.identifier;
@@ -243,12 +338,13 @@
     } catch (error) {
       const recoveryAttempt = new URL(location.href).searchParams.get('recovery') === '1';
       setMessage(recoveryAttempt ? 'recovery-message' : 'login-message', NarduAuth.errorMessage(error), 'error');
-      if (recoveryAttempt) document.getElementById('recovery-panel').hidden = false;
+      if (recoveryAttempt) document.getElementById('forgot-toggle').click();
+    } finally {
+      if (!recoveryProfile) nav.inert = false;
     }
     NarduApp.requireGuest();
   })();
 
-  function rndRating() { return 950 + Math.floor(Math.random() * 400); }
   async function apiJson(url, options = {}) {
     const response = await fetch(url, {
       ...options,
@@ -272,7 +368,7 @@
   document.getElementById('login-form').addEventListener('submit', async (e) => {
     e.preventDefault();
     const form = e.currentTarget;
-    const finish = beginSubmit(form, 'Входим…', 'Signing in…');
+    const finish = beginSubmit(form, 'login_pending');
     if (!finish) return;
     const identifier = document.getElementById('login-nick').value.trim();
     const password = document.getElementById('login-pass').value;
@@ -329,7 +425,7 @@
 
   document.getElementById('recovery-request-form').addEventListener('submit', async (e) => {
     e.preventDefault();
-    const finish = beginSubmit(e.currentTarget, 'Отправляем…', 'Sending…');
+    const finish = beginSubmit(e.currentTarget, 'recovery_sending');
     if (!finish) return;
     const email = document.getElementById('recovery-email').value.trim();
     setMessage('recovery-message', '');
@@ -346,7 +442,7 @@
 
   document.getElementById('recovery-reset-form').addEventListener('submit', async (e) => {
     e.preventDefault();
-    const finish = beginSubmit(e.currentTarget, 'Сохраняем…', 'Saving…');
+    const finish = beginSubmit(e.currentTarget, 'recovery_saving');
     if (!finish) return;
     const email = document.getElementById('recovery-email').value.trim();
     const code = document.getElementById('recovery-code').value.trim();
@@ -370,7 +466,7 @@
 
   document.getElementById('recovery-link-form').addEventListener('submit', async (e) => {
     e.preventDefault();
-    const finish = beginSubmit(e.currentTarget, 'Сохраняем…', 'Saving…');
+    const finish = beginSubmit(e.currentTarget, 'recovery_saving');
     if (!finish) return;
     const password = document.getElementById('recovery-link-pass').value;
     const confirmation = document.getElementById('recovery-link-pass2').value;
@@ -394,6 +490,52 @@
       location.replace(NarduAuth.postAuthDestination());
     } catch (error) {
       setMessage('recovery-message', NarduAuth.errorMessage(error), 'error');
+    } finally {
+      finish();
+    }
+  });
+
+  document.getElementById('register-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const finish = beginSubmit(e.currentTarget, 'register_creating');
+    if (!finish) return;
+    const nick = document.getElementById('reg-nick').value.trim();
+    const email = document.getElementById('reg-email').value.trim();
+    const pass = document.getElementById('reg-pass').value;
+    const pass2 = document.getElementById('reg-pass2').value;
+    if (nick.length < 3 || nick.length > 20) {
+      setMessage('register-message', document.documentElement.lang === 'en' ? 'Nickname must be 3 to 20 characters long.' : 'Никнейм должен быть от 3 до 20 символов.', 'error');
+      finish();
+      return;
+    }
+    if (!/^[\p{L}\p{N}_ -]+$/u.test(nick)) {
+      setMessage('register-message', document.documentElement.lang === 'en' ? 'Nickname may contain letters, numbers, spaces, hyphens, and underscores.' : 'Никнейм может содержать буквы, цифры, пробел, дефис и подчёркивание.', 'error');
+      finish();
+      return;
+    }
+    if (pass.length < 6) {
+      setMessage('register-message', document.documentElement.lang === 'en' ? 'Password must be at least 6 characters long.' : 'Пароль должен быть не короче 6 символов.', 'error');
+      finish();
+      return;
+    }
+    if (pass !== pass2) {
+      setMessage('register-message', NarduApp.t('err_passwords_mismatch'), 'error');
+      finish();
+      return;
+    }
+    setMessage('register-message', '');
+    try {
+      const data = await NarduAuth.register({ nickname: nick, email, password: pass });
+      if (data.pendingConfirmation) {
+        setMessage('register-message', NarduApp.t('msg_confirm_email'), 'success');
+        return;
+      }
+      NarduApp.setUser(data.user);
+      window.NarduOnboarding?.offer(data.user);
+      setMessage('register-message', NarduApp.t('msg_account_created'), 'success');
+      window.setTimeout(() => { location.href = NarduAuth.postAuthDestination(); }, 450);
+    } catch (error) {
+      setMessage('register-message', NarduAuth.errorMessage(error, 'err_register'), 'error');
     } finally {
       finish();
     }

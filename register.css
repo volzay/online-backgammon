@@ -1,4 +1,4 @@
-/* Registration shares the lobby header, felt, board and dice. */
+/* Both account forms share the lobby header, felt, board and dice. */
 .register-page .app {
   display: grid;
   grid-template-rows: auto 1fr auto;
@@ -37,12 +37,12 @@
   border-radius: 21px 0 0 21px;
 }
 .register-cover::after { display: none; }
-.register-description p, .registration h1 {
+.register-description h1 {
   margin: 0;
   font: 400 clamp(38px, 4.3vw, 54px)/1.07 var(--club-serif);
   letter-spacing: -.04em;
 }
-.register-description:lang(en) p { font-size: clamp(30px, 3.65vw, 47px); }
+.register-description:lang(en) h1 { font-size: clamp(30px, 3.65vw, 47px); }
 .register-description ul {
   padding: 0;
   margin: 21px 0 0;
@@ -62,11 +62,46 @@
   right: -14%;
   transform: perspective(1000px) rotateX(27deg) rotateZ(-14deg);
 }
-.registration h1 {
-  padding: 34px var(--inset) 22px;
-  font-size: 40px;
-  letter-spacing: -.035em;
+.registration .auth-tabs {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  margin: 30px var(--inset) 24px;
+  min-height: 48px;
 }
+.registration .auth-tab {
+  display: grid;
+  place-items: center;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--ink-2);
+}
+.registration .auth-tab.active { background: var(--play); color: var(--on-play); }
+.auth-views { display: grid; min-width: 0; }
+.auth-view { grid-area: 1 / 1; min-width: 0; }
+.auth-view[inert] { visibility: hidden; }
+#login-view { align-self: center; }
+.registration .auth-title {
+  margin: 0 var(--inset) 6px;
+  font: 400 clamp(28px, 3.2vw, 38px)/1.1 var(--club-serif);
+  letter-spacing: -.03em;
+}
+.registration .auth-sub { margin: 0 var(--inset) 22px; font-size: 14px; }
+.registration .form-row { justify-content: flex-end; font-size: 14px; }
+.registration .ghostlink {
+  width: 100%;
+  min-height: 46px;
+  border: 1px solid var(--line-2);
+  border-radius: 11px;
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--ink);
+}
+.registration .ghostlink:hover { background: var(--panel-2); }
+.registration .recovery-panel { margin: 0; border: 0; padding: 0; }
+.registration .recovery-head { margin: 0 var(--inset) 12px; }
+.registration .recovery-head h3 { font-size: 18px; }
+.registration #recovery-message { margin: 0 var(--inset) 16px; }
+.registration #recovery-message:empty { display: none; }
 .registration .auth-form { padding: 0 var(--inset) 30px; gap: 15px; }
 .registration .field-lbl {
   display: flex;
@@ -126,10 +161,10 @@
     margin: 16px auto 24px;
     border-radius: 17px;
   }
-  .register-cover, .registration h1 { grid-area: 1 / 1; }
+  .register-cover, .registration .auth-tabs { grid-area: 1 / 1; }
   .register-cover { border-radius: 16px 16px 0 0; padding: 0; }
   .register-description { grid-area: 2 / 1; padding: 16px var(--inset) 0; color: var(--ink-2); }
-  .register-description p, .register-description li:not(.register-highlight) { display: none; }
+  .register-description h1, .register-description li:not(.register-highlight) { display: none; }
   .register-description ul { margin: 0; gap: 7px; font-size: 13px; }
   .register-description li { gap: 9px; }
   .register-description li svg { width: 17px; height: 17px; color: var(--play); }
@@ -144,12 +179,21 @@
     display: block;
     background: linear-gradient(90deg, #0b352d 30%, #0b352de6 50%, transparent 76%);
   }
-  .registration h1 {
+  .registration .auth-tabs {
     z-index: 1;
-    color: #fff9ed;
-    font-size: clamp(26px, 7.5vw, 36px);
-    padding: 32px var(--inset);
+    align-self: center;
+    justify-self: start;
+    margin: 22px var(--inset);
+    grid-template-columns: auto auto;
+    background: #041d18cf;
+    border-color: #ffffff47;
   }
+  .registration .auth-tab { padding-inline: clamp(10px, 3vw, 20px); font-size: 14px; color: #fff9ed; }
+  .registration .auth-tab.active { background: #fff9ed; color: #13352b; }
+  .registration .auth-tab:hover:not(.active) { background: #ffffff1c; }
+  .registration .auth-title { margin-top: 20px; }
+  .registration .auth-sub { margin-bottom: 0; }
+  .registration .recovery-panel { padding-top: 20px; }
   .registration .auth-form { padding-block: 20px; gap: 13px; }
   .register-page .auth-foot-bar { font-size: 12px; gap: 7px; }
 }
@@ -162,7 +206,7 @@
 @media (max-height: 780px) {
   .register-page .topbar { min-height: 60px; }
   .registration { margin-block: 16px; }
-  .registration h1 { padding-block: 20px 16px; }
+  .registration .auth-tabs { margin-block: 14px 16px; }
   .registration .auth-form { gap: 11px; padding-bottom: 18px; }
   .registration .field input { height: 44px; }
 }
@@ -171,7 +215,14 @@
   .register-page .topbar { min-height: 52px; }
   .registration { --inset: 20px; max-width: 790px; margin-block: 10px; }
   .register-cover .lobby-board-art { width: 43%; right: -3%; top: 67%; }
-  .registration h1 { font-size: 28px; padding-block: 12px; }
+  .registration .auth-tabs { margin-block: 5px; }
+  .registration .auth-title, .registration #auth-card-sub { display: none; }
+  .registration #login-form .form-row { align-self: center; justify-content: flex-start; }
+  .registration #login-form .auth-foot { grid-column: 2; }
+  .registration .recovery-panel { padding-top: 10px; }
+  .registration .recovery-head { margin-bottom: 4px; }
+  .registration .recovery-form { margin-top: 0; }
+  .registration .recovery-form .auth-submit { grid-column: 2; }
   .register-description { grid-row: 3; padding-block: 0 12px; }
   .register-description ul { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
   .registration .auth-form {
@@ -183,7 +234,7 @@
   }
   .registration .field { gap: 3px; }
   .registration .checkbox { align-self: center; }
-  .registration .auth-message, .registration .auth-foot { grid-column: 1 / -1; margin: 0; }
+  .registration .auth-message { grid-column: 1 / -1; margin: 0; }
   .registration .auth-message { grid-row: 3; }
   .registration .auth-submit { min-height: 44px; height: 44px; }
 }
