@@ -188,11 +188,12 @@ test('legacy animation and Canvas fallback scale the same pair on a short board'
   Object.assign(h.window, { innerWidth: 568, innerHeight: 320 });
   delete h.window.NarduDiceEngine;
   delete h.window.NarduDiceWebGL;
-  const radii = [];
+  const faces = [];
   const ctx = new Proxy({
-    clearRect() { radii.length = 0; },
+    clearRect() { faces.length = 0; },
     createLinearGradient() { return { addColorStop() {} }; },
-    arc(x, y, radius) { radii.push(radius); },
+    transform(a, b, c, d) { faces.push({ area: Math.abs(a * d - b * c), radii: [] }); },
+    arc(x, y, radius) { faces.at(-1).radii.push(radius); },
   }, { get: (target, key) => target[key] ?? (() => {}) });
   h.canvas.getContext = () => ctx;
   const roll = h.engine.animateDiceRoll({ layer: h.layer, color: 'white', faces: [2, 5] });
@@ -201,9 +202,15 @@ test('legacy animation and Canvas fallback scale the same pair on a short board'
   await roll;
   const dice = h.engine.getDiceDebug().dice;
   assertPair(h, dice);
-  assert.equal(radii.length, 7);
-  assert.ok(radii.every(r => r === 20 * 0.0715));
+  const tops = faces.filter(f => f.area > 0.9);
+  const sides = faces.filter(f => f.area >= 0.15 && f.area < 0.4);
+  assert.deepEqual(tops.map(f => f.radii.length), [2, 5]);
+  assert.equal(sides.length, 4);
+  assert.ok(sides.every(f => f.radii.length > 0));
+  assert.ok(faces.every(f => f.radii.every(r => r === 20 * 0.0715)));
+  const before = faces.map(f => f.radii.length);
   h.resize();
+  assert.deepEqual(faces.map(f => f.radii.length), before);
   assert.deepEqual(h.engine.getDiceDebug().dice, dice);
 });
 

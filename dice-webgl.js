@@ -39,14 +39,17 @@ window.NarduDiceWebGL = (function () {
   }
 
   const COLORS = {
-    edge: [0.96, 0.85, 0.71, 1],
+    edge: [0.91, 0.82, 0.70, 1],
     face: [1, 246 / 255, 227 / 255, 1],
     pip: [37 / 255, 27 / 255, 24 / 255, 1],
     shadow: [0.02, 0.02, 0.03, 1],   // soft neutral contact shadow
   };
 
-  // Leave a narrow strip of depth beneath the reading face.
-  const VIEW_TILT = rotationMat3X(degToRad(-6));
+  // Show the front and right faces. Tilt before the pair's screen rotation
+  // so the horizontal edges of the reading face keep their intended angle.
+  const VIEW_TILT = eulerToMat3(degToRad(-14), degToRad(-10), 0);
+  const BEVEL = 0.085;
+  const CUBE_SHELL = roundedCubeShell();
 
   const VERTEX_SHADER = `
     attribute vec3 a_position;
@@ -278,39 +281,25 @@ window.NarduDiceWebGL = (function () {
     const transform = bodyTransform(body, width, height);
     const used = Boolean(body.used);
     const half = diceSize / 2;
-    const corner = Math.min(half * 0.42, Math.max(4.5, diceSize * 0.16));
-    const bevel = Math.min(1, diceSize * 0.025);
+    const inset = half - diceSize * BEVEL;
     const pipRadius = diceSize * 0.0715;
     const faceColor = used ? dim(COLORS.face, 0.74) : COLORS.face;
     const edgeColor = used ? dim(COLORS.edge, 0.74) : COLORS.edge;
     const pipColor = used ? dim(COLORS.pip, 1.35) : COLORS.pip;
     const values = dieFaceValues(body.face || 1);
-    // Near the reading pose, separate side quads would poke through the curved
-    // corners. Project the same rounded outline just below the top instead.
-    const shallow = transform.rot[8] > 0.99;
+
+    // A continuous rim joins the faces even at a grazing angle.
+    for (const { point, normal } of CUBE_SHELL) {
+      pushVertex(out, transformPoint(transform, scale(point, diceSize)), applyMat3(transform.rot, normal), edgeColor);
+    }
 
     CUBE_FACES.forEach(face => {
-      if (shallow && face.pos !== 'pz') return;
       const worldNormal = applyMat3(transform.rot, face.n);
-      // Only draw faces that point toward the viewer (with a small bias so the
-      // silhouette edges fill in). Depth testing sorts the rest.
-      if (worldNormal[2] < -0.04) return;
-
-      const center = scale(face.n, half);
-      const inset = half - bevel;
-
-      if (shallow) {
-        const base = scale(face.n, -half * 0.65);
-        addRoundedRect(out, transform, base, face.n, face.u, face.v, half, half, corner, dim(edgeColor, 0.82));
-      }
-      // Cube body (full rounded square in the darker ivory) gives the bevel.
-      addRoundedRect(out, transform, center, face.n, face.u, face.v, half, half, corner, edgeColor);
-      // A nearly edge-on side is the narrow rim. Its pips would merge into a line.
+      // Skip hidden faces and edge-on pips that would merge into a line.
       if (worldNormal[2] < 0.15) return;
-      // Bright face inset, nudged out along the normal to avoid z-fighting.
-      addRoundedRect(out, transform, add(center, scale(face.n, 0.6)), face.n, face.u, face.v, inset, inset, corner - bevel, faceColor);
-      // Pips for whichever value sits in this face slot.
-      addPips(out, transform, add(center, scale(face.n, 1.1)), face.n, face.u, face.v, values[face.pos], diceSize, pipRadius, pipColor);
+      // Keep offsets subpixel so the foreshortened side pips stay on the face.
+      addRoundedRect(out, transform, scale(face.n, half + 0.1), face.n, face.u, face.v, inset, inset, diceSize * 0.09, faceColor);
+      addPips(out, transform, scale(face.n, half + 0.2), face.n, face.u, face.v, values[face.pos], diceSize, pipRadius, pipColor);
     });
   }
 
@@ -318,7 +307,7 @@ window.NarduDiceWebGL = (function () {
     const lift = Math.max(0, body.z || 0);
     const liftScale = Math.min(lift, 170) / 170;
     const centerX = body.x - width / 2;
-    const centerY = height / 2 - (body.y + diceSize * 0.30);
+    const centerY = height / 2 - (body.y + diceSize * 0.44);
     const baseRx = diceSize * (0.50 + liftScale * 0.40);
     const baseRy = diceSize * (0.20 + liftScale * 0.10);
     const baseAlpha = Math.max(0.05, 0.26 - liftScale * 0.16) * (body.used ? 0.5 : 1);
@@ -353,6 +342,29 @@ window.NarduDiceWebGL = (function () {
   }
 
   /* ── geometry helpers ───────────────────────────────────────────── */
+
+  // Precompute a unit cube with rounded edges. Each face has a flat centre
+  // and two strips on each edge projected onto the same fillet as its neighbour.
+  function roundedCubeShell() {
+    const flat = 0.5 - BEVEL;
+    const steps = [-0.5, -flat - BEVEL / 2, -flat, flat, flat + BEVEL / 2, 0.5];
+    const mesh = [];
+    for (const { n, u, v } of CUBE_FACES) {
+      const grid = steps.map(y => steps.map(x => {
+        const p = add(scale(n, 0.5), add(scale(u, x), scale(v, y)));
+        const core = p.map(c => Math.max(-flat, Math.min(flat, c)));
+        const normal = normalize(p.map((c, i) => c - core[i]));
+        return { point: add(core, scale(normal, BEVEL)), normal };
+      }));
+      for (let j = 1; j < steps.length; j++) {
+        const a = grid[j - 1], b = grid[j];
+        for (let i = 1; i < steps.length; i++) {
+          mesh.push(a[i - 1], a[i], b[i], a[i - 1], b[i], b[i - 1]);
+        }
+      }
+    }
+    return mesh;
+  }
 
   function addRoundedRect(out, transform, center, normal, uAxis, vAxis, uHalf, vHalf, radius, color) {
     const points = roundedRectPoints(center, uAxis, vAxis, uHalf, vHalf, radius, 6);

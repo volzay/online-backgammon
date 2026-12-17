@@ -106,10 +106,19 @@ test('Canvas and WebGL settle to the requested screen angles without a last-fram
       const body = { x: 620, y: 240, z: 0, rx: 120, ry: -215, rz: 582, rolling, settle: 1, restYaw };
       const { rot } = bodyTransform(body, 820, 480);
       const glAngle = Math.atan2(-rot[1], rot[0]);
-      const [a, b] = dieShape(body).top;
+      const { top, front, right } = dieShape(body);
+      const [a, b] = top;
       const canvasAngle = Math.atan2(b.y - a.y, b.x - a.x);
       assert.ok(Math.abs(glAngle - restYaw) < 1e-8);
       assert.ok(Math.abs(canvasAngle - restYaw) < 1e-8);
+      // In an orthographic view the projected area of a unit face equals
+      // its normal's Z component. Both sides must clear the pip threshold.
+      assert.ok(rot[8] > 0.9 && -rot[5] > 0.15 && rot[2] > 0.15);
+      for (const [quad, expected] of [[top, rot[8]], [front, -rot[5]], [right, rot[2]]]) {
+        const [p, q, , r] = quad;
+        const area = (q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x);
+        assert.ok(Math.abs(area / (45 * 45) - expected) < 1e-8);
+      }
     }
   }
 });
