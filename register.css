@@ -1,0 +1,177 @@
+/* Registration shares the lobby header, felt, board and dice. */
+.register-page .app {
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  min-height: 100vh;
+  min-height: 100svh;
+  padding-inline: max(var(--gutter), env(safe-area-inset-left), env(safe-area-inset-right));
+  padding-bottom: max(18px, env(safe-area-inset-bottom));
+}
+.register-page .topbar { justify-content: flex-end; gap: 12px; margin-bottom: 0; }
+.register-page .brand { margin-right: auto; }
+.register-page .topbar .brand-text { display: block; }
+.register-page .lang-switch { height: 44px; padding: 0; border: 0; background: var(--panel-2); }
+.register-page .lang-switch button { width: 44px; justify-content: center; padding: 0; font-family: inherit; font-size: 13px; }
+
+.registration {
+  --inset: clamp(32px, 4vw, 52px);
+  align-self: center;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(410px, 1fr);
+  grid-template-rows: auto 1fr;
+  max-width: 1032px;
+  width: 100%;
+  margin: clamp(24px, 4vh, 52px) auto;
+  background: var(--panel);
+  border: 1px solid var(--line-2);
+  border-radius: 22px;
+  box-shadow: var(--shadow-md);
+}
+.register-cover {
+  grid-area: 1 / 1 / -1 / 2;
+  padding: clamp(32px, 5vh, 56px) var(--inset);
+  border-radius: 21px 0 0 21px;
+}
+.register-cover::after { display: none; }
+.register-cover p, .registration h1 {
+  margin: 0;
+  font: 400 clamp(38px, 4.3vw, 54px)/1.07 var(--club-serif);
+  letter-spacing: -.04em;
+}
+.register-cover:lang(en) p { font-size: clamp(30px, 3.65vw, 47px); }
+.register-cover ul {
+  padding: 0;
+  margin: 26px 0 0;
+  list-style: none;
+  display: grid;
+  gap: 16px;
+  font-size: 16px;
+}
+.register-cover li { display: flex; align-items: center; gap: 13px; }
+.register-cover li svg { flex: none; color: #ffda90; }
+.register-cover .lobby-board-art {
+  top: auto;
+  bottom: -9%;
+  width: max(115%, 488px);
+  right: -14%;
+  transform: perspective(1000px) rotateX(27deg) rotateZ(-14deg);
+}
+.registration h1 {
+  padding: 34px var(--inset) 22px;
+  font-size: 40px;
+  letter-spacing: -.035em;
+}
+.registration .auth-form { padding: 0 var(--inset) 30px; gap: 15px; }
+.registration .field-lbl {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 2px 6px;
+  color: var(--ink-2);
+  font-size: 14px;
+  font-weight: 550;
+  letter-spacing: normal;
+}
+.registration small { color: var(--ink-3); font-weight: 400; font-size: 12px; }
+.registration .field input {
+  width: 100%;
+  min-width: 0;
+  height: 46px;
+  font-size: 16px;
+  border-color: var(--line);
+}
+.registration .field input:focus {
+  outline: 0;
+  border-color: var(--play);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--play) 14%, transparent);
+}
+.registration .password-toggle { height: 42px; width: 42px; right: 3px; }
+.registration .checkbox { min-height: 28px; gap: 10px; }
+.registration .cbox { width: 19px; height: 19px; border-color: var(--ink-4); }
+.registration .checkbox input:checked + .cbox { background: var(--play); border-color: var(--play); }
+.registration .checkbox input:checked + .cbox::after { border-color: var(--on-play); }
+.registration .checkbox input:focus-visible + .cbox { outline-color: var(--play); }
+.registration .cbox-lbl, .registration .auth-foot { font-size: 14px; }
+.registration .auth-link { color: var(--play); font-size: inherit; font-weight: 600; }
+.registration .checkbox a { text-transform: lowercase; }
+.registration .auth-submit {
+  min-height: 48px;
+  margin: 0;
+  background: #ffda90;
+  color: #2c2718;
+  border-radius: 11px;
+  font-size: 16px;
+  letter-spacing: normal;
+  box-shadow: none;
+}
+.registration .auth-submit:hover { filter: brightness(1.05); }
+.registration .auth-submit:disabled { opacity: .7; cursor: wait; }
+.registration .auth-foot { margin: 4px 0 0; }
+.register-page .auth-foot-bar { padding: 0; font-size: 13px; flex-wrap: wrap; }
+[data-theme="day"] .registration .auth-message[data-tone="error"] { color: #a53125; }
+[data-theme="day"] .registration .auth-message[data-tone="success"] { color: var(--play); }
+
+@media (max-width: 820px), (max-width: 980px) and (max-height: 500px) {
+  .registration {
+    --inset: clamp(16px, 5vw, 32px);
+    grid-template-columns: minmax(0, 1fr);
+    max-width: 520px;
+    margin: 16px auto 24px;
+    border-radius: 17px;
+  }
+  .register-cover, .registration h1 { grid-area: 1 / 1; }
+  .register-cover { border-radius: 16px 16px 0 0; padding: 0; }
+  .register-cover :is(p, ul) { display: none; }
+  .register-cover .lobby-board-art {
+    width: 74%;
+    right: -9%;
+    top: 50%;
+    bottom: auto;
+    transform: translateY(-45%) perspective(1000px) rotateX(27deg) rotateZ(-14deg);
+  }
+  .register-cover::after {
+    display: block;
+    background: linear-gradient(90deg, #0b352d 30%, #0b352de6 50%, transparent 76%);
+  }
+  .registration h1 {
+    z-index: 1;
+    color: #fff9ed;
+    font-size: clamp(26px, 7.5vw, 36px);
+    padding: 32px var(--inset);
+  }
+  .registration .auth-form { padding-block: 20px; gap: 13px; }
+  .register-page .auth-foot-bar { font-size: 12px; gap: 7px; }
+}
+@media (max-width: 386px) {
+  .register-page .topbar { gap: 4px; }
+  .register-page .brand-text .name { font-size: 20px; }
+  .register-page .auth-foot-bar > span:first-child { width: 100%; text-align: center; }
+  .register-page .auth-foot-bar > span:first-child + .dot { display: none; }
+}
+@media (max-height: 780px) {
+  .register-page .topbar { min-height: 60px; }
+  .registration { margin-block: 16px; }
+  .registration h1 { padding-block: 20px 16px; }
+  .registration .auth-form { gap: 11px; padding-bottom: 18px; }
+  .registration .field input { height: 44px; }
+}
+
+@media (min-width: 660px) and (max-width: 980px) and (max-height: 500px) {
+  .register-page .topbar { min-height: 52px; }
+  .registration { --inset: 20px; max-width: 790px; margin-block: 10px; }
+  .register-cover .lobby-board-art { width: 43%; right: -3%; top: 67%; }
+  .registration h1 { font-size: 28px; padding-block: 12px; }
+  .registration .auth-form {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: end;
+    gap: 8px 18px;
+    padding-block: 12px;
+  }
+  .registration .field { gap: 3px; }
+  .registration .checkbox { align-self: center; }
+  .registration .auth-message, .registration .auth-foot { grid-column: 1 / -1; margin: 0; }
+  .registration .auth-message { grid-row: 3; }
+  .registration .auth-submit { min-height: 44px; height: 44px; }
+}
