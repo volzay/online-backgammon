@@ -666,6 +666,7 @@ test('CORS permits only exact configured origins and explicit allowed headers', 
   } });
   assert.equal(good.status, 204);
   assert.equal(good.headers.get('access-control-allow-origin'), ORIGIN);
+  assert.equal(good.headers.get('access-control-max-age'), '600');
   const forbidden = await fetch(h.url + '/state', { method: 'OPTIONS', headers: {
     origin: ORIGIN, 'access-control-request-method': 'POST', 'access-control-request-headers': 'cookie',
   } });

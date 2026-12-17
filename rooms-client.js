@@ -1610,7 +1610,11 @@
         // Recover a lost first response quickly, but still allow a slow link
         // the full deadline on later attempts. Never race two dice requests.
         const timeoutMs = protectedStep ? [2200, 4500][attempt] ?? 12000 : 12000;
-        const result = await sendFairDiceJson(url, requestHeaders, payload, options.signal, timeoutMs);
+        // Chrome bypasses its CORS preflight cache with request-side no-store.
+        // Reuse the origin permission only. Every roll still uses authenticated
+        // POSTs, and the coordinator returns Cache-Control: no-store on all replies.
+        const cache = protectedStep ? 'default' : 'no-store';
+        const result = await sendFairDiceJson(url, requestHeaders, payload, options.signal, timeoutMs, cache);
         ensureCurrent();
         return result;
       } catch (failure) {
@@ -1625,7 +1629,7 @@
     }
   }
 
-  async function sendFairDiceJson(url, requestHeaders, payload, signal, timeoutMs) {
+  async function sendFairDiceJson(url, requestHeaders, payload, signal, timeoutMs, cache) {
     const controller = new AbortController();
     const abort = () => controller.abort();
     if (signal?.aborted) controller.abort();
@@ -1637,7 +1641,7 @@
       const response = await awaitWithAbort(Promise.resolve().then(() => {
         throwIfAborted(controller.signal);
         return fetch(url, {
-          method: 'POST', cache: 'no-store', credentials: 'omit', signal: controller.signal,
+          method: 'POST', cache, credentials: 'omit', signal: controller.signal,
           headers, body: payload,
         });
       }), controller.signal);

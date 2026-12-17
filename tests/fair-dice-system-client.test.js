@@ -84,6 +84,11 @@ for (const variant of ['long', 'short']) for (const guest of [false, true]) {
     assert.ok(client.order.indexOf('reserve') < client.order.indexOf('entropy'));
     assert.ok(client.order.indexOf('storage-write') < client.order.indexOf('challenge'));
     assert.deepEqual(client.requests.map(item => item.route), ['reserve', 'challenge']);
+    for (const { options } of client.requests) {
+      assert.equal(options.method, 'POST');
+      assert.equal(options.cache, 'default');
+      assert.equal(options.credentials, 'omit');
+    }
     assert.equal(client.requests[1].body.requestHash, client.receipt.requestHash);
     assert.equal(client.requests[1].options.headers.Authorization, `Bearer ${guest ? 'anon.test.jwt' : 'registered.test.jwt'}`);
     const saved = JSON.parse([...client.storage.values()][0]);
@@ -257,6 +262,7 @@ test('a transient checkpoint failure resends the same versioned snapshot', async
   const result = await client.rooms.putGameState(CODE, client.row.game_state, 7);
   assert.equal(result.version, 8);
   assert.deepEqual(client.requests.map(x => x.route), ['state', 'state']);
+  assert.ok(client.requests.every(({ options }) => options.method === 'POST' && options.cache === 'default'));
   assert.equal(client.requests[0].options.body, client.requests[1].options.body);
 });
 

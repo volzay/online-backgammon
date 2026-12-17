@@ -104,6 +104,7 @@ function harness(t, store = new MemoryStore()) {
       setHeader(name, value) { headers[name] = value; },
       end(text) { this.body = text ? JSON.parse(text) : null; this.writableEnded = true; } };
     await service.handler(req, response);
+    assert.equal(headers['cache-control'], 'no-store', route);
     return { status: response.statusCode, data: response.body, headers };
   }
   t.after(() => service.close());
