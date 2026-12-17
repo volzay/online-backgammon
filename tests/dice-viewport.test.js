@@ -60,6 +60,7 @@ function harness({ observer = true, checkers = [] } = {}) {
       else events.get('resize')?.();
       while (raf.length) raf.shift()(100);
     },
+    frame(now) { raf.splice(0).forEach(callback => callback(now)); },
     get rollOptions() { return rollOptions; },
     finishRoll(bodies) { pendingRoll(bodies); },
   };
@@ -146,7 +147,7 @@ test('a wide doubling bar and a short phone board still leave room for both dice
       Object.assign(h.size, { width, height, barWidth: 50 });
       Object.assign(h.window, { innerWidth, innerHeight });
       h.render(color);
-      assert.equal(h.engine.getDiceDebug().diceSize, 37);
+      assert.equal(h.engine.getDiceDebug().diceSize, innerWidth < innerHeight ? 37 : 23);
       const bodies = h.frames.at(-1);
       assertVisible(h, bodies, [color, color]);
       assertPair(h, bodies);
@@ -154,6 +155,56 @@ test('a wide doubling bar and a short phone board still leave room for both dice
       assert.ok(Math.abs((bodies[0].x + bodies[1].x) / 2 - center) < 0.01);
     }
   }
+});
+
+test('compact landscape tracks the actual field and bar across rotations and fullscreen resizing', () => {
+  const h = harness();
+  h.render();
+  for (const [innerWidth, innerHeight, width, height, barWidth, expected] of [
+    [390, 844, 350, 340, 50, 37],
+    [844, 390, 325, 150, 50, 20],
+    [844, 390, 440, 205, 50, 28],
+    [844, 390, 440, 205, 32, 30],
+    [844, 390, 690, 325, 50, 45],
+    [390, 844, 350, 340, 50, 37],
+    [844, 390, 325, 150, 50, 20],
+    [1440, 900, 1192, 662, 80, 45],
+  ]) {
+    Object.assign(h.window, { innerWidth, innerHeight });
+    Object.assign(h.size, { width, height, barWidth });
+    h.resize();
+    const bodies = h.frames.at(-1);
+    assert.equal(h.engine.getDiceDebug().diceSize, expected);
+    assertPair(h, bodies);
+    assertVisible(h, bodies, ['white', 'white']);
+    assert.deepEqual(bodies.map(body => body.face), [2, 5]);
+    assert.deepEqual(bodies.map(body => body.used), [false, true]);
+  }
+});
+
+test('legacy animation and Canvas fallback scale the same pair on a short board', async () => {
+  const h = harness({ observer: false });
+  Object.assign(h.size, { width: 325, height: 150, barWidth: 50 });
+  Object.assign(h.window, { innerWidth: 568, innerHeight: 320 });
+  delete h.window.NarduDiceEngine;
+  delete h.window.NarduDiceWebGL;
+  const radii = [];
+  const ctx = new Proxy({
+    clearRect() { radii.length = 0; },
+    createLinearGradient() { return { addColorStop() {} }; },
+    arc(x, y, radius) { radii.push(radius); },
+  }, { get: (target, key) => target[key] ?? (() => {}) });
+  h.canvas.getContext = () => ctx;
+  const roll = h.engine.animateDiceRoll({ layer: h.layer, color: 'white', faces: [2, 5] });
+  h.frame(550);
+  h.frame(850);
+  await roll;
+  const dice = h.engine.getDiceDebug().dice;
+  assertPair(h, dice);
+  assert.equal(radii.length, 7);
+  assert.ok(radii.every(r => r === 20 * 0.0715));
+  h.resize();
+  assert.deepEqual(h.engine.getDiceDebug().dice, dice);
 });
 
 test('opening dice reflow on both player halves with the same opening token', () => {

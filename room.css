@@ -692,66 +692,145 @@ html[data-board-style="wood"]:not([data-dark-checker="black"]) {
   .centered-room .layout .action-controls { gap: 2px; }
   .centered-room .layout .game-turn-status-dot { display: none; }
 }
-/* In phone landscape both players share a row and tools sit next to the menu. */
+/* A landscape phone has room for a single header. Count the safe areas
+   once, including them in the width cap as well as in the actual padding. */
 @media (max-height: 600px) and (orientation: landscape) {
-  .game-room { --room-head: 44px; }
   .centered-room {
     --room-pad: 3px;
-    --rail: 42px;
-    --gutter: 7px;
-    --player-h: 33px;
+    --side-left: max(8px, env(safe-area-inset-left));
+    --side-right: max(8px, env(safe-area-inset-right));
+    --rail: 40px;
+    --gutter: 5px;
+    --player-h: 44px;
     --action-h: 52px;
-    --field-h: calc(100dvh - var(--top-inset) - var(--bottom-inset) - var(--room-head) - var(--player-h) - var(--action-h) - 5px);
+    --header-buttons: 132px;
+    --tools-w: 88px;
+    --action-w: 0px;
+    --field-h: calc(100dvh - var(--top-inset) - var(--bottom-inset) - var(--player-h) - var(--action-h));
     --field-w: calc(var(--field-h) * 13 / 6);
+  }
+  .centered-room:has([data-room-tool="chat"]:not([hidden])) { --tools-w: 132px; }
+  .centered-room.board-focus { --header-buttons: 0px; }
+  body.centered-room .app {
+    max-width: calc(var(--field-w) + 2 * (var(--rail) + var(--gutter)) + var(--side-left) + var(--side-right) + var(--action-w));
+    padding-inline: var(--side-left) var(--side-right);
+  }
+  .centered-room .app .topbar {
+    width: var(--header-buttons);
+    height: var(--player-h);
+    margin: 0 0 calc(-1 * var(--player-h)) auto;
+    border: 0;
+    padding: 0;
+    gap: 0;
+    background: none;
+  }
+  .centered-room .app:has(.game-wait-panel:not([hidden])) .topbar { margin-bottom: 0; }
+  .centered-room .app .topbar :is(.brand, .game-heading, .crumbs) { display: none; }
+  .centered-room .room-menu .room-toolbar {
+    width: min(292px, 100vw - var(--side-left) - var(--side-right));
+    max-height: calc(100dvh - var(--top-inset) - var(--bottom-inset) - var(--player-h));
   }
   .centered-room .app .layout {
     grid-template-areas: "opp opp opp" "bear-left board bear-right" "controls controls controls";
     grid-template-rows: var(--player-h) auto var(--action-h);
   }
-  body.centered-room .app { max-width: calc(var(--field-w) + 2 * (var(--rail) + var(--gutter)) + 16px); }
+  .centered-room .layout .left-col {
+    grid-area: opp;
+    container-type: inline-size;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    margin-right: calc(var(--tools-w) + var(--header-buttons));
+    min-width: 0;
+    gap: 2px;
+  }
+  .centered-room .layout .player:is(.white,.dark) {
+    grid-area: auto;
+    max-width: 100%;
+    gap: 7px;
+  }
+  .centered-room .layout .player .av { width: 18px; height: 18px; }
+  .centered-room .layout .player .name, .centered-room .layout .player-stat .value { font-size: 12px; }
+  .centered-room .layout .cube-info, .centered-room .pip-label { display: none; }
+  .centered-room .layout .room-links { margin-right: var(--header-buttons); gap: 0; }
+  .centered-room .layout .room-tool { width: 44px; padding: 0; }
+  .centered-room .room-links .room-tool [data-i18n] { display: none; }
   .centered-room .layout .board-wrap { aspect-ratio: 13 / 6; }
   .centered-room .layout .action-main { margin-top: 4px; padding-block: 1px; }
   .centered-room .layout .action-controls > button { flex-shrink: 0; }
-  .centered-room .layout .player:is(.white,.dark) { grid-area: opp; max-width: 49%; gap: 8px; }
-  .centered-room .layout .player.white { justify-self: end; }
-  .centered-room .layout .cube-info, .centered-room .pip-label, .centered-room .topbar .crumbs .code { display: none; }
-  .centered-room .app .topbar { padding-right: 146px; }
-  .centered-room:not(:has([data-room-tool="chat"]:not([hidden]))) .app .topbar { padding-right: 100px; }
-  .centered-room:not(.board-focus) .app .layout { position: static; }
-  .centered-room .layout .room-links {
-    position: absolute;
-    grid-area: auto;
-    top: var(--top-inset);
-    right: calc(max(8px, env(safe-area-inset-right)) + 4px);
-    z-index: 22;
-  }
+  .centered-room .layout .action-main:has(.action-roll:enabled:not([hidden])) .action-undo:disabled { display: none; }
+  /* The bar already centers its contents with flex. A point's additional
+     translation displaces captured checkers on a narrow board. */
+  .centered-room .bar-stack .stack { left: auto; transform: none; }
   .centered-room #board.has-doubling-cube > .bar { padding-block: 3px; }
   .centered-room #board.has-doubling-cube .doubling-cube {
-    --clearance: calc(var(--checker-size) + 30px);
+    /* Leave the entire 22% stack lane free when the cube has an owner. */
+    --clearance: min(50%, 22% + var(--board-bar-width) / 2 + 6px);
     top: clamp(var(--clearance), var(--cube-position, 50%), 100% - var(--clearance));
   }
-  .centered-room .layout .room-tool { padding: 0; }
-  .centered-room .room-links .room-tool [data-i18n] { display: none; }
-  .centered-room .layout .bear-track .bear-stack { --off-size: 28px; }
-  .centered-room.board-focus .layout .room-links { position: static; grid-area: opp; place-self: center; }
-  .centered-room.board-focus .layout .player:is(.white,.dark) { max-width: calc(50% - 72px); }
-  .centered-room.board-focus .layout .player .player-stats { gap: 5px; }
-  .centered-room.board-focus .layout .player-stat:not(:first-child) { padding-left: 5px; }
-  .centered-room.board-focus { --player-h: 44px; }
-  .centered-room .layout .player .av { width: 18px; height: 18px; }
-  .centered-room .layout .player .name, .centered-room .layout .player-stat .value { font-size: 12px; }
+  .centered-room .layout .bear-track .bear-stack {
+    --off-size: 28px;
+    grid-template-rows: none;
+    padding-bottom: 0;
+  }
+  @container (max-width: 446px) {
+    .centered-room .layout .player .stat-clock { display: none; }
+    .centered-room .layout .player .player-stats { gap: 4px; }
+    .centered-room .layout .player-stat:not(:first-child) { padding-left: 4px; }
+    .centered-room .layout .player:is(.white,.dark), .centered-room .layout .player-row { gap: 5px; }
+  }
+  @container (max-width: 358px) {
+    .centered-room .layout .player:is(.white,.dark) {
+      flex-direction: column;
+      justify-content: center;
+      align-items: flex-start;
+      gap: 2px;
+    }
+    .centered-room .layout .player-row { max-width: 100%; }
+    .centered-room .layout .player .av { width: 14px; height: 14px; }
+  }
   .centered-room .app #room-tools .panel { padding-top: 0; }
   .centered-room #network-panel p { display: none; }
-
 }
-
-@media (max-width: 650px) and (max-height: 600px) and (orientation: landscape) {
-  .centered-room .connection-icon, .centered-room .topbar .brand, .centered-room .stat-clock { display: none; }
-  .centered-room .app .topbar { padding-left: 0; }
-  .centered-room .layout .player .player-stats { gap: 4px; }
-  .centered-room .layout .player-stat:not(:first-child) { padding-left: 4px; }
-  .centered-room .layout .player:is(.white,.dark), .centered-room .layout .player-row { gap: 4px; }
-  .centered-room.board-focus .layout .player .av { width: 14px; height: 14px; }
+@media (min-width: 800px) and (max-height: 600px) {
+  .centered-room:not(.board-focus) { --header-buttons: 222px; }
+  .centered-room .app .topbar .game-heading {
+    display: flex;
+    justify-content: center;
+    width: 90px;
+    margin: 0;
+  }
+  .centered-room .game-heading [data-match-target] { display: none; }
+}
+/* With the browser bars open there is often much more spare width than
+   height. Put the prompt, dice and moves next to the right-hand tray. */
+@media (max-height: 600px) and (min-aspect-ratio: 23/10) and (min-width: 520px) {
+  .centered-room {
+    --action-h: 0px;
+    --action-w: clamp(158px, 21vw, 210px);
+  }
+  .centered-room .app .layout {
+    grid-template-columns: var(--rail) minmax(0, 1fr) var(--rail) calc(var(--action-w) - var(--gutter));
+    grid-template-rows: var(--player-h) auto;
+    grid-template-areas: "opp opp opp opp" "bear-left board bear-right controls";
+  }
+  .centered-room .layout .action-main {
+    flex-direction: column;
+    justify-content: center;
+    margin: 0;
+    padding: 5px;
+    gap: 10px;
+  }
+  .centered-room .layout .game-turn-status {
+    width: 100%;
+    justify-content: center;
+    margin: 0;
+    text-align: center;
+    text-wrap: balance;
+    font-size: 13px;
+  }
+  .centered-room .layout .game-turn-status-dot, .centered-room .layout .action-roll svg { display: none; }
+  .centered-room .layout .action-controls { flex-wrap: wrap; justify-content: center; }
+  .centered-room .layout .action-controls .action-roll { min-width: 0; padding: 0 6px; }
 }
 
 /* The room and its controls form one panel around the board. */
