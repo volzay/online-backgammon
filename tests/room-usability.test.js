@@ -28,18 +28,19 @@ test('the game screen exposes an assertive visual status backed by engine state'
   assert.match(controller, /state\.phase === 'opening'/);
   assert.match(controller, /state\.phase === 'opening-result'/);
   assert.match(controller, /state\.phase === 'roll' \|\| isRolling/);
-  assert.match(controller, /state\.phase === 'move' && !NarduGame\.hasAnyMoves\(state\)/);
+  assert.match(controller, /state\.phase === 'move' && !hasCurrentMoves\(\)/);
   assert.match(controller, /state\.phase === 'over' \|\| state\.winner/);
   assert.match(controller, /paintTurnStatus\(status\.text, status\.tone\)/);
 });
 
-test('mobile full-screen entry is adjacent to the board without duplicating its exit control', () => {
+test('full-screen entry stays in the room header and exit stays by the game controls', () => {
   const statusIndex = room.indexOf('class="game-turn-status"');
   const entryIndex = room.indexOf('class="ghostbtn mobile-board-toggle"');
   const boardIndex = room.indexOf('class="board-wrap"');
 
-  assert.ok(statusIndex >= 0 && entryIndex > statusIndex && entryIndex < boardIndex);
-  assert.match(room, /class="game-turn-row">\s*<div class="game-turn-status"[\s\S]*?<\/div>\s*<button class="ghostbtn mobile-board-toggle"/);
+  assert.ok(entryIndex > room.indexOf('<header') && entryIndex < room.indexOf('</header>'));
+  assert.ok(statusIndex > entryIndex && statusIndex < boardIndex);
+  assert.match(room, /class="action-controls">[\s\S]*?class="action-exit-focus"/);
   assert.equal((room.match(/class="ghostbtn mobile-board-toggle"/g) || []).length, 1);
   assert.equal((room.match(/class="action-exit-focus"/g) || []).length, 1);
   assert.match(styles, /body\.board-focus \.mobile-board-toggle \{\s*display: none;/);
@@ -105,6 +106,7 @@ function evaluateTurnStatus(state, flags = {}, language = 'ru') {
       fairDiceError = '', fairDiceInFlight = false, remoteResignation = null, remoteResignationFailed = false,
       cubeBusy = false, botPlannerError = '', practiceMode = false, roomSettingsPending = false, roomDiceRollMode = 'auto',
     } = flags;
+    const hasCurrentMoves = () => NarduGame.hasAnyMoves(state);
     ${sources}
     return { status: currentTurnStatus(), isMyTurn: isMyTurn() };
   `);

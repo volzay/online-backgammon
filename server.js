@@ -2850,9 +2850,12 @@ async function handleApi(req, res, url) {
         return;
       }
       updatePresenceStatus(room);
-      sendJson(res, 200, { state: room.gameState || null, version: room.gameVersion || 0,
+      const version = room.gameVersion || 0;
+      const unchanged = version > 0 && url.searchParams.get("knownVersion") === String(version);
+      sendJson(res, 200, { state: unchanged ? null : room.gameState || null, version,
+        ...(unchanged ? { unchanged: true } : {}),
         ...(room.gameState?.winner && requestRoomParticipantColor(req, room) && !isBotAnalysisRoom(room)
-          ? { rematchControl: roomRematchControl(room) } : {}) });
+          ? { rematchControl: roomRematchControl(room) } : {}) }, { "Cache-Control": "no-store" });
       return;
     }
 

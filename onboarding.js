@@ -71,8 +71,8 @@
   ];
   // The actual chat controls belong to live rooms. Preview their icons here without opening a room.
   const chatStep = [lobby, '[data-room-tool="chat"]',
-    ['Чат в игровой комнате', 'Чат доступен зарегистрированным игрокам. Нажмите «Чат» над доской. На телефоне ищите значок диалога. Если доска на весь экран, сначала сверните её.\n\nВведите сообщение и нажмите «Отправить» (самолётик) или Enter. В пробной партии чата нет.'],
-    ['Game chat', 'Chat is available to registered players. Select Chat above the board. On a phone, look for the speech bubble. Exit full screen first if the board is expanded.\n\nType a message and select Send (the paper plane) or press Enter. Chat is unavailable in practice.']];
+    ['Чат в игровой комнате', 'Чат доступен зарегистрированным игрокам в партии с человеком. Нажмите «Чат» рядом с «Проверкой». На телефоне в вертикальном режиме эти кнопки под доской.\n\nВведите сообщение и нажмите «Отправить» (самолётик) или Enter. В пробной партии чата нет.'],
+    ['Game chat', 'Chat is available to registered players in games against another person. Select Chat next to Verify. On a phone in portrait mode, these buttons are below the board.\n\nType a message and select Send (the paper plane) or press Enter. Chat is unavailable in practice.']];
   const voiceStep = [lobby, '#mic-btn',
     ['Голосовые сообщения', 'Кнопка записи слева в чате. Если браузер запросит доступ к микрофону, разрешите его.\n\nНа телефоне удерживайте кнопку, пока говорите. Отпустите, чтобы отправить запись.\n\nНа компьютере нажмите на микрофон для записи, затем на красную кнопку с квадратом для отправки.\n\nДля отмены закройте чат кнопкой × во время записи. На телефоне при этом не отпускайте микрофон.'],
     ['Voice messages', 'Look for the microphone on the left in chat. Allow microphone access if prompted.\n\nOn a phone, hold the button while speaking. Release to send.\n\nOn a computer, click the microphone to record. Click the red button with a square to send.\n\nTo cancel, close the chat with × while recording. On a phone, keep holding the microphone as you do this.']];

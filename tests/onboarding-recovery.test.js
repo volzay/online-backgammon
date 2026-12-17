@@ -397,7 +397,7 @@ test('registered tours explain room chat and voice controls in both languages', 
     const chat = page.part('.onboarding-text').textContent;
     page.part('.onboarding-next').click();
     const voice = page.part('.onboarding-text').textContent;
-    assert.match(chat, lang === 'ru' ? /зарегистрированным игрокам.*«Чат» над доской.*значок диалога.*сверните/s : /registered players.*Chat above the board.*speech bubble.*full screen/s);
+    assert.match(chat, lang === 'ru' ? /зарегистрированным игрокам.*«Чат» рядом с «Проверкой».*вертикальном режиме.*под доской/s : /registered players.*Chat next to Verify.*portrait mode.*below the board/s);
     assert.match(chat, lang === 'ru' ? /Отправить.*Enter.*пробной партии чата нет/ : /Send.*Enter.*unavailable in practice/);
     assert.match(voice, lang === 'ru'
       ? /доступ к микрофону.*телефоне удерживайте.*Отпустите.*отправить.*компьютере.*кнопку с квадратом.*закройте чат.*не отпускайте/s

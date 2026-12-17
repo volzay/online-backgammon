@@ -34,8 +34,8 @@
       'bear-retry': ['Попробуйте снятие ещё раз', 'Кубики использованы. Начните новую учебную расстановку и снимите две шашки.'],
       'fullscreen-enter': ['Разверните доску', 'Нажмите «Развернуть поле» над доской. На телефоне в горизонтальном режиме лотки будут по бокам. Для выхода нажмите «Свернуть поле» под доской.'],
       'fullscreen-exit': ['Сверните доску', 'Нажмите значок «Свернуть поле» под доской.'],
-      resign: ['Где сдаться', 'Кнопка «Сдаться» завершает партию поражением. Нажмите «Далее», чтобы перейти к выходу.'],
-      lobby: ['Вернитесь в лобби', 'Нажмите подсвеченную кнопку «Лобби», чтобы закончить гайд.'],
+      resign: ['Где сдаться', 'Кнопка «Сдаться» завершает партию поражением. В обычной игре она находится в меню «⋯». Нажмите «Далее», чтобы перейти к выходу.'],
+      lobby: ['Вернитесь в лобби', 'Нажмите подсвеченную кнопку «Лобби», чтобы закончить гайд. В обычной игре откройте меню «⋯» вверху справа.'],
     },
     en: {
       guide: 'Practice game', skip: 'Skip guide', point: 'Point', next: 'Next',
@@ -57,8 +57,8 @@
       'bear-retry': ['Try bearing off again', 'The dice have been used. Start a new practice position and bear off two checkers.'],
       'fullscreen-enter': ['Expand the board', 'Select Expand board. On a phone in landscape, the trays move to the sides. To return, select Exit board view below the board.'],
       'fullscreen-exit': ['Exit full screen', 'Select the Exit board view icon below the board.'],
-      resign: ['Find the Resign button', 'Resign ends the game as a loss. Select Next to see how to leave the room.'],
-      lobby: ['Return to the lobby', 'Select the highlighted Lobby button to finish the guide.'],
+      resign: ['Find the Resign button', 'Resign ends the game as a loss. In a regular game it is in the ⋯ menu. Select Next to see how to leave the room.'],
+      lobby: ['Return to the lobby', 'Select the highlighted Lobby button to finish the guide. In a regular game, open the ⋯ menu at the top right.'],
     },
   };
   const labels = () => copy[document.documentElement.lang === 'en' ? 'en' : 'ru'];

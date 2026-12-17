@@ -1238,7 +1238,10 @@ window.NarduBoardEngine = (function () {
     if (opts.to === 0) {
       const tr = document.querySelector(`.bear-track.${opts.color}`)?.getBoundingClientRect();
       if (!tr) return null;
-      const cx = opts.color === 'white' ? (tr.left + 60) : (tr.right - 60);
+      // A phone tray may be only 42px wide. Keep the landing point inside
+      // the tray in both portrait and landscape, including a reversed board.
+      const offset = Math.min(60, tr.width / 2);
+      const cx = opts.color === 'white' ? tr.left + offset : tr.right - offset;
       return {
         x: cx - opts.source.width / 2,
         y: tr.top + tr.height / 2 - opts.source.height / 2,
@@ -1268,7 +1271,8 @@ window.NarduBoardEngine = (function () {
   }
 
   function stackInset() {
-    return boardCssPx('--checker-seat-inset', Math.max(6, currentCheckerSize() * 0.36));
+    const inset = document.getElementById('checker-measure')?.getBoundingClientRect?.().height;
+    return inset || boardCssPx('--checker-seat-inset', Math.max(6, currentCheckerSize() * 0.36));
   }
 
   function stackAreaHeight(pointEl, count = 1) {

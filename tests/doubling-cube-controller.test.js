@@ -79,7 +79,7 @@ test('cube offers are persisted before the recipient bot is scheduled',async()=>
 
 
 test('the active player badge never promises an automatic roll when cube choice or manual rolling is required',()=>{
- const render=source.slice(source.indexOf('function renderTurn()'),source.indexOf('function paintPlayerSideLabels('));
+ const render=source.slice(source.indexOf('function renderTurnStatus()'),source.indexOf('function paintPlayerSideLabels('));
  for(const cube of [false,true])for(const manual of [false,true]){
   const span={},banner={style:{},querySelector:()=>span},card={classList:{add(){},remove(){}},querySelector:()=>banner};
   const state={phase:'roll',turn:'white'};if(cube)Object.assign(state,{cubeMode:Cube.MODE});

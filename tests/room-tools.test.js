@@ -18,8 +18,8 @@ function harness({ practiceRoom = false, chatSpectator = false } = {}) {
     click() { this.handlers.click(); },
   });
   const home = element();
-  const tools = ['history', 'chat'].map(t => element({ 'aria-controls': 'room-' + t }));
-  const close = [element(), element()];
+  const tools = ['history', 'chat', 'verify'].map(t => element({ 'aria-controls': 'room-' + t }));
+  const close = tools.map(() => element());
   const panels = close.map(button => ({
     ...element(), hidden: true, querySelector: () => button, querySelectorAll: () => [],
   }));
@@ -27,7 +27,7 @@ function harness({ practiceRoom = false, chatSpectator = false } = {}) {
   const root = { ...element(), hidden: true, querySelectorAll: s => s === '.panel' ? panels : close };
   const badge = element();
   const stream = { ...element(), querySelector: () => null, querySelectorAll: () => [], appendChild() {} };
-  const nodes = { 'room-tools': root, 'room-history': panels[0], 'room-chat': panels[1] };
+  const nodes = { 'room-tools': root, 'room-history': panels[0], 'room-chat': panels[1], 'room-verify': panels[2] };
   const document = {
     ...element(), getElementById: id => nodes[id],
     querySelectorAll: s => s === '[data-room-tool]' ? tools : [home],
@@ -35,7 +35,7 @@ function harness({ practiceRoom = false, chatSpectator = false } = {}) {
     createDocumentFragment: () => ({ appendChild() {} }),
   };
   const context = vm.createContext({
-    document, stream, window: { matchMedia: () => sheet, addEventListener() {} }, practiceRoom,
+    document, stream, pollChat() {}, window: { matchMedia: () => sheet, addEventListener() {} }, practiceRoom,
     canUseRoomChat: () => !chatSpectator && !practiceRoom,
     sessionStorage: { getItem: () => '1', setItem() {} }, chatRoomCode: 'TEST-ROOM', chatPlayerColor: 'white',
     chatPollAfterId: 0, chatSeenIds: new Set(), chatNearBottom: () => true,
@@ -51,17 +51,17 @@ test('a single on-demand room panel is active, and only a mobile sheet makes the
   const { tools, close, panels, sheet, home, root, document } = harness();
   tools[0].click();
   assert.equal(root.hidden, false);
-  assert.deepEqual(panels.map(p => p.hidden), [false, true]);
+  assert.deepEqual(panels.map(p => p.hidden), [false, true, true]);
   assert.equal(home.inert, false);
   tools[1].click();
-  assert.deepEqual(panels.map(p => p.hidden), [true, false]);
-  assert.deepEqual(tools.map(t => t.attrs['aria-expanded']), ['false', 'true']);
+  assert.deepEqual(panels.map(p => p.hidden), [true, false, true]);
+  assert.deepEqual(tools.map(t => t.attrs['aria-expanded']), ['false', 'true', 'false']);
   sheet.matches = true;
   sheet.handlers.change();
   assert.equal(panels[1].attrs.role, 'dialog');
   assert.equal(home.inert, true);
   assert.equal(close[1].focused, true);
-  document.handlers.keydown({ key: 'Escape' });
+  document.handlers.keydown({ key: 'Escape', preventDefault() {} });
   assert.equal(root.hidden, true);
   assert.equal(tools[1].focused, true);
   assert.equal(home.inert, false);
@@ -88,4 +88,21 @@ test('spectators cannot open chat and practice keeps its embedded history', () =
   assert.equal(spectator.tools[1].hidden, true);
   assert.equal(spectator.panels[1].hidden, true);
   assert.match(page, /if \(practiceRoom\) \{\s*document.body.classList.add\('practice-room'\);\s*document.getElementById\('room-tools'\).hidden = false;\s*document.getElementById\('room-history'\).hidden = false;/);
+});
+
+test('roll verification can open directly, switch to history and return focus', () => {
+  const { tools, close, panels, sheet, home } = harness();
+  sheet.matches = true;
+  tools[2].click();
+  assert.equal(panels[2].attrs.role, 'dialog');
+  assert.deepEqual(panels.map(p => p.hidden), [true, true, false]);
+  assert.equal(home.inert, true);
+  tools[0].click();
+  assert.equal(panels[2].hidden, true);
+  tools[2].click();
+  close[2].click();
+  assert.equal(home.inert, false);
+  assert.equal(tools[2].focused, true);
+  assert.match(page, /data-room-tool="verify"[^>]+aria-controls="room-verify"/);
+  assert.match(page, /id="room-verify"[\s\S]*?data-verify-game/);
 });
