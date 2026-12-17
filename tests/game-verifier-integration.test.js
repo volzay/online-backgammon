@@ -687,6 +687,7 @@ test('the actual protected roll producer uses the signed proof for opening and o
     const original = JSON.stringify(state);
     const context = vm.createContext({
       state, remoteCode: 'ABCD-EFGH', mode: 'remote', fairDiceError: '', fairDiceInFlight: false,
+      botAnalysisStartupGeneration: 1,
       window: { NarduRooms: {
         fairDiceConfigured: () => true,
         fairDicePolicy: async roomCode => { calls.push(['policy', roomCode]); return { required: true }; },
