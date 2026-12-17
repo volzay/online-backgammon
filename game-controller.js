@@ -7286,6 +7286,16 @@ window.NarduController = (function () {
     ensureAutoProgress(350);
   });
 
+  // Mobile WebKit needs a click listener inside the document to dispatch
+  // taps on empty points. Delegate once to the board, which survives renders.
+  document.getElementById('board')?.addEventListener?.('click', e => {
+    if (Date.now() < suppressClickUntil) return;
+    const point = e.target.closest('[data-point]');
+    if (!point) return;
+    const number = parseInt(point.dataset.point, 10);
+    if (!Number.isNaN(number)) onPointClick(number);
+  });
+
   document.addEventListener('click', (e) => {
     if (Date.now() < suppressClickUntil) {
       e.preventDefault();
@@ -7297,12 +7307,6 @@ window.NarduController = (function () {
       e.preventDefault();
       e.stopPropagation();
       copyHashToClipboard(copyButton.dataset.copyHash, copyButton);
-      return;
-    }
-    const pt = e.target.closest('[data-point]');
-    if (pt && pt.closest('.board')) {
-      const n = parseInt(pt.dataset.point, 10);
-      if (!Number.isNaN(n)) onPointClick(n);
       return;
     }
     const bt = e.target.closest('.bear-track');

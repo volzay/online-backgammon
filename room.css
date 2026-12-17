@@ -237,39 +237,35 @@ html[data-board-style="wood"]:not([data-dark-checker="black"]) {
   --board-bar-width: clamp(32px, 7cqw, 88px);
   grid-template-columns: 1fr var(--board-bar-width) 1fr;
   --point-width: calc((100cqw - 2 * var(--frame-x) - var(--board-bar-width) - 2px) / 12);
-  --checker-size: var(--point-width);
-  --checker-seat-inset: clamp(1px, .26cqw, 4px);
+  /* Leave the same visible lip around each checker at every board size. */
+  --groove-width: var(--point-width);
+  --checker-size: calc(var(--groove-width) * 8 / 9);
+  /* The edge of the rail crosses the centre of the first checker.
+     The SVG rim has a radius of 48 in its 100-unit viewBox. */
+  --wood-strip-height: calc(var(--point-width) * .6);
+  --checker-seat-inset: calc(var(--wood-strip-height) - var(--checker-size) / 2);
+  --groove-height: calc(var(--groove-width) / 2);
+  --groove-radius: calc(var(--groove-width) * .48);
+  --groove-offset: calc(var(--wood-strip-height) - var(--groove-height));
   background: linear-gradient(var(--bed-edge), var(--bed) 48%, var(--bed-edge));
   box-shadow: 0 0 0 1.5px var(--rail-shadow);
 }
 .centered-room .layout #board.has-doubling-cube { --board-bar-width: clamp(50px, 7cqw, 88px); }
+.centered-room #board .wood-strip {
+  background: linear-gradient(var(--rail-mid), var(--rail-shadow));
+}
+/* Keep the mirrored lower edge and its rim on the same pixel in WebKit. */
+@supports (height: round(nearest, 1px, 1px)) {
+  .centered-room .layout #board {
+    --wood-strip-height: round(nearest, var(--point-width) * .6, 1px);
+  }
+}
 /* Keep the whole point clickable. Stack placement and flight targets
    both read these dimensions from #checker-measure. */
 @media (min-width: 821px) and (orientation: landscape) and (any-pointer: fine) {
   .centered-room .layout #board {
-    --checker-size: calc(var(--point-width) * .8);
-    --checker-seat-inset: calc((var(--point-width) - var(--checker-size)) / 2);
+    --groove-width: calc(var(--point-width) * .9);
   }
-  .centered-room #board .point .tri::after {
-    content: "";
-    position: absolute;
-    top: var(--checker-seat-inset);
-    left: 50%;
-    transform: translateX(-50%);
-    width: var(--checker-size);
-    height: var(--checker-size);
-    border-radius: 50%;
-    pointer-events: none;
-    background: linear-gradient(165deg, #10070355, #10070319 72%), currentColor;
-    box-shadow:
-      inset 0 0 0 1px #130a0699,
-      inset .08cqw .35cqw .5cqw #1007049c,
-      inset 0 -.14cqw .14cqw #ffebc02b,
-      0 .13cqw .05cqw #fff0c373;
-  }
-  .centered-room #board .point:is(.hint,.drag-over) .tri::after { color: #ffbf54; }
-  /* Bottom points are flipped. Keep the light coming from above. */
-  .centered-room #board .point.bottom .tri::after { transform: translateX(-50%) scaleY(-1); }
 }
 .centered-room #board .bar {
   background: var(--rail-mid);
@@ -688,6 +684,24 @@ html[data-board-style="wood"]:not([data-dark-checker="black"]) {
   .centered-room .bear-pip circle { vector-effect: none; stroke-width: 2; }
   .centered-room .layout .off-label { align-self: center; order: -1; text-transform: none; font-size: 12px; font-weight: 400; }
   .centered-room .layout .bear-track .bear-count { font-size: 12px; }
+}
+/* Phone portrait puts both trays beside the players. Keep the whole
+   recess visible and tappable, even when it contains a full stack. */
+@media (orientation: portrait) and (max-width: 660px) and (any-pointer: coarse) {
+  .centered-room .layout .bear-track:not(.target,.drag-over) {
+    border-color: var(--line);
+    background: var(--panel-2);
+    box-shadow: inset 0 2px 4px #0002, inset 0 -1px 0 #ffffff26;
+  }
+  .centered-room .layout .bear-track > * { pointer-events: none; }
+  .centered-room .layout .bear-track:is(.target,.drag-over) {
+    border-color: #a7641b;
+    background: linear-gradient(90deg, #efb653, #ffe2a0 22% 78%, #efb653);
+    box-shadow: inset 0 0 0 2px #fff0c1, inset 0 2px 7px #71360466;
+  }
+  .centered-room .layout .bear-track:is(.target,.drag-over) :is(.off-label,.bear-count,b) {
+    color: #48280b;
+  }
 }
 @media (orientation: portrait), (max-width: 660px), (max-height: 600px) {
   .centered-room.board-focus .app { height: 100dvh; display: flex; justify-content: center; }

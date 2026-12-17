@@ -9,6 +9,7 @@ const vm = require('node:vm');
 function room(variant, roll) {
   const renders = [];
   const listeners = {};
+  const board = { querySelector: () => null, addEventListener(type, callback) { listeners['board:' + type] = callback; } };
   const bear = { addEventListener() {} };
   const dice = { appendChild() {} };
   const label = {};
@@ -21,7 +22,7 @@ function room(variant, roll) {
     setTimeout, clearTimeout, console,
     document: {
       addEventListener(type, callback) { listeners[type] = callback; },
-      getElementById: id => ({ 'bear-btn': bear, 'dice-row': dice })[id],
+      getElementById: id => ({ board, 'bear-btn': bear, 'dice-row': dice })[id],
       createElement: () => ({}), querySelectorAll: () => [],
       querySelector: selector => selector === '[data-turn-status]' ? status : null,
       body: { classList: { remove() {} } },
@@ -131,6 +132,18 @@ test('cached highlights cannot authorize a rejected move', async () => {
   assert.equal(state.points[8].count, 3);
   assert.equal(state.turnMoves.length, 0);
   assert.deepEqual(renders, ['selection', 'board']);
+});
+
+test('a tap on an empty point reaches the board listener exactly once', async () => {
+  const { listeners, state, controller } = room('short', [2, 1]);
+  controller.onPointClick(24);
+  const event = { target: { closest: selector => selector === '[data-point]' ? { dataset: { point: '23' } } : null } };
+  listeners['board:click'](event);
+  listeners.click(event);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(state.points[23].count, 1);
+  assert.equal(state.turnMoves.length, 1);
+  assert.deepEqual(Array.from(state.dice), [2]);
 });
 
 test('a fresh tap immediately after selecting a checker can bear it off without a delay', async () => {
