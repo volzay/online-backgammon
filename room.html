@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<link rel="manifest" href="manifest.json" />
 <title data-i18n="title_room">Нарды — Комната</title>
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -286,6 +287,7 @@
       <div class="game-turn-row">
         <div class="game-turn-status" data-turn-status data-tone="waiting" role="status" aria-live="polite" aria-atomic="true">
           <span class="game-turn-status-dot" aria-hidden="true"></span>
+          <span data-board-focus-notice hidden></span>
           <strong data-turn-status-label>Подготовка партии…</strong>
         </div>
         <div class="room-links" data-regular-room>
@@ -2186,6 +2188,10 @@ const I18N = {
     btn_lobby: "Лобби",
     mobile_board_fullscreen: "Развернуть поле",
     mobile_board_exit: "Свернуть поле",
+    mobile_fullscreen_exit: "Выйти из полноэкранного режима",
+    mobile_board_in_tab: "Полный экран недоступен во вкладке.",
+    mobile_home_screen: "Чтобы скрыть панели, добавьте игру на экран «Домой».",
+    mobile_fullscreen_exit_failed: "Не удалось выйти. Нажмите ещё раз.",
     refresh: "Обновить",
     reload_room_title: "Перезагрузить комнату и вернуться к сохранённой позиции",
     wait_kicker: "Игровая комната",
@@ -2317,6 +2323,10 @@ const I18N = {
     btn_lobby: "Lobby",
     mobile_board_fullscreen: "Expand board",
     mobile_board_exit: "Exit board view",
+    mobile_fullscreen_exit: "Exit full screen",
+    mobile_board_in_tab: "Full screen is unavailable in this tab.",
+    mobile_home_screen: "To hide the bars, add to Home Screen.",
+    mobile_fullscreen_exit_failed: "Could not exit full screen. Tap again.",
     refresh: "Refresh",
     reload_room_title: "Reload the room and restore the saved position",
     wait_kicker: "Game room",
@@ -2563,16 +2573,38 @@ function applyLang(lang) {
 let boardFocusGeneration = 0;
 let boardFocusFullscreenRequest = null;
 let boardFocusScroll = { left: 0, top: 0 };
+let boardFocusMode = 'room';
+let boardNoticeTimer;
+
+function fullscreenElement() {
+  return document.fullscreenElement || document.webkitFullscreenElement || null;
+}
+
+function launchedAsWebApp() {
+  return window.navigator?.standalone === true ||
+    window.matchMedia?.('(display-mode: standalone), (display-mode: fullscreen)')?.matches;
+}
+
+function boardFocusNotice(key) {
+  window.clearTimeout?.(boardNoticeTimer);
+  const notice = document.querySelector('[data-board-focus-notice]');
+  if (!notice) return;
+  notice.hidden = !key;
+  notice.textContent = key ? t(key) : '';
+  boardNoticeTimer = key ? window.setTimeout(() => boardFocusNotice(null), 4200) : null;
+}
 
 function paintBoardFocusButton() {
   const active = document.body.classList.contains('board-focus');
-  const text = t(active ? 'mobile_board_exit' : 'mobile_board_fullscreen');
+  const text = t(boardFocusMode === 'native' ? 'mobile_fullscreen_exit'
+    : active ? 'mobile_board_exit' : 'mobile_board_fullscreen');
   document.querySelectorAll('[data-board-focus]').forEach(btn => {
     const label = btn.querySelector('[data-board-focus-label]');
     if (label) label.textContent = text;
     btn.title = text;
     btn.setAttribute('aria-label', text);
     btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+    btn.setAttribute('aria-busy', boardFocusMode === 'pending' ? 'true' : 'false');
   });
 }
 
@@ -2586,7 +2618,7 @@ async function lockPortraitOrientation(generation) {
   try {
     if (generation === boardFocusGeneration
         && document.body.classList.contains('board-focus')
-        && document.fullscreenElement && window.screen?.orientation?.lock) {
+        && fullscreenElement() === document.documentElement && window.screen?.orientation?.lock) {
       await window.screen.orientation.lock('portrait');
       if (generation !== boardFocusGeneration && !document.body.classList.contains('board-focus')) {
         unlockOrientation();
@@ -2601,69 +2633,128 @@ function unlockOrientation() {
   } catch (e) {}
 }
 
+// Some WebKit versions signal completion only by an event, without a Promise.
+function webkitFullscreenChange(target, method) {
+  return new Promise(resolve => {
+    const done = () => {
+      window.clearTimeout?.(timer);
+      document.removeEventListener('webkitfullscreenchange', done);
+      document.removeEventListener('webkitfullscreenerror', done);
+      resolve();
+    };
+    const timer = window.setTimeout(done, 1800);
+    document.addEventListener('webkitfullscreenchange', done);
+    document.addEventListener('webkitfullscreenerror', done);
+    try {
+      method.call(target)?.then?.(done, done);
+    } catch (e) { done(); }
+  });
+}
+
+function requestBoardFullscreen() {
+  const root = document.documentElement;
+  if (fullscreenElement()) return null;
+  if (document.fullscreenEnabled !== false && root.requestFullscreen && document.exitFullscreen) {
+    return root.requestFullscreen({ navigationUI: 'hide' });
+  }
+  if (document.webkitFullscreenEnabled !== false && root.webkitRequestFullscreen && document.webkitExitFullscreen) {
+    return webkitFullscreenChange(root, root.webkitRequestFullscreen);
+  }
+  return null;
+}
+
+function leaveBoardFullscreen() {
+  if (document.fullscreenElement === document.documentElement) return document.exitFullscreen();
+  if (document.webkitFullscreenElement === document.documentElement) {
+    return webkitFullscreenChange(document, document.webkitExitFullscreen);
+  }
+}
+
 async function enterBoardFocus() {
-  if (document.body.classList.contains('board-focus')) return;
+  if (boardFocusMode !== 'room') return;
   const generation = ++boardFocusGeneration;
   const preservePortrait = window.screen?.orientation?.type?.startsWith('portrait')
     ?? window.matchMedia?.('(orientation: portrait)')?.matches
     ?? (window.innerHeight >= window.innerWidth);
   boardFocusScroll = { left: window.scrollX || 0, top: window.scrollY || 0 };
+  boardFocusMode = 'pending';
+
+  // Start the request in the tap handler, before changing focus or scrolling.
+  let request;
+  try {
+    request = boardFocusFullscreenRequest || requestBoardFullscreen();
+    if (request) {
+      boardFocusFullscreenRequest = request;
+      paintBoardFocusButton();
+      await request;
+    }
+  } catch (e) {
+    // Denied requests use the same explicit in-tab mode as unsupported browsers.
+  } finally {
+    if (boardFocusFullscreenRequest === request) boardFocusFullscreenRequest = null;
+  }
+  const native = !!request && fullscreenElement() === document.documentElement;
+  if (generation !== boardFocusGeneration) {
+    if (native && boardFocusMode === 'room') {
+      try { await leaveBoardFullscreen(); } catch (e) {}
+    }
+    return;
+  }
+  boardFocusMode = native ? 'native' : launchedAsWebApp() ? 'standalone' : 'expanded';
   document.body.classList.add('board-focus');
   paintBoardFocusButton();
   document.querySelector('.action-exit-focus')?.focus({ preventScroll: true });
   document.querySelector('.center')?.scrollIntoView({ block: 'start', inline: 'nearest' });
-  rerenderBoardAfterViewportChange(40);
-  try {
-    if (!document.fullscreenElement && document.documentElement.requestFullscreen) {
-      const request = boardFocusFullscreenRequest
-        || Promise.resolve(document.documentElement.requestFullscreen({ navigationUI: 'hide' }));
-      boardFocusFullscreenRequest = request;
-      try {
-        await request;
-      } finally {
-        if (boardFocusFullscreenRequest === request) boardFocusFullscreenRequest = null;
-      }
-    }
-  } catch (e) {}
-  if (generation !== boardFocusGeneration || !document.body.classList.contains('board-focus')) {
-    if (!document.body.classList.contains('board-focus') && document.fullscreenElement) {
-      unlockOrientation();
-      try { await document.exitFullscreen?.(); } catch (e) {}
-    }
-    return;
+  if (boardFocusMode === 'expanded') {
+    const applePhone = /iPhone|iPod/.test(window.navigator?.userAgent || '');
+    boardFocusNotice(applePhone ? 'mobile_home_screen' : 'mobile_board_in_tab');
   }
-  if (preservePortrait) await lockPortraitOrientation(generation);
+  rerenderBoardAfterViewportChange(40);
+  if (native && preservePortrait) await lockPortraitOrientation(generation);
   if (generation === boardFocusGeneration && document.body.classList.contains('board-focus')) {
     rerenderBoardAfterViewportChange(180);
   }
 }
 
 async function exitBoardFocus() {
+  if (boardFocusMode === 'room') return;
   const generation = ++boardFocusGeneration;
-  const previousScroll = boardFocusScroll;
+  if (boardFocusMode === 'native' && fullscreenElement() === document.documentElement) {
+    try { await leaveBoardFullscreen(); } catch (e) {}
+    // A fullscreenchange event may already have restored the room.
+    if (generation !== boardFocusGeneration) return;
+    if (fullscreenElement() === document.documentElement) {
+      boardFocusNotice('mobile_fullscreen_exit_failed');
+      return;
+    }
+  }
+  if (boardFocusMode === 'native') unlockOrientation();
+  boardFocusMode = 'room';
+  boardFocusNotice(null);
   document.body.classList.remove('board-focus');
   paintBoardFocusButton();
   document.querySelector('.mobile-board-toggle')?.focus({ preventScroll: true });
-  unlockOrientation();
-  try {
-    if (document.fullscreenElement && document.exitFullscreen) await document.exitFullscreen();
-  } catch (e) {}
-  if (generation === boardFocusGeneration && !document.body.classList.contains('board-focus')) {
-    window.scrollTo?.(previousScroll.left, previousScroll.top);
-    rerenderBoardAfterViewportChange(80);
-  }
+  window.scrollTo?.(boardFocusScroll.left, boardFocusScroll.top);
+  rerenderBoardAfterViewportChange(80);
 }
 
 document.querySelectorAll('[data-board-focus]').forEach(btn => btn.addEventListener('click', () => {
-  if (document.body.classList.contains('board-focus')) exitBoardFocus();
+  if (boardFocusMode !== 'room') exitBoardFocus();
   else enterBoardFocus();
 }));
 
-document.addEventListener('fullscreenchange', () => {
-  if (!document.fullscreenElement && document.body.classList.contains('board-focus')) {
+function syncBoardFullscreen() {
+  if (boardFocusMode === 'native' && fullscreenElement() !== document.documentElement) {
     void exitBoardFocus();
   }
+}
+document.addEventListener('fullscreenchange', syncBoardFullscreen);
+document.addEventListener('webkitfullscreenchange', syncBoardFullscreen);
+window.addEventListener('pageshow', syncBoardFullscreen);
+document.addEventListener('pointerdown', () => {
+  if (boardNoticeTimer) boardFocusNotice(null);
 });
+window.visualViewport?.addEventListener('resize', () => rerenderBoardAfterViewportChange(120));
 
 window.addEventListener('orientationchange', () => rerenderBoardAfterViewportChange(180));
 window.addEventListener('resize', () => {
@@ -2676,7 +2767,7 @@ document.querySelectorAll('.lang-switch button').forEach(btn => {
   btn.addEventListener('click', () => applyLang(btn.dataset.langSet));
 });
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape' && !e.defaultPrevented && document.body.classList.contains('board-focus')) {
+  if (e.key === 'Escape' && !e.defaultPrevented && boardFocusMode !== 'room') {
     e.preventDefault();
     exitBoardFocus();
     return;

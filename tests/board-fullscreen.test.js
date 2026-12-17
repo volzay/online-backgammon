@@ -18,6 +18,10 @@ function deferred() {
 function harness(options = {}) {
   const classes = new Set();
   const documentEvents = new Map();
+  function dispatch(name, event) {
+    for (const listener of [...(documentEvents.get(name) || [])]) listener(event);
+  }
+  const notice = { hidden: true, textContent: '' };
   const calls = { requests: 0, exits: 0, locks: [], unlocks: 0, scroll: [] };
   let portrait = options.portrait !== false;
   const button = () => ({
@@ -38,22 +42,26 @@ function harness(options = {}) {
     documentElement: {},
     querySelector(selector) {
       return ({ '.mobile-board-toggle': entry, '.action-exit-focus': exit,
-        '.center': { scrollIntoView() {} } })[selector] || null;
+        '.center': { scrollIntoView() {} }, '[data-board-focus-notice]': notice })[selector] || null;
     },
     querySelectorAll: selector => selector === '[data-board-focus]' ? [entry, exit] : [],
-    addEventListener(name, fn) { documentEvents.set(name, fn); },
+    addEventListener(name, fn) {
+      if (!documentEvents.has(name)) documentEvents.set(name, new Set());
+      documentEvents.get(name).add(fn);
+    },
+    removeEventListener(name, fn) { documentEvents.get(name)?.delete(fn); },
   };
   if (options.native !== false) document.documentElement.requestFullscreen = async () => {
     calls.requests += 1;
     await options.request?.({ setPortrait: value => { portrait = value; } });
     document.fullscreenElement = document.documentElement;
-    documentEvents.get('fullscreenchange')?.();
+    dispatch('fullscreenchange');
   };
   document.exitFullscreen = async () => {
     calls.exits += 1;
     await options.exit?.();
     document.fullscreenElement = null;
-    documentEvents.get('fullscreenchange')?.();
+    dispatch('fullscreenchange');
   };
   const window = {
     screen: { orientation: {
@@ -61,18 +69,19 @@ function harness(options = {}) {
       async lock(value) { calls.locks.push(value); await options.lock?.(); },
       unlock() { calls.unlocks += 1; },
     } },
-    matchMedia: () => ({ matches: portrait }),
+    navigator: { userAgent: options.userAgent, standalone: options.standalone },
+    matchMedia: query => ({ matches: query === '(orientation: portrait)' ? portrait : !!options.installed }),
     innerWidth: 390, innerHeight: 844, scrollX: 0, scrollY: 240,
     scrollTo(x, y) { calls.scroll.push([x, y]); },
-    setTimeout() {}, addEventListener() {},
+    setTimeout() { return 1; }, addEventListener() {},
   };
   const context = vm.createContext({ window, document, LANG: 'ru',
     t: key => key, applyLang() {}, NarduApp: { applyLang() {} } });
   vm.runInContext(source, context, { filename: 'room-fullscreen.js' });
-  return { context, document, entry, exit, calls,
+  return { context, document, entry, exit, calls, notice, dispatch,
     active: () => classes.has('board-focus'),
-    nativeBack() { document.fullscreenElement = null; documentEvents.get('fullscreenchange')?.(); },
-    escape() { documentEvents.get('keydown')({ key: 'Escape', preventDefault() {} }); },
+    nativeBack() { document.fullscreenElement = null; dispatch('fullscreenchange'); },
+    escape() { dispatch('keydown', { key: 'Escape', preventDefault() {} }); },
   };
 }
 
@@ -185,6 +194,109 @@ test('rapid exit and re-entry share a pending native request without closing the
   assert.equal(h.calls.requests, 1);
   assert.equal(h.active(), true);
   assert.deepEqual(h.calls.locks, ['portrait']);
+  await h.context.exitBoardFocus();
+  assert.equal(h.active(), false);
+});
+
+test('the button waits for browser confirmation before it changes the layout', async () => {
+  const request = deferred();
+  const h = harness({ request: () => request.promise });
+  const entering = h.context.enterBoardFocus();
+  assert.equal(h.calls.requests, 1, 'request must run in the tap handler');
+  assert.equal(h.entry.attributes['aria-busy'], 'true');
+  assert.equal(h.entry.attributes['aria-pressed'], 'false');
+  assert.equal(h.active(), false);
+  request.resolve();
+  await entering;
+  assert.equal(h.entry.attributes['aria-busy'], 'false');
+  assert.equal(h.exit.attributes['aria-label'], 'mobile_fullscreen_exit');
+  assert.equal(h.notice.hidden, true);
+  assert.equal(h.active(), true);
+});
+
+test('a fulfilled request without a fullscreen element or a denied request uses in-tab mode', async () => {
+  for (const request of [async () => {}, async () => { throw new Error('denied'); }]) {
+    const h = harness();
+    h.document.documentElement.requestFullscreen = request;
+    await h.context.enterBoardFocus();
+    assert.equal(h.active(), true);
+    assert.equal(h.exit.attributes['aria-label'], 'mobile_board_exit');
+    assert.equal(h.notice.textContent, 'mobile_board_in_tab');
+    assert.deepEqual(h.calls.locks, []);
+    h.dispatch('fullscreenchange');
+    assert.equal(h.active(), true);
+    await h.context.exitBoardFocus();
+    assert.equal(h.notice.hidden, true);
+    assert.equal(h.calls.exits, 0);
+  }
+});
+
+test('an iPhone tab explains Home Screen launch and standalone play needs no notice', async () => {
+  for (const setup of [{}, { standalone: true }, { installed: true }]) {
+    const h = harness({ userAgent: 'iPhone', ...setup });
+    h.document.fullscreenEnabled = false;
+    await h.context.enterBoardFocus();
+    assert.equal(h.calls.requests, 0);
+    assert.equal(h.active(), true);
+    assert.equal(h.notice.textContent, setup.standalone || setup.installed ? '' : 'mobile_home_screen');
+    await h.context.exitBoardFocus();
+    assert.equal(h.notice.hidden, true);
+    assert.equal(h.active(), false);
+  }
+});
+
+test('an existing fullscreen element is left alone on board exit', async () => {
+  const h = harness();
+  const video = {};
+  h.document.fullscreenElement = video;
+  await h.context.enterBoardFocus();
+  await h.context.exitBoardFocus();
+  assert.equal(h.calls.requests, 0);
+  assert.equal(h.calls.exits, 0);
+  assert.equal(h.document.fullscreenElement, video);
+});
+
+test('event-only WebKit entry and system exit use the confirmed element', async () => {
+  const h = harness({ native: false });
+  const doc = h.document;
+  doc.documentElement.webkitRequestFullscreen = () => {};
+  doc.webkitExitFullscreen = () => {};
+  const entering = h.context.enterBoardFocus();
+  assert.equal(h.active(), false);
+  doc.webkitFullscreenElement = doc.documentElement;
+  h.dispatch('webkitfullscreenchange');
+  await entering;
+  assert.equal(h.active(), true);
+  assert.equal(h.notice.hidden, true);
+  assert.equal(h.exit.attributes['aria-label'], 'mobile_fullscreen_exit');
+  doc.webkitFullscreenElement = null;
+  h.dispatch('webkitfullscreenchange');
+  assert.equal(h.active(), false);
+  assert.deepEqual(h.calls.scroll, [[0, 240]]);
+});
+
+test('an exit rejection keeps the exit control usable until the browser releases the screen', async () => {
+  const h = harness({ exit: () => Promise.reject(new Error('still fullscreen')) });
+  await h.context.enterBoardFocus();
+  await h.context.exitBoardFocus();
+  assert.equal(h.active(), true);
+  assert.equal(h.notice.textContent, 'mobile_fullscreen_exit_failed');
+  h.nativeBack();
+  assert.equal(h.active(), false);
+  assert.equal(h.notice.hidden, true);
+  assert.deepEqual(h.calls.scroll, [[0, 240]]);
+});
+
+test('WebKit error falls back to the room and a tap clears the notice without exiting', async () => {
+  const h = harness({ native: false });
+  h.document.documentElement.webkitRequestFullscreen = () => h.dispatch('webkitfullscreenerror');
+  h.document.webkitExitFullscreen = () => assert.fail('denied webkit request must not be exited');
+  await h.context.enterBoardFocus();
+  assert.equal(h.notice.textContent, 'mobile_board_in_tab');
+  assert.equal(h.exit.attributes['aria-busy'], 'false');
+  h.dispatch('pointerdown');
+  assert.equal(h.notice.hidden, true);
+  assert.equal(h.active(), true);
   await h.context.exitBoardFocus();
   assert.equal(h.active(), false);
 });
