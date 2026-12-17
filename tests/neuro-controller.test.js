@@ -88,7 +88,7 @@ function harness({ model = true, localStorage = storage(), difficulty = 'hard-ne
   controller.init({ mode: 'bot', roomCode: 'NEUR-TEST', variant, difficulty,
     opponent: 'Бот сложный 1500', opponentRating: 1500, skipAutoStart: true });
   function setRolled(dice = [2, 4]) {
-    const state = window.NarduGame.initialState('long'); state.turn = 'dark'; state.phase = 'roll';
+    const state = window.NarduGame.initialState(variant); state.turn = 'dark'; state.phase = 'roll';
     window.NarduGame.applyRoll(state, dice);
     Object.assign(controller.getState(), state); controller.getState().botDifficulty = difficulty;
     controller.__neuroTest.validateNeuralBotAvailability();
@@ -113,6 +113,24 @@ test('controller keeps hard-neuro identity despite an old hard name and 1500 rat
   assert.equal(status.opponentRating, 1500); assert.equal(h.calls.experience, 2);
   for (const value of ['hard-neuro', 'Сложный бот-нейро', 'Hard neural bot', 'Бот-нейро', 'Neural bot']) {
     assert.equal(h.controller.resolveBotDifficulty(value, 'hard', 1500), 'hard-neuro');
+  }
+});
+
+test('short and long bots use the board animation speed and the same pause for ordinary rolls and doubles', async () => {
+  for (const variant of ['short', 'long']) {
+    for (const dice of [[2, 4], [4, 4, 4, 4]]) {
+      const h = harness({ variant, difficulty: 'hard', model: false });
+      const state = h.setRolled(dice);
+      const offset = h.calls.timerDelays.length;
+      h.api.playBotTurn();
+      await h.finishTurn();
+
+      assert.equal(h.calls.animations.length, dice.length, variant);
+      assert.ok(h.calls.animations.every(move => move.durationMs === undefined), 'use the board speed setting');
+      assert.equal(h.calls.timerDelays.slice(offset).filter(ms => ms === 120).length, dice.length);
+      assert.equal(state.turn, 'white');
+      assert.equal(h.api.status().botTurnActive, false);
+    }
   }
 });
 
