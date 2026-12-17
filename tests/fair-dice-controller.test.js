@@ -265,7 +265,7 @@ test('opening dice wait until the server can freeze the experience for this roun
 
 test('healthy roll and bot scheduling use short fixed pauses independent of archived game length', () => {
   const source = ['function scheduleAutoRoll(', 'function scheduleOpeningRoll(',
-    'function ensureAutoProgress(', 'function finishTurnRollAnimation('].map(extractFunction).join('\n');
+    'function scheduleBotTurn(', 'function ensureAutoProgress(', 'function finishTurnRollAnimation('].map(extractFunction).join('\n');
   for (const historyLength of [0, 1200]) {
     const scheduled = [];
     const context = { state: { phase: 'roll', turn: 'dark', history: Array(historyLength).fill({}) },
@@ -274,7 +274,7 @@ test('healthy roll and bot scheduling use short fixed pauses independent of arch
       isRolling: false, isAnimating: false, isChainingMove: false, autoRollTimer: null,
       isMyTurn: () => false, isRemoteHost: () => true, render() {}, onGameOver() {},
       autoRoll() {}, openingRoll() {}, playBotTurn() {}, maybeScheduleAutoEndTurn() {},
-      scheduleBotTurn(ms) { scheduled.push({ callback: () => {}, ms }); },
+      botTurnTimer: null, botTurnScheduledAt: 0,
       scheduleOpeningTurnRoll() {}, persistRoomSnapshot() {}, console,
       schedule(callback, ms) { scheduled.push({ callback, ms }); return scheduled.length; } };
     Object.assign(context, { cubeBusy: false, cubeRollChoiceRequired: () => false });
@@ -290,13 +290,17 @@ test('healthy roll and bot scheduling use short fixed pauses independent of arch
     context.state.phase = 'move';
     context.ensureAutoProgress();
     assert.equal(scheduled.at(-1).ms, 200);
+    scheduled.at(-1).callback();
     context.ensureAutoProgress(0);
     assert.equal(scheduled.at(-1).ms, 120, 'explicit urgent resume still has a safe minimum');
+    scheduled.at(-1).callback();
     context.finishTurnRollAnimation('dark');
     assert.equal(scheduled.at(-1).ms, 180, 'bot starts only after completed dice animation');
-    context.variant='short';
+    scheduled.at(-1).callback();
+    context.variant = 'short';
     context.finishTurnRollAnimation('dark');
-    assert.equal(scheduled.at(-1).ms,60,'hard short bot has the reduced post-animation delay');
+    assert.equal(scheduled.at(-1).ms, 180, 'short and long bots wait equally after the dice settle');
+    scheduled.at(-1).callback();
     const before = scheduled.length;
     for (const blocked of ['isRolling', 'isAnimating', 'isChainingMove', 'botAnalysisRestorePending']) {
       context[blocked] = true;

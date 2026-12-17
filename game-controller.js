@@ -4403,7 +4403,7 @@ window.NarduController = (function () {
       return;
     }
     if (state.turn === rollingTurn && mode === 'bot' && !isMyTurn()) {
-      scheduleBotTurn(variant === 'short' && botDifficulty === 'hard' ? 60 : 180);
+      scheduleBotTurn();
     } else {
       maybeScheduleAutoEndTurn();
     }
@@ -6663,7 +6663,7 @@ window.NarduController = (function () {
               onGameOver();
               return;
             }
-            schedule(step, variant === 'short' && botDifficulty === 'hard' ? 40 : 120);
+            schedule(step, 120);
           });
         }
         step();
@@ -6696,8 +6696,6 @@ window.NarduController = (function () {
       color: state.turn,
       destinationCount: landingStackSize(to, state.turn),
       movingChecker: options.movingChecker,
-      ...(mode === 'bot' && variant === 'short' && botDifficulty === 'hard' && !isMyTurn()
-        ? { durationMs: 260 } : {}),
     }), CHECKER_VISUAL_TIMEOUT_MS, 'Checker animation').then(() => {
       if (generation !== botAnalysisStartupGeneration) return;
       isAnimating = false;
