@@ -2190,6 +2190,7 @@ const I18N = {
     mobile_board_exit: "Свернуть поле",
     mobile_fullscreen_exit: "Выйти из полноэкранного режима",
     mobile_board_in_tab: "Полный экран недоступен во вкладке.",
+    mobile_safari_toolbar: "Меню страницы → «Скрыть панель инструментов»",
     mobile_home_screen: "Чтобы скрыть панели, добавьте игру на экран «Домой».",
     mobile_fullscreen_exit_failed: "Не удалось выйти. Нажмите ещё раз.",
     refresh: "Обновить",
@@ -2325,6 +2326,7 @@ const I18N = {
     mobile_board_exit: "Exit board view",
     mobile_fullscreen_exit: "Exit full screen",
     mobile_board_in_tab: "Full screen is unavailable in this tab.",
+    mobile_safari_toolbar: "Page Menu → Hide Toolbar",
     mobile_home_screen: "To hide the bars, add to Home Screen.",
     mobile_fullscreen_exit_failed: "Could not exit full screen. Tap again.",
     refresh: "Refresh",
@@ -2670,6 +2672,42 @@ function leaveBoardFullscreen() {
   }
 }
 
+// Compare the largest board that fits with a player row and with side columns.
+// ResizeObserver reports the content box after the browser's safe insets.
+function focusPlayersAbove(width, height, rail, gap, controls, row, column) {
+  const withRow = (height - controls - row) * 13 / 6;
+  const withColumns = width - 2 * (rail + 2 * gap + column);
+  return withRow >= withColumns;
+}
+
+let focusLayoutObserver;
+function syncFocusHeight() {
+  const body = document.body;
+  if (!body.classList.contains('board-focus') || !body.classList.contains('centered-room')) return;
+  const viewport = window.visualViewport;
+  // Respect pinch zoom. Only use a measured height for an unzoomed viewport.
+  if (viewport?.scale === 1 && viewport.height > 0) {
+    body.style.setProperty('--focus-height', viewport.height + 'px');
+  }
+}
+
+function observeFocusLayout() {
+  syncFocusHeight();
+  const app = document.querySelector('.centered-room .app');
+  if (!app || !window.ResizeObserver) return;
+  focusLayoutObserver = new window.ResizeObserver(([entry]) => {
+    if (!document.body.classList.contains('board-focus')) return;
+    const style = window.getComputedStyle(app);
+    const px = key => parseFloat(style.getPropertyValue(key));
+    const { width, height } = entry.contentRect;
+    const row = px('--focus-row');
+    const above = row > 0 && focusPlayersAbove(width, height,
+      px('--rail'), px('--gutter'), px('--action-h'), row, px('--focus-column'));
+    document.body.classList.toggle('focus-players-above', above);
+  });
+  focusLayoutObserver.observe(app);
+}
+
 async function enterBoardFocus() {
   if (boardFocusMode !== 'room') return;
   const generation = ++boardFocusGeneration;
@@ -2704,10 +2742,14 @@ async function enterBoardFocus() {
   document.body.classList.add('board-focus');
   paintBoardFocusButton();
   document.querySelector('.action-exit-focus')?.focus({ preventScroll: true });
-  document.querySelector('.center')?.scrollIntoView({ block: 'start', inline: 'nearest' });
+  if (document.body.classList.contains('centered-room')) observeFocusLayout();
+  else document.querySelector('.center')?.scrollIntoView({ block: 'start', inline: 'nearest' });
   if (boardFocusMode === 'expanded') {
-    const applePhone = /iPhone|iPod/.test(window.navigator?.userAgent || '');
-    boardFocusNotice(applePhone ? 'mobile_home_screen' : 'mobile_board_in_tab');
+    const ua = window.navigator?.userAgent || '';
+    const applePhone = /iPhone|iPod/.test(ua);
+    const safari = applePhone && /Version\/.*Safari\//.test(ua) && !/CriOS|FxiOS|EdgiOS/.test(ua);
+    const hint = safari && window.innerWidth > window.innerHeight ? 'mobile_safari_toolbar' : 'mobile_home_screen';
+    boardFocusNotice(applePhone ? hint : 'mobile_board_in_tab');
   }
   rerenderBoardAfterViewportChange(40);
   if (native && preservePortrait) await lockPortraitOrientation(generation);
@@ -2731,6 +2773,10 @@ async function exitBoardFocus() {
   if (boardFocusMode === 'native') unlockOrientation();
   boardFocusMode = 'room';
   boardFocusNotice(null);
+  focusLayoutObserver?.disconnect();
+  focusLayoutObserver = null;
+  document.body.style?.removeProperty('--focus-height');
+  document.body.classList.remove('focus-players-above');
   document.body.classList.remove('board-focus');
   paintBoardFocusButton();
   document.querySelector('.mobile-board-toggle')?.focus({ preventScroll: true });
@@ -2754,12 +2800,13 @@ window.addEventListener('pageshow', syncBoardFullscreen);
 document.addEventListener('pointerdown', () => {
   if (boardNoticeTimer) boardFocusNotice(null);
 });
-window.visualViewport?.addEventListener('resize', () => rerenderBoardAfterViewportChange(120));
-
-window.addEventListener('orientationchange', () => rerenderBoardAfterViewportChange(180));
-window.addEventListener('resize', () => {
+function onRoomViewportResize() {
+  syncFocusHeight();
   rerenderBoardAfterViewportChange(120);
-});
+}
+window.visualViewport?.addEventListener('resize', onRoomViewportResize);
+window.addEventListener('resize', onRoomViewportResize);
+window.addEventListener('orientationchange', () => rerenderBoardAfterViewportChange(180));
 
 applyLang(LANG);
 

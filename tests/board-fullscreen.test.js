@@ -38,11 +38,12 @@ function harness(options = {}) {
     body: { classList: {
       add: key => classes.add(key), remove: key => classes.delete(key),
       contains: key => classes.has(key),
+      toggle(key, on) { if (on) classes.add(key); else classes.delete(key); },
     } },
     documentElement: {},
     querySelector(selector) {
       return ({ '.mobile-board-toggle': entry, '.action-exit-focus': exit,
-        '.center': { scrollIntoView() {} }, '[data-board-focus-notice]': notice })[selector] || null;
+        '.centered-room .app': options.app, '.center': { scrollIntoView() {} }, '[data-board-focus-notice]': notice })[selector] || null;
     },
     querySelectorAll: selector => selector === '[data-board-focus]' ? [entry, exit] : [],
     addEventListener(name, fn) {
@@ -71,6 +72,7 @@ function harness(options = {}) {
     } },
     navigator: { userAgent: options.userAgent, standalone: options.standalone },
     matchMedia: query => ({ matches: query === '(orientation: portrait)' ? portrait : !!options.installed }),
+    visualViewport: options.viewport,
     innerWidth: 390, innerHeight: 844, scrollX: 0, scrollY: 240,
     scrollTo(x, y) { calls.scroll.push([x, y]); },
     setTimeout() { return 1; }, addEventListener() {},
@@ -299,4 +301,64 @@ test('WebKit error falls back to the room and a tap clears the notice without ex
   assert.equal(h.active(), true);
   await h.context.exitBoardFocus();
   assert.equal(h.active(), false);
+});
+
+test('landscape focus compares board widths inside the safe area on each resize', async () => {
+  let resize, measure, disconnected = false;
+  const viewport = { height: 282, scale: 1, addEventListener(name, fn) { if (name === 'resize') resize = fn; } };
+  const app = {};
+  const h = harness({ native: false, portrait: false, app, viewport });
+  const body = h.document.body;
+  body.classList.add('centered-room');
+  const style = new Map();
+  body.style = { setProperty: style.set.bind(style), removeProperty: style.delete.bind(style) };
+  Object.assign(h.context.window, {
+    innerWidth: 852, innerHeight: 393,
+    getComputedStyle: () => ({ getPropertyValue: name => ({
+      '--focus-row': '24px', '--focus-column': '42px', '--rail': '34px',
+      '--gutter': '3px', '--action-h': '44px',
+    })[name] }),
+    ResizeObserver: class {
+      constructor(fn) { measure = (width, height) => fn([{ contentRect: { width, height } }]); }
+      observe(target) { assert.equal(target, app); }
+      disconnect() { disconnected = true; }
+    },
+  });
+  const above = () => body.classList.contains('focus-players-above');
+  await h.context.enterBoardFocus();
+  assert.equal(style.get('--focus-height'), '282px');
+  measure(734, 261);
+  assert.equal(above(), false, 'short viewport needs the full board height');
+  viewport.height = 370;
+  resize();
+  assert.equal(style.get('--focus-height'), '370px');
+  measure(734, 348);
+  assert.equal(above(), true, '852 × 370 with 59px insets leaves too little room for side columns');
+  measure(836, 348);
+  assert.equal(above(), false, 'only the side insets changed');
+  measure(734, 348);
+  viewport.scale = 2;
+  viewport.height = 185;
+  resize();
+  assert.equal(style.get('--focus-height'), '370px', 'pinching must not shrink the board');
+  await h.context.exitBoardFocus();
+  assert.equal(disconnected, true);
+  assert.equal(above(), false);
+  assert.equal(style.has('--focus-height'), false);
+  measure(734, 348);
+  assert.equal(above(), false);
+});
+
+test('the Safari toolbar hint is specific to landscape Safari tabs on iPhone', async () => {
+  for (const [userAgent, hint] of [
+    ['iPhone Version/18.0 Mobile/15E148 Safari/604.1', 'mobile_safari_toolbar'],
+    ['iPhone CriOS/132.0 Mobile/15E148 Safari/604.1', 'mobile_home_screen'],
+  ]) {
+    const h = harness({ native: false, portrait: false, userAgent });
+    Object.assign(h.context.window, { innerWidth: 852, innerHeight: 282 });
+    await h.context.enterBoardFocus();
+    assert.equal(h.notice.textContent, hint);
+    await h.context.exitBoardFocus();
+    assert.equal(h.notice.hidden, true);
+  }
 });
