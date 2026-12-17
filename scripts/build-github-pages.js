@@ -30,6 +30,7 @@ const STATIC_FILES = [
   "verify-game.html",
   "styles.css",
   "onboarding.css",
+  "room.css",
   "lobby.css",
   "lobby-long.webp",
   "lobby-short.webp",

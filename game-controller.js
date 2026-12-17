@@ -26,6 +26,7 @@ window.NarduController = (function () {
   let botDifficulty = 'easy';
   let variant = 'long';
   let pending = null;            /* { from } — currently selected source point */
+  let movePreview = null;        /* UI only, scoped to a single board position */
   let isAnimating = false;
   let isRolling = false;
   let fairDiceError = '';
@@ -246,6 +247,9 @@ window.NarduController = (function () {
       turn_your_roll: 'Ваш ход: бросаем кубики',
       turn_your_manual_roll: 'Ваш ход: нажмите «Бросить кубики»',
       turn_choose_move: 'Ваш ход: выберите шашку',
+      turn_choose_point: 'Выберите пункт',
+      turn_point_or_tray: 'Выберите пункт или лоток',
+      turn_tap_tray: 'Нажмите на лоток',
       turn_use_more_dice: 'На этом броске нужно сделать {count} хода. Например, {moves}.',
       turn_no_moves: 'Доступных ходов нет',
       turn_other: 'Ходит {name}',
@@ -362,6 +366,9 @@ window.NarduController = (function () {
       turn_your_roll: 'Your turn: rolling dice',
       turn_your_manual_roll: 'Your turn: press “Roll dice”',
       turn_choose_move: 'Your turn: choose a checker',
+      turn_choose_point: 'Choose a point',
+      turn_point_or_tray: 'Choose a point or the tray',
+      turn_tap_tray: 'Tap the tray',
       turn_use_more_dice: 'You must play {count} moves on this roll. Try {moves}.',
       turn_no_moves: 'No available moves',
       turn_other: '{name} is moving',
@@ -1877,6 +1884,17 @@ window.NarduController = (function () {
     if (practiceMode) renderPracticeControls();
   }
 
+  // The position, dice and signed history do not change when choosing a
+  // checker. Keep the original checker nodes, including the drag source.
+  function renderSelection() {
+    clearStaleDragClones();
+    onRender?.({ selectionOnly: true });
+    renderTurnStatus();
+    renderBearTargets();
+    renderBearButton();
+    if (practiceMode) renderPracticeControls();
+  }
+
   function clearStaleDragClones() {
     if (dragState) return;
     removeDragClones();
@@ -2715,16 +2733,21 @@ window.NarduController = (function () {
     const visualBusy = isRolling || isAnimating || isChainingMove;
     const interruptible = window.NarduCube?.uses(state) && !manualRollMode();
     if (mode !== 'remote' || !remoteCode || state.phase === 'waiting' || (!options.force && visualBusy && !interruptible)) return;
+    const knownVersion = !options.force && remoteVersion > 0 ? remoteVersion : undefined;
     try {
       if (window.NarduRooms?.configured?.()) {
-        const data = await window.NarduRooms.getGameState(remoteCode);
+        const data = await window.NarduRooms.getGameState(remoteCode, {
+          knownVersion,
+          rematchStartedAt: state.phase === 'over' && state.winner ? state.startedAt : undefined,
+        });
         if (data.state && Number.isFinite(data.version) && data.version > remoteVersion
           && (!visualBusy || options.force || data.state.winner
             || JSON.stringify(data.state.cube) !== JSON.stringify(state.cube))) applyRemoteState(data.state, data.version);
         receiveRemoteRematch(data.rematchControl);
         return;
       }
-      const response = await fetch(`/api/rooms/${encodeURIComponent(remoteCode)}/game`, {
+      const query = knownVersion ? `?knownVersion=${knownVersion}` : '';
+      const response = await fetch(`/api/rooms/${encodeURIComponent(remoteCode)}/game${query}`, {
         headers: window.NarduApp?.guestRequestHeaders?.() || {},
       });
       const data = await response.json().catch(() => ({}));
@@ -3136,7 +3159,7 @@ window.NarduController = (function () {
 
     if (state.dice.length === 0) {
       if (!practiceMode) addDiceMessage(row, tr('dice_done'));
-    } else if (!NarduGame.hasAnyMoves(state)) {
+    } else if (!hasCurrentMoves()) {
       addDiceMessage(row, tr('dice_no_moves'));
     }
   }
@@ -3287,10 +3310,26 @@ window.NarduController = (function () {
       return { text: tr(manualRollMode() && !isRolling ? 'turn_your_manual_roll' : 'turn_your_roll'), tone: 'active' };
     }
     if (practiceMode && canConfirmPracticeTurn()) return { text: tr('practice_confirm'), tone: 'active' };
-    if (state.phase === 'move' && !NarduGame.hasAnyMoves(state)) {
+    if (state.phase === 'move' && !hasCurrentMoves()) {
       return { text: tr('turn_no_moves'), tone: 'waiting' };
     }
     return { text: tr('turn_choose_move'), tone: 'active' };
+  }
+
+  function renderTurnStatus() {
+    const status = currentTurnStatus();
+    const selection = status.tone === 'active' && state.phase === 'move' && !isRolling ? pending : null;
+    const example = selection?.diceUsageHint;
+    if (example) {
+      status.text = tr('turn_use_more_dice', {
+        count: example.length,
+        moves: example.map(move => `${move.from}→${move.bearOff ? tr('borne_off') : move.to} (${move.die})`).join(', '),
+      });
+    } else if (selection) {
+      const tray = selectedBearOffAction();
+      status.text = tr(!tray ? 'turn_choose_point' : state.hints.length ? 'turn_point_or_tray' : 'turn_tap_tray');
+    }
+    paintTurnStatus(status.text, status.tone);
   }
 
   function renderTurn() {
@@ -3299,17 +3338,7 @@ window.NarduController = (function () {
 
     const opponentColor = playerColor === 'white' ? 'dark' : 'white';
     paintPlayerSideLabels(opponentColor);
-
-    const status = currentTurnStatus();
-    const example = status.tone === 'active' && state.phase === 'move' && !isRolling
-      ? pending?.diceUsageHint : null;
-    if (example) {
-      status.text = tr('turn_use_more_dice', {
-        count: example.length,
-        moves: example.map(move => `${move.from}→${move.bearOff ? tr('borne_off') : move.to} (${move.die})`).join(', '),
-      });
-    }
-    paintTurnStatus(status.text, status.tone);
+    renderTurnStatus();
 
     if (state.turn !== 'white' && state.turn !== 'dark') return;
 
@@ -3503,7 +3532,7 @@ window.NarduController = (function () {
   function renderHistory() {
     const list = document.getElementById('history-list') || document.querySelector('.history');
     if (!list) return;
-    window.NarduVerifyUI?.setGameContext(list.parentElement, state);
+    window.NarduVerifyUI?.setGameContext(document.getElementById('room-verify') || list.parentElement, state);
     const items = state.history || [];
     const contextKey = JSON.stringify([lang(), sideName('white'), sideName('dark'), turnName('white'), turnName('dark'),
       remoteCode || state.roomCode, state.variant, state.startedAt, state.gameId, state.fairDiceGameId,
@@ -4485,7 +4514,7 @@ window.NarduController = (function () {
   function canConfirmPracticeTurn() {
     return practiceMode && !practiceBearOff && state?.phase === 'move' && !state.winner && isMyTurn()
       && !isRolling && !isAnimating && !isChainingMove
-      && (state.dice.length === 0 || !NarduGame.hasAnyMoves(state));
+      && (state.dice.length === 0 || !hasCurrentMoves());
   }
 
   function practiceGuidePaused() {
@@ -4678,9 +4707,8 @@ window.NarduController = (function () {
 
     if (pending) {
       if (pending.from === point) {
-        pending = null;
-        state.selected = null; state.hints = []; state.fullHints = [];
-        render();
+        clearSelection();
+        renderSelection();
         return;
       }
       const action = moveActionForPoint(pending.from, point);
@@ -4709,25 +4737,54 @@ window.NarduController = (function () {
       if (targets.dests.length || targets.fullDests.length) setSelection(point, targets);
       else if (showDiceUsageHint(point)) return;
     }
-    render();
+    renderSelection();
+  }
+
+  // Build just the UI choices and one hint example per source, then release
+  // the (potentially large) list of complete sequences. Recompute even for
+  // in-place rule changes, never for a different selection or clock tick.
+  // NarduGame.applyMove still validates every step against the live state.
+  function currentMovePreview() {
+    const key = rulePositionKey(state);
+    if (movePreview?.key === key) return movePreview;
+    const byFrom = new Map();
+    const sequences = NarduGame.bestMoveSequences(state, state.turn);
+    for (const sequence of sequences) {
+      const first = sequence[0];
+      if (!first) continue;
+      const { from, die, to, bearOff } = first;
+      if (!byFrom.has(from)) {
+        byFrom.set(from, { dests: [], fullDests: [], seen: new Set(), example: sequence });
+      }
+      const targets = byFrom.get(from);
+      if (!targets.dests.some(move => move.die === die && move.to === to)) {
+        targets.dests.push({ die, to, bearOff });
+      }
+      if (first.bearOff || sequence[1]?.from !== first.to) continue;
+      const moves = [first];
+      for (let i = 1; i < sequence.length && sequence[i].from === sequence[i - 1].to; i++) {
+        moves.push(sequence[i]);
+        addChainDestination(targets.fullDests, targets.seen, moves);
+        if (sequence[i].bearOff || sequence[i].to === 0) break;
+      }
+    }
+    movePreview = { key, byFrom, example: sequences[0] };
+    return movePreview;
+  }
+
+  function hasCurrentMoves() {
+    return currentMovePreview().byFrom.size > 0;
   }
 
   function selectableTargets(from) {
-    const dests = NarduGame.legalDestinations(state, from);
-    const fullDests = legalFullDestinations(from);
-    return {
-      dests,
-      fullDests,
-      hints: [...new Set([...dests, ...fullDests].map(d => d.to).filter(to => to > 0))],
-      fullHints: [...new Set(fullDests.map(d => d.to).filter(to => to > 0))],
-    };
+    return currentMovePreview().byFrom.get(from) || { dests: [], fullDests: [] };
   }
 
-  function setSelection(from, targets = selectableTargets(from)) {
+  function setSelection(from, { dests, fullDests } = selectableTargets(from)) {
     pending = { from };
     state.selected = from;
-    state.hints = targets.hints;
-    state.fullHints = targets.fullHints;
+    state.hints = [...new Set([...dests, ...fullDests].map(d => d.to).filter(to => to > 0))];
+    state.fullHints = [...new Set(fullDests.map(d => d.to).filter(to => to > 0))];
   }
 
   function clearSelection() {
@@ -4775,22 +4832,21 @@ window.NarduController = (function () {
   }
 
   function moveActionForPoint(from, point) {
-    return preferredMoveAction(
-      legalFullDestinations(from),
-      NarduGame.legalDestinations(state, from),
-      point,
-    );
+    const { fullDests, dests } = selectableTargets(from);
+    return preferredMoveAction(fullDests, dests, point);
   }
 
   function diceUsageAlternative(from, to) {
     if (variant !== 'long' || state.phase !== 'move' || state.dice.length < 2) return null;
-    const matches = move => move?.from === from && (to === undefined || move.to === to);
-    if (!NarduGame.legalNextMoves(state, state.turn).some(matches)) return null;
-    const sequences = NarduGame.bestMoveSequences(state, state.turn);
-    const first = sequences[0];
+    const preview = currentMovePreview();
+    const targets = preview.byFrom.get(from);
     // When only one die can be played, the separate high-die rule may apply.
-    if (!first || first.length < 2 || sequences.some(sequence => matches(sequence[0]))) return null;
-    return sequences.find(sequence => sequence[0]?.from === from) || first;
+    if (!preview.example || preview.example.length < 2) return null;
+    const matches = move => to === undefined || move.to === to;
+    if (targets?.dests.some(matches)) return null;
+    preview.nextMoves ??= NarduGame.legalNextMoves(state, state.turn);
+    if (!preview.nextMoves.some(move => move.from === from && matches(move))) return null;
+    return targets?.example || preview.example;
   }
 
   function showDiceUsageHint(from, to) {
@@ -4798,7 +4854,7 @@ window.NarduController = (function () {
     if (!example) return false;
     if (pending?.from !== from) setSelection(from);
     pending.diceUsageHint = example;
-    render();
+    renderSelection();
     return true;
   }
 
@@ -4809,28 +4865,6 @@ window.NarduController = (function () {
     if (sequence) return { type: 'sequence', dest: sequence };
     if (single) return { type: 'single', dest: single };
     return null;
-  }
-
-  function legalFullDestinations(from) {
-    if (!state?.dice || state.dice.length < 2) return [];
-    const results = [];
-    const seen = new Set();
-    NarduGame.bestMoveSequences(state, state.turn).forEach(sequence => {
-      if (sequence[0]?.from !== from) return;
-      const moves = [];
-      let currentFrom = from;
-      for (const move of sequence) {
-        if (move.from !== currentFrom) break;
-        moves.push(move);
-        if (move.bearOff || move.to === 0) {
-          if (moves.length >= 2) addChainDestination(results, seen, moves);
-          break;
-        }
-        currentFrom = move.to;
-        if (moves.length >= 2) addChainDestination(results, seen, moves);
-      }
-    });
-    return results;
   }
 
   function addChainDestination(results, seen, moves) {
@@ -4871,7 +4905,7 @@ window.NarduController = (function () {
     }
     const from = action.from;
     clearSelection();
-    render();
+    renderSelection();
     if (action.type === 'sequence') {
       doUserMoveSequence(from, action.dest.moves);
       return;
@@ -4889,12 +4923,14 @@ window.NarduController = (function () {
 
   function onPointerDown(e) {
     if (e.button !== undefined && e.button !== 0) return;
+    // Suppress the synthetic click following pointerup, never a new tap
+    // on an empty destination or a bear-off tray within that time window.
+    if (!dragState && e.isPrimary !== false) suppressClickUntil = 0;
     const pt = e.target.closest('[data-point]');
     const board = pt?.closest('.board');
     if (!pt || !board) return;
     const point = parseInt(pt.dataset.point, 10);
-    const targets = Number.isNaN(point) ? null : checkerDragTargets(point);
-    if (!targets) return;
+    if (Number.isNaN(point) || !checkerDragTargets(point)) return;
     const checker = pt.querySelector('.stack')?.lastElementChild;
     if (!checker) return;
 
@@ -4914,7 +4950,6 @@ window.NarduController = (function () {
       active: false,
       sourceClone: checker.cloneNode(true),
       sourceRect: checker.getBoundingClientRect(),
-      targets,
       clone: null,
       hiddenChecker: null,
       hoverEl: null,
@@ -4926,17 +4961,20 @@ window.NarduController = (function () {
     const distance = Math.hypot(e.clientX - dragState.startX, e.clientY - dragState.startY);
     if (!dragState.active && distance < 7) return;
     if (!dragState.active) startCheckerDrag(e);
-    if (!dragState.active) return;
+    if (!dragState?.active) return;
     e.preventDefault();
     moveDragClone(e.clientX, e.clientY);
     updateDragHover(e.clientX, e.clientY);
   }
 
   function startCheckerDrag(e) {
+    // The server can update the board between pointerdown and the first move.
+    const targets = checkerDragTargets(dragState.from);
+    if (!targets) { cleanupDrag(); return; }
     dragState.active = true;
     suppressClickUntil = Date.now() + 400;
-    setSelection(dragState.from, dragState.targets);
-    render();
+    setSelection(dragState.from, targets);
+    renderSelection();
     removeDragClones();
 
     const freshChecker = document.querySelector(`[data-point="${dragState.from}"] .stack`)?.lastElementChild;
@@ -5243,7 +5281,7 @@ window.NarduController = (function () {
     if (state.phase !== 'move' || state.winner) return;
     const canFinalizeTurn = isMyTurn() || (mode === 'remote' && !isMyTurn());
     if (!canFinalizeTurn) return;
-    if (state.dice.length > 0 && NarduGame.hasAnyMoves(state)) return;
+    if (state.dice.length > 0 && hasCurrentMoves()) return;
 
     autoEndTimer = schedule(() => {
       autoEndTimer = null;
@@ -5671,14 +5709,18 @@ window.NarduController = (function () {
     return state?.analysis?.neuralDecisions?.find(item => item.id === activeNeuralDecisionId) || null;
   }
 
-  function botRuleState(source) {
-    return JSON.parse(JSON.stringify({
+  function rulePositionKey(source) {
+    return JSON.stringify({
       variant: source.variant, points: source.points, bar: source.bar, off: source.off,
       phase: source.phase, turn: source.turn, winner: source.winner, dice: source.dice,
       rolled: source.rolled, firstMoveDone: source.firstMoveDone,
       headPlayedThisTurn: source.headPlayedThisTurn,
       turnMoves: source.turnMoves,
-    }));
+    });
+  }
+
+  function botRuleState(source) {
+    return JSON.parse(rulePositionKey(source));
   }
 
   function rememberNeuralDecision(planned, diagnostics) {

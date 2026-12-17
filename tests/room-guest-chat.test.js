@@ -14,6 +14,7 @@ const remote = '?mode=remote&room=TEST-ROOM';
 
 function room(user, query = remote, mobile = false) {
   const calls = [];
+  let tick;
   const element = () => ({
     hidden: true, value: '', handlers: {}, style: {}, classList: { toggle() {} },
     addEventListener(type, cb) { this.handlers[type] = cb; },
@@ -24,7 +25,7 @@ function room(user, query = remote, mobile = false) {
   const nodes = {};
   const get = id => (nodes[id] ??= element());
   const document = {
-    ...element(), getElementById: get, createDocumentFragment: element,
+    ...element(), hidden: false, getElementById: get, createDocumentFragment: element,
     querySelectorAll: s => s === '[data-room-tool]' ? [button] : [],
     querySelector: s => s === '[data-room-tool="chat"]' ? button : get(s),
   };
@@ -40,7 +41,8 @@ function room(user, query = remote, mobile = false) {
     window, document, URL, location: { href: 'https://example.test/room.html' + query },
     t: k => k, crypto: { randomUUID: () => 'msg' },
     sessionStorage: { getItem: () => null, setItem() {} },
-    setInterval() { calls.push('timer'); return 1; }, clearInterval() { calls.push('clear'); },
+    setInterval(callback, ms) { assert.equal(ms, 1200); tick = callback; calls.push('timer'); return 1; },
+    clearInterval() { tick = null; calls.push('clear'); },
     navigator: { mediaDevices: { async getUserMedia() { calls.push('mic'); throw Error('mock'); } } },
     NarduRooms: {
       async listChatMessages() { calls.push('read'); return { messages: [] }; },
@@ -48,7 +50,7 @@ function room(user, query = remote, mobile = false) {
     },
   });
   vm.runInContext(chat, context);
-  return { button, calls, context, get, window, changeUser: next => { user = next; } };
+  return { button, calls, context, get, window, tick: () => tick?.(), changeUser: next => { user = next; } };
 }
 
 async function attemptChat({ button, context, get }) {
@@ -65,7 +67,7 @@ async function attemptChat({ button, context, get }) {
 test('guests have no chat panel, polling, messages or microphone on mobile or desktop', async () => {
   assert.match(page, /data-room-tool="chat"[^>]+ hidden\b/);
   for (const [user, query] of [[guest, remote], [guest, '?mode=local'], [null, remote],
-    [player, remote + '&role=spectator'], [player, '?practice=1']]) {
+    [player, remote + '&role=spectator'], [player, '?practice=1'], [player, '?mode=bot&game=TEST-ROOM']]) {
     for (const mobile of [false, true]) {
       const session = room(user, query, mobile);
       await attemptChat(session);
@@ -108,4 +110,42 @@ test('changing to a guest in another tab shuts down chat and discards a pending 
   assert.equal(get('chat-input').value, '');
   assert.equal(get('chat-stream').cleared, true);
   assert.deepEqual(calls, ['read', 'timer', 'clear', 'stop']);
+});
+
+test('chat polls less often while closed or backgrounded and catches up immediately on return', async () => {
+  const { calls, tick, button, context, window, changeUser } = room(player);
+  const settle = () => new Promise(resolve => setImmediate(resolve));
+  const reads = () => calls.filter(value => value === 'read').length;
+  await settle();
+  tick(); tick();
+  assert.equal(reads(), 1);
+  tick();
+  assert.equal(reads(), 2);
+  await settle();
+  button.handlers.click();
+  assert.equal(reads(), 3);
+  await settle();
+  tick();
+  assert.equal(reads(), 4);
+  await settle();
+  context.document.hidden = true;
+  context.document.handlers.visibilitychange();
+  for (let n = 0; n < 9; n++) tick();
+  assert.equal(reads(), 4);
+  tick();
+  assert.equal(reads(), 5);
+  await settle();
+  context.document.hidden = false;
+  context.document.handlers.visibilitychange();
+  assert.equal(reads(), 6);
+  await settle();
+  window.handlers.online();
+  assert.equal(reads(), 7);
+  await settle();
+  changeUser(guest);
+  window.handlers.storage({ key: 'narduh-user' });
+  window.handlers.online();
+  context.document.handlers.visibilitychange();
+  tick();
+  assert.equal(reads(), 7);
 });

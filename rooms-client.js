@@ -1466,24 +1466,7 @@
     return data;
   }
 
-  async function getGameState(code, options = {}) {
-    const { signal, contextOnly = false } = options;
-    throwIfAborted(signal);
-    const normalizedCode = normalizeCode(code);
-    // A direct authoritative read supersedes any one-use context left by a
-    // preceding state acknowledgement.
-    fairDiceCommittedContexts.delete(normalizedCode);
-    if (!configured()) {
-      const ownerToken = botAnalysisOwnerToken(normalizedCode);
-      return apiJson(`/api/rooms/${encodeURIComponent(normalizedCode)}/game`, {
-        headers: ownerToken ? { 'X-Bot-Owner': ownerToken } : {},
-        signal,
-      });
-    }
-    const client = await supabase({ signal });
-    // Dice preparation needs fresh policy/epoch/variant, not the growing
-    // proof and analysis archive. Keep ordinary recovery reads complete.
-    const stateColumns = contextOnly ? 'variant' : 'game_state';
+  async function readGameRow(client, normalizedCode, stateColumns, signal) {
     let query = client
       .from("rooms")
       .select(`id,${stateColumns},game_version,status,fair_dice_required,fair_dice_game_id,fair_dice_protocol`)
@@ -1514,22 +1497,57 @@
     throwIfAborted(signal);
     if (error) throw supabaseError(error, "Could not load game state.");
     if (!data) throw roomError("Комната не найдена.", 404);
+    return data;
+  }
+
+  async function getGameState(code, options = {}) {
+    const { signal, contextOnly = false, knownVersion } = options;
+    throwIfAborted(signal);
+    const normalizedCode = normalizeCode(code);
+    // A direct authoritative read supersedes any one-use context left by a
+    // preceding state acknowledgement.
+    fairDiceCommittedContexts.delete(normalizedCode);
+    const conditional = !contextOnly && Number.isSafeInteger(knownVersion) && knownVersion > 0;
+    if (!configured()) {
+      const ownerToken = botAnalysisOwnerToken(normalizedCode);
+      const query = conditional ? `?knownVersion=${knownVersion}` : '';
+      return apiJson(`/api/rooms/${encodeURIComponent(normalizedCode)}/game${query}`, {
+        headers: ownerToken ? { 'X-Bot-Owner': ownerToken } : {},
+        signal,
+      });
+    }
+    const client = await supabase({ signal });
+    // Probe a visible, non-closed row. Filtering out the known version instead
+    // would make a closed/inaccessible room indistinguishable from an idle one.
+    // Recovery and first reads still fetch the complete snapshot in one trip.
+    let data = await readGameRow(client, normalizedCode, contextOnly || conditional ? 'variant' : 'game_state', signal);
+    const unchanged = conditional && Number(data.game_version) === knownVersion;
+    if (conditional && !unchanged) {
+      // Use the second read's version and policy: another move may have landed.
+      data = await readGameRow(client, normalizedCode, 'game_state', signal);
+    }
     roomIdCache.set(normalizedCode, data.id);
     fairDicePolicies.set(normalizedCode, {
       required: data.fair_dice_required === true, gameId: data.fair_dice_game_id,
       ...(typeof data.fair_dice_protocol === 'string' ? { protocol: data.fair_dice_protocol } : {}),
     });
-    if (!contextOnly && isNeuralBotState(data.game_state)) {
+    const state = contextOnly || unchanged ? null : data.game_state || null;
+    if (isNeuralBotState(state)) {
       const metadata = neuralBotMetadata(data.game_state);
       if (!metadata) throw roomError("Версия нейробота в сохранённой партии не поддерживается.", 409);
       neuralBotMetadataByRoom.set(normalizedCode, metadata);
     }
     let rematchControl;
-    if (!contextOnly && data.game_state?.mode === 'remote' && data.game_state?.phase === 'over' && data.game_state.winner) {
-      try { rematchControl = await rematchAction(normalizedCode, 'status', { startedAt: data.game_state.startedAt }); }
+    // Rematch metadata changes independently of the board version.
+    const startedAt = unchanged ? options.rematchStartedAt
+      : state?.mode === 'remote' && state.phase === 'over' && state.winner ? state.startedAt : null;
+    if (startedAt) {
+      try { rematchControl = await rematchAction(normalizedCode, 'status', { startedAt }); }
       catch { /* Board/result recovery remains available during a metadata retry. */ }
     }
-    return { ...(rematchControl ? { rematchControl } : {}), state: contextOnly ? null : data.game_state || null, version: Number(data.game_version || 0),
+    throwIfAborted(signal);
+    return { ...(rematchControl ? { rematchControl } : {}), state, version: Number(data.game_version || 0),
+      ...(unchanged ? { unchanged: true } : {}),
       ...(contextOnly ? { variant: data.variant } : {}),
       fairDice: fairDicePolicies.get(normalizedCode) || { required: false } };
   }
