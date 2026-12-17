@@ -2613,7 +2613,10 @@ function paintBoardFocusButton() {
 let boardResizeTimer;
 function rerenderBoardAfterViewportChange(delay = 80) {
   window.clearTimeout?.(boardResizeTimer);
-  boardResizeTimer = window.setTimeout(() => window.NarduController?.render?.(), delay);
+  boardResizeTimer = window.setTimeout(() => {
+    syncRoomViewportHeight();
+    window.NarduController?.render?.();
+  }, delay);
 }
 
 async function lockPortraitOrientation(generation) {
@@ -2672,40 +2675,14 @@ function leaveBoardFullscreen() {
   }
 }
 
-// Compare the largest board that fits with a player row and with side columns.
-// ResizeObserver reports the content box after the browser's safe insets.
-function focusPlayersAbove(width, height, rail, gap, controls, row, column) {
-  const withRow = (height - controls - row) * 13 / 6;
-  const withColumns = width - 2 * (rail + 2 * gap + column);
-  return withRow >= withColumns;
-}
-
-let focusLayoutObserver;
-function syncFocusHeight() {
+// On iPhone the toolbar can resize the visual viewport alone, even before
+// the player expands the board. Ignore the smaller viewport during pinch zoom.
+function syncRoomViewportHeight() {
   const body = document.body;
-  if (!body.classList.contains('board-focus') || !body.classList.contains('centered-room')) return;
+  if (!body.classList.contains('centered-room')) return;
   const viewport = window.visualViewport;
-  // Respect pinch zoom. Only use a measured height for an unzoomed viewport.
-  if (viewport?.scale === 1 && viewport.height > 0) {
-    body.style.setProperty('--focus-height', viewport.height + 'px');
-  }
-}
-
-function observeFocusLayout() {
-  syncFocusHeight();
-  const app = document.querySelector('.centered-room .app');
-  if (!app || !window.ResizeObserver) return;
-  focusLayoutObserver = new window.ResizeObserver(([entry]) => {
-    if (!document.body.classList.contains('board-focus')) return;
-    const style = window.getComputedStyle(app);
-    const px = key => parseFloat(style.getPropertyValue(key));
-    const { width, height } = entry.contentRect;
-    const row = px('--focus-row');
-    const above = row > 0 && focusPlayersAbove(width, height,
-      px('--rail'), px('--gutter'), px('--action-h'), row, px('--focus-column'));
-    document.body.classList.toggle('focus-players-above', above);
-  });
-  focusLayoutObserver.observe(app);
+  if (!viewport || Math.abs(viewport.scale - 1) > 0.01 || !(viewport.height > 0)) return;
+  body.style.setProperty('--room-viewport-height', viewport.height + 'px');
 }
 
 async function enterBoardFocus() {
@@ -2742,7 +2719,7 @@ async function enterBoardFocus() {
   document.body.classList.add('board-focus');
   paintBoardFocusButton();
   document.querySelector('.action-exit-focus')?.focus({ preventScroll: true });
-  if (document.body.classList.contains('centered-room')) observeFocusLayout();
+  if (document.body.classList.contains('centered-room')) syncRoomViewportHeight();
   else document.querySelector('.center')?.scrollIntoView({ block: 'start', inline: 'nearest' });
   if (boardFocusMode === 'expanded') {
     const ua = window.navigator?.userAgent || '';
@@ -2773,10 +2750,6 @@ async function exitBoardFocus() {
   if (boardFocusMode === 'native') unlockOrientation();
   boardFocusMode = 'room';
   boardFocusNotice(null);
-  focusLayoutObserver?.disconnect();
-  focusLayoutObserver = null;
-  document.body.style?.removeProperty('--focus-height');
-  document.body.classList.remove('focus-players-above');
   document.body.classList.remove('board-focus');
   paintBoardFocusButton();
   document.querySelector('.mobile-board-toggle')?.focus({ preventScroll: true });
@@ -2801,12 +2774,15 @@ document.addEventListener('pointerdown', () => {
   if (boardNoticeTimer) boardFocusNotice(null);
 });
 function onRoomViewportResize() {
-  syncFocusHeight();
+  syncRoomViewportHeight();
   rerenderBoardAfterViewportChange(120);
 }
+syncRoomViewportHeight();
 window.visualViewport?.addEventListener('resize', onRoomViewportResize);
+window.visualViewport?.addEventListener('scroll', syncRoomViewportHeight);
+window.addEventListener('pageshow', onRoomViewportResize);
 window.addEventListener('resize', onRoomViewportResize);
-window.addEventListener('orientationchange', () => rerenderBoardAfterViewportChange(180));
+window.addEventListener('orientationchange', onRoomViewportResize);
 
 applyLang(LANG);
 

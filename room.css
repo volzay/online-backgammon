@@ -705,8 +705,8 @@ html[data-board-style="wood"]:not([data-dark-checker="black"]) {
   .centered-room .layout .action-controls { gap: 2px; }
   .centered-room .layout .game-turn-status-dot { display: none; }
 }
-/* A landscape phone has room for a single header. Count the safe areas
-   once, including them in the width cap as well as in the actual padding. */
+/* Count safe insets once. The visible height can change without an
+   orientation change when the browser toolbar appears or disappears. */
 @media (max-height: 600px) and (orientation: landscape) {
   .centered-room {
     --room-pad: 3px;
@@ -718,13 +718,12 @@ html[data-board-style="wood"]:not([data-dark-checker="black"]) {
     --action-h: 52px;
     --header-buttons: 132px;
     --tools-w: 88px;
-    --field-h: calc(100dvh - var(--top-inset) - var(--bottom-inset) - var(--player-h) - var(--action-h));
+    --field-h: calc(var(--room-viewport-height, 100dvh) - var(--top-inset) - var(--bottom-inset) - var(--player-h) - var(--action-h));
     --field-w: calc(var(--field-h) * 13 / 6);
     --trays-w: calc(2 * (var(--rail) + var(--gutter)));
-    --players-w: 0px;
     --usable-w: calc(100dvw - var(--side-left) - var(--side-right));
     /* WebKit can retain the previous auto row height when the safe insets change. */
-    --board-row: min(var(--field-h), (var(--usable-w) - var(--trays-w) - var(--players-w)) * 6 / 13);
+    --board-row: min(var(--field-h), (var(--usable-w) - var(--trays-w)) * 6 / 13);
   }
   .centered-room:has([data-room-tool="chat"]:not([hidden])) { --tools-w: 132px; }
   .centered-room.board-focus {
@@ -733,7 +732,7 @@ html[data-board-style="wood"]:not([data-dark-checker="black"]) {
     --action-h: 44px;
   }
   body.centered-room .app {
-    max-width: calc(var(--field-w) + var(--trays-w) + var(--players-w) + var(--side-left) + var(--side-right));
+    max-width: calc(var(--field-w) + var(--trays-w) + var(--side-left) + var(--side-right));
     padding-inline: var(--side-left) var(--side-right);
   }
   .centered-room .app .topbar {
@@ -749,7 +748,7 @@ html[data-board-style="wood"]:not([data-dark-checker="black"]) {
   .centered-room .app .topbar :is(.brand, .game-heading, .crumbs) { display: none; }
   .centered-room .room-menu .room-toolbar {
     width: min(292px, 100vw - var(--side-left) - var(--side-right));
-    max-height: calc(100dvh - var(--top-inset) - var(--bottom-inset) - var(--player-h));
+    max-height: calc(var(--room-viewport-height, 100dvh) - var(--top-inset) - var(--bottom-inset) - var(--player-h));
   }
   .centered-room .app .layout {
     grid-template-areas: "opp opp opp" "bear-left board bear-right" "controls controls controls";
@@ -823,73 +822,35 @@ html[data-board-style="wood"]:not([data-dark-checker="black"]) {
   }
   .centered-room .game-heading [data-match-target] { display: none; }
 }
-/* Keep touch targets below the board. The app always spans the safe
-   viewport so moving players between rows and columns cannot resize it. */
+/* Keep players above the field and all touch controls below it. On a
+   very short screen only the board and trays need to narrow. */
 @media (max-height: 600px) and (orientation: landscape) and (min-width: 520px) {
-  body.centered-room.board-focus {
-    --focus-row: 24px;
-    --focus-column: 42px;
-    --player-h: var(--focus-row);
-    --players-w: 0px;
+  body.centered-room {
+    --player-h: 24px;
+    --action-h: 44px;
     --rail: 34px;
     --gutter: 3px;
-    --field-h: calc(var(--focus-height, 100dvh) - var(--top-inset) - var(--bottom-inset) - var(--player-h) - var(--action-h));
-  }
-  body.centered-room.board-focus, .centered-room.board-focus .app { height: var(--focus-height, 100dvh); }
-  body.centered-room.board-focus .app { max-width: none; }
-  .centered-room.board-focus .app .layout {
-    max-width: calc(var(--field-w) + var(--trays-w) + var(--players-w));
-    align-self: center;
-  }
-  .centered-room.board-focus .layout .left-col { margin-right: 0; }
-  .centered-room.board-focus .layout .player .av { width: 16px; height: 16px; }
-  .centered-room.board-focus .layout .room-links { grid-area: controls; justify-self: start; margin: 0; }
-  .centered-room.board-focus .layout .action-main { width: auto; margin: 0 0 0 var(--tools-w); }
-}
-/* Use the header's 44px for the controls below the board. Matching
-   player columns keep the field centered even when the chat is hidden. */
-@media (max-height: 600px) and (min-aspect-ratio: 23/10) and (min-width: 520px) {
-  .centered-room {
-    --player-h: 0px;
-    --action-h: 44px;
-    --player-w: clamp(60px, 8.5vw, 95px);
-    --players-w: calc(2 * (var(--player-w) + var(--gutter)));
-  }
-  body.centered-room.board-focus:not(.focus-players-above) {
-    --player-h: 0px;
-    --players-w: calc(2 * (var(--player-w) + var(--gutter)));
-    --remaining: calc(var(--usable-w) - var(--trays-w) - var(--field-w));
-    --player-w: clamp(var(--focus-column), var(--remaining) / 2 - var(--gutter), 95px);
-  }
-  .centered-room.board-focus .layout .player .stat-clock { display: none; }
-  .centered-room:not(.focus-players-above) .app .layout {
-    grid-template-columns: var(--player-w) var(--rail) minmax(0, 1fr) var(--rail) var(--player-w);
-    grid-template-areas:
-      "opp bear-left board bear-right me"
-      "controls controls controls controls controls";
-    grid-template-rows: var(--board-row) var(--action-h);
-  }
-  .centered-room:not(.focus-players-above) .layout .left-col { display: contents; }
-  .centered-room:not(.focus-players-above) .layout .player.dark { grid-area: opp; }
-  .centered-room:not(.focus-players-above) .layout .player.white { grid-area: me; }
-  .centered-room:not(.focus-players-above) .layout .player:is(.dark, .white) {
-    place-self: center;
-    width: 100%;
-    padding: 4px 0;
+    display: flex;
     flex-direction: column;
-    gap: 12px;
+    min-height: var(--room-viewport-height, 100dvh);
   }
-  .centered-room:not(.focus-players-above) .layout .player-row, .centered-room:not(.focus-players-above) .layout .player .player-stats {
-    flex-direction: column;
-    max-width: 100%;
+  body.centered-room.board-focus { height: var(--room-viewport-height, 100dvh); }
+  body.centered-room .app {
+    flex: none;
+    max-width: calc(max(720px, var(--field-w) + var(--trays-w)) + var(--side-left) + var(--side-right));
   }
-  .centered-room:not(.focus-players-above) .layout .player-row > div:last-child { max-width: 100%; }
-  .centered-room:not(.focus-players-above) .layout .player .av { width: 22px; height: 22px; }
-  .centered-room:not(.focus-players-above) .layout .player-stat:has([data-stat="towin"])::before { content: none; }
-  .centered-room:not(.focus-players-above) .layout .player .player-stat:has([data-stat="towin"]) { flex-direction: column; gap: 1px; }
-  .centered-room:not(.focus-players-above) .layout .player .pip-label { display: inline; font-size: 10px; }
-  .centered-room:not(.focus-players-above) .layout .player .player-stat { padding: 0; border: 0; }
-  .centered-room:not(.focus-players-above) .layout .player .stat-clock { width: 13px; height: 13px; }
+  .centered-room .app .layout {
+    grid-template-columns: 1fr calc(var(--board-row) * 13 / 6) 1fr;
+  }
+  .centered-room .layout .left-col {
+    margin: 0;
+    justify-self: center;
+    width: min(100%, max(440px, var(--field-w) + var(--trays-w)));
+  }
+  .centered-room .layout .player .av { width: 16px; height: 16px; }
+  .centered-room .layout .bear-track { width: var(--rail); justify-self: start; }
+  .centered-room .bear-off[data-view-color=white] > .bear-track.dark,
+  .centered-room .bear-off[data-view-color=dark] > .bear-track.white { justify-self: end; }
 
   .centered-room .app .topbar {
     position: absolute;
@@ -901,7 +862,7 @@ html[data-board-style="wood"]:not([data-dark-checker="black"]) {
   .centered-room .room-menu .room-toolbar {
     top: auto;
     bottom: 100%;
-    max-height: calc(100dvh - var(--top-inset) - var(--bottom-inset) - var(--action-h));
+    max-height: calc(var(--player-h) + var(--board-row));
   }
   .centered-room .layout .room-links { grid-area: controls; justify-self: start; margin: 0; }
   .centered-room .layout .action-main {

@@ -16,7 +16,7 @@ function deferred() {
 }
 
 function harness(options = {}) {
-  const classes = new Set();
+  const classes = new Set(options.centered ? ['centered-room'] : []);
   const documentEvents = new Map();
   function dispatch(name, event) {
     for (const listener of [...(documentEvents.get(name) || [])]) listener(event);
@@ -35,15 +35,14 @@ function harness(options = {}) {
   const exit = button();
   const document = {
     fullscreenElement: null,
-    body: { classList: {
+    body: { style: options.style, classList: {
       add: key => classes.add(key), remove: key => classes.delete(key),
       contains: key => classes.has(key),
-      toggle(key, on) { if (on) classes.add(key); else classes.delete(key); },
     } },
     documentElement: {},
     querySelector(selector) {
       return ({ '.mobile-board-toggle': entry, '.action-exit-focus': exit,
-        '.centered-room .app': options.app, '.center': { scrollIntoView() {} }, '[data-board-focus-notice]': notice })[selector] || null;
+        '.center': { scrollIntoView() {} }, '[data-board-focus-notice]': notice })[selector] || null;
     },
     querySelectorAll: selector => selector === '[data-board-focus]' ? [entry, exit] : [],
     addEventListener(name, fn) {
@@ -303,50 +302,36 @@ test('WebKit error falls back to the room and a tap clears the notice without ex
   assert.equal(h.active(), false);
 });
 
-test('landscape focus compares board widths inside the safe area on each resize', async () => {
-  let resize, measure, disconnected = false;
-  const viewport = { height: 282, scale: 1, addEventListener(name, fn) { if (name === 'resize') resize = fn; } };
-  const app = {};
-  const h = harness({ native: false, portrait: false, app, viewport });
-  const body = h.document.body;
-  body.classList.add('centered-room');
-  const style = new Map();
-  body.style = { setProperty: style.set.bind(style), removeProperty: style.delete.bind(style) };
-  Object.assign(h.context.window, {
-    innerWidth: 852, innerHeight: 393,
-    getComputedStyle: () => ({ getPropertyValue: name => ({
-      '--focus-row': '24px', '--focus-column': '42px', '--rail': '34px',
-      '--gutter': '3px', '--action-h': '44px',
-    })[name] }),
-    ResizeObserver: class {
-      constructor(fn) { measure = (width, height) => fn([{ contentRect: { width, height } }]); }
-      observe(target) { assert.equal(target, app); }
-      disconnect() { disconnected = true; }
-    },
-  });
-  const above = () => body.classList.contains('focus-players-above');
+test('hiding and restoring the toolbar resizes both the room and the expanded board', async () => {
+  const listeners = {};
+  const viewport = { height: 282, scale: 1, addEventListener(name, fn) { listeners[name] = fn; } };
+  const styles = new Map();
+  const h = harness({ native: false, portrait: false, centered: true, viewport,
+    style: { setProperty: styles.set.bind(styles) } });
+  Object.assign(h.context.window, { innerWidth: 852, innerHeight: 393 });
+  const height = () => styles.get('--room-viewport-height');
+  assert.equal(height(), '282px');
+  viewport.height = 367;
+  listeners.resize();
+  assert.equal(height(), '367px');
   await h.context.enterBoardFocus();
-  assert.equal(style.get('--focus-height'), '282px');
-  measure(734, 261);
-  assert.equal(above(), false, 'short viewport needs the full board height');
-  viewport.height = 370;
-  resize();
-  assert.equal(style.get('--focus-height'), '370px');
-  measure(734, 348);
-  assert.equal(above(), true, '852 × 370 with 59px insets leaves too little room for side columns');
-  measure(836, 348);
-  assert.equal(above(), false, 'only the side insets changed');
-  measure(734, 348);
+  assert.equal(height(), '367px');
+  viewport.height = 282;
+  listeners.resize();
+  assert.equal(height(), '282px');
   viewport.scale = 2;
-  viewport.height = 185;
-  resize();
-  assert.equal(style.get('--focus-height'), '370px', 'pinching must not shrink the board');
+  viewport.height = 141;
+  listeners.resize();
+  assert.equal(height(), '282px', 'pinching must not shrink the board');
+  viewport.scale = 1;
+  viewport.height = 367;
+  listeners.scroll();
+  assert.equal(height(), '367px');
   await h.context.exitBoardFocus();
-  assert.equal(disconnected, true);
-  assert.equal(above(), false);
-  assert.equal(style.has('--focus-height'), false);
-  measure(734, 348);
-  assert.equal(above(), false);
+  assert.equal(height(), '367px');
+  viewport.height = 282;
+  listeners.resize();
+  assert.equal(height(), '282px');
 });
 
 test('the Safari toolbar hint is specific to landscape Safari tabs on iPhone', async () => {
