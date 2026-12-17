@@ -22,22 +22,30 @@ window.NarduBoardEngine = (function () {
   let lastDiceHitAt = 0;
   let lastDiceDebug = null;
 
-  function diceScale() {
+  // Sample the playfield once per geometry update, outside the collision search.
+  let measuredScale = 1;
+
+  function diceScale(rect, bar) {
     const vw = window.innerWidth || 0;
     const vh = window.innerHeight || 0;
-    const compactLandscape = vw <= 940 && vh <= 560 && window.matchMedia?.('(orientation: landscape)')?.matches;
+    if (vw > vh && vh > 0 && vh <= 600) {
+      // Twelve point columns share the field outside the bar. Leave room for
+      // the tilted corners and the lower rim within a single checker diameter.
+      const checker = (rect.width - (bar.right - bar.left)) / 12;
+      return clamp(checker * 0.87, 18, DIE_SIZE) / DIE_SIZE;
+    }
     const boardFocus = document.body?.classList.contains('board-focus');
-    if (boardFocus || compactLandscape || vw <= 520) return 0.82;
+    if (boardFocus || vw <= 520) return 0.82;
     if (vw <= 760) return 0.90;
     return 1;
   }
 
   function currentDieSize() {
-    return Math.round(DIE_SIZE * diceScale());
+    return Math.round(DIE_SIZE * measuredScale);
   }
 
   function currentDiceGap() {
-    return Math.max(6, Math.round(DICE_GAP * diceScale()));
+    return Math.max(6, Math.round(DICE_GAP * measuredScale));
   }
 
   function diceGeometry() {
@@ -45,6 +53,7 @@ window.NarduBoardEngine = (function () {
     const rect = board?.getBoundingClientRect();
     const bar = board?.querySelector('.bar')?.getBoundingClientRect();
     if (!rect?.width || !rect.height || !bar) return null;
+    measuredScale = diceScale(rect, bar);
     return {
       width: rect.width,
       height: rect.height,
@@ -160,8 +169,9 @@ window.NarduBoardEngine = (function () {
     const token = opts.token || `${placementColor}:${opts.faces?.join(',') || opts.diceCount}`;
     const diceCount = opts.diceCount || opts.faces?.length || 2;
 
+    const geometry = diceGeometry();
     if (!placement || placementToken !== token || placement.dice?.length !== diceCount
-        || placement.geometryKey !== diceGeometry()?.key) {
+        || placement.geometryKey !== geometry?.key) {
       placement = pickDicePlacement(placementColor, diceCount);
       placementToken = token;
     }
@@ -1465,13 +1475,14 @@ window.NarduBoardEngine = (function () {
     const board = document.getElementById('board');
     const boardRect = board?.getBoundingClientRect();
     if (!boardRect) return [];
+    const padding = Math.min(12, Math.ceil(currentDieSize() / 3));
     return [...board.querySelectorAll('.chk')].map(el => {
       const r = el.getBoundingClientRect();
       return {
-        left: r.left - boardRect.left - 12,
-        right: r.right - boardRect.left + 12,
-        top: r.top - boardRect.top - 12,
-        bottom: r.bottom - boardRect.top + 12,
+        left: r.left - boardRect.left - padding,
+        right: r.right - boardRect.left + padding,
+        top: r.top - boardRect.top - padding,
+        bottom: r.bottom - boardRect.top + padding,
       };
     });
   }
