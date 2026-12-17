@@ -519,8 +519,16 @@
       create_account: 'Создать аккаунт',
       continue_guest: 'Продолжить как гость',
       or_continue: 'или продолжите через',
-      auth_register_eyebrow: 'создайте аккаунт',
-      auth_register_headline_html: 'Личный рейтинг <em>и история партий</em>, сезоны, друзья и приватные комнаты.',
+      register_title: 'Нарды онлайн',
+      register_creating: 'Создаём аккаунт…',
+      register_rating: 'Личный рейтинг',
+      register_friends: 'Приватные партии с друзьями',
+      register_nickname_ph: 'От 3 до 20 символов',
+      register_password_ph: 'Не менее 6 символов',
+      register_repeat_ph: 'Повторите пароль',
+      register_email: 'Email для восстановления',
+      register_optional: 'Необязательно',
+      register_agree: 'Я принимаю',
       auth_reg_bullet_name: 'Никнейм останется с вами навсегда',
       auth_reg_bullet_free: 'Бесплатно — и всегда без рекламы',
       auth_reg_bullet_import: 'Импорт прогресса с других платформ',
@@ -917,8 +925,16 @@
       create_account: 'Create account',
       continue_guest: 'Continue as guest',
       or_continue: 'or continue with',
-      auth_register_eyebrow: 'create an account',
-      auth_register_headline_html: 'Personal rating <em>and match history</em>, seasons, friends, and private rooms.',
+      register_title: 'Online backgammon',
+      register_creating: 'Creating account…',
+      register_rating: 'Personal rating',
+      register_friends: 'Private games with friends',
+      register_nickname_ph: '3 to 20 characters',
+      register_password_ph: 'At least 6 characters',
+      register_repeat_ph: 'Re-enter your password',
+      register_email: 'Recovery email',
+      register_optional: 'Optional',
+      register_agree: 'I agree to the',
       auth_reg_bullet_name: 'Your nickname stays with you forever',
       auth_reg_bullet_free: 'Free and always ad-free',
       auth_reg_bullet_import: 'Progress import from other platforms',
@@ -1774,8 +1790,11 @@
         const visible = input.type === 'password';
         input.type = visible ? 'text' : 'password';
         button.setAttribute('aria-pressed', String(visible));
-        button.setAttribute('aria-label', visible ? t('hide_password') : t('show_password'));
-        button.title = visible ? t('hide_password') : t('show_password');
+        const label = visible ? 'hide_password' : 'show_password';
+        button.dataset.i18nAria = label;
+        button.dataset.i18nTitle = label;
+        button.setAttribute('aria-label', t(label));
+        button.title = t(label);
         input.focus();
       });
     });

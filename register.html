@@ -8,93 +8,96 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 <link href="https://fonts.googleapis.com/css2?family=Geist:wght@300;400;500;600;700&family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
 <link rel="stylesheet" href="styles.css" />
+<link rel="stylesheet" href="lobby.css" />
+<link rel="stylesheet" href="register.css" />
 </head>
-<body class="auth-body">
+<body class="lobby register-page">
 
-<div class="auth-page">
+<div class="app">
 
-  <header class="auth-topbar">
+  <header class="topbar">
     <a class="brand" href="login.html">
       <div class="brand-mark" data-i18n="brand_mark">Н</div>
       <div class="brand-text">
         <div class="name" data-i18n="brand_name">Нарды</div>
-        <div class="sub" data-i18n="brand_sub">длинные · короткие · онлайн</div>
       </div>
     </a>
-    <div class="topbar-mini">
-      <div class="theme-switch" role="tablist">
-        <button data-theme-set="day"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg><span data-i18n="day">День</span></button>
-        <button data-theme-set="night" class="active"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg><span data-i18n="night">Ночь</span></button>
-      </div>
+    <div class="theme-switch">
+      <button data-theme-set="day" aria-label="День" data-i18n-aria="day" title="День" data-i18n-title="day"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg><span data-i18n="day">День</span></button>
+      <button data-theme-set="night" aria-label="Ночь" data-i18n-aria="night" title="Ночь" data-i18n-title="night" class="active"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg><span data-i18n="night">Ночь</span></button>
+    </div>
+    <div class="register-languages">
       <div class="theme-switch lang-switch">
-        <button data-lang-set="ru" class="active"><span>RU</span></button>
-        <button data-lang-set="en"><span>EN</span></button>
+        <button data-lang-set="ru" lang="ru" aria-pressed="true" class="active">RU</button>
+        <button data-lang-set="en" lang="en" aria-pressed="false">EN</button>
       </div>
     </div>
   </header>
 
-  <main class="auth-stage">
-    <aside class="auth-aside">
-      <h2 class="auth-eyebrow" data-i18n="auth_register_eyebrow">создайте аккаунт</h2>
-      <h1 class="auth-headline" data-i18n-html="auth_register_headline_html">Личный рейтинг <em>и история партий</em>, сезоны, друзья и приватные комнаты.</h1>
-      <ul class="auth-bullets">
-        <li><span class="b-mark">·</span> <span data-auth-copy-ru="Для регистрации достаточно никнейма и пароля" data-auth-copy-en="A nickname and password are enough to register">Для регистрации достаточно никнейма и пароля</span></li>
-        <li><span class="b-mark">·</span> <span data-i18n="auth_reg_bullet_free">Бесплатно — и всегда без рекламы</span></li>
-        <li><span class="b-mark">·</span> <span data-auth-copy-ru="Рейтинг, история партий, друзья и приватные комнаты" data-auth-copy-en="Rating, match history, friends, and private rooms">Рейтинг, история партий, друзья и приватные комнаты</span></li>
+  <main class="registration" aria-labelledby="registration-title">
+    <div class="new-game register-cover" data-variant="short">
+      <div class="lobby-board-art" aria-hidden="true"></div>
+    </div>
+    <div class="register-description">
+      <p data-i18n="register_title">Нарды онлайн</p>
+      <ul>
+        <li class="register-highlight">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="3.5" width="19" height="17" rx="2"/><path d="M12 4v16M6 4l1 6 1-6m8 16 1-6 1 6"/></svg>
+          <span data-i18n="auth_bullet_variants">Поддержка длинных и коротких нард</span>
+        </li>
+        <li class="register-highlight">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 18 3 21V7a4 4 0 0 1 4-4h10a4 4 0 0 1 4 4v7a4 4 0 0 1-4 4H8Z"/><path d="M8 10v1m4-4v7m4-5v3"/></svg>
+          <span data-i18n="auth_bullet_chat">Чат и голосовые сообщения после регистрации</span>
+        </li>
+        <li><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 3h10v6a5 5 0 0 1-10 0V3ZM7 5H3v2a5 5 0 0 0 5 5m9-7h4v2a5 5 0 0 1-5 5m-4 2v4m-4 3h8m-7 0 1-3h4l1 3"/></svg><span data-i18n="register_rating">Личный рейтинг</span></li>
+        <li><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11a9 9 0 1 1 2.5 7M3 4v7h7M12 7v5l3 2"/></svg><span data-i18n="match_history_title">История партий</span></li>
+        <li><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="4"/><path d="M2 20v-1a4 4 0 0 1 4-4h6a4 4 0 0 1 4 4v1M16 4.3a4 4 0 0 1 0 7.4M18 15a4.5 4.5 0 0 1 4 4.5v.5"/></svg><span data-i18n="register_friends">Приватные партии с друзьями</span></li>
       </ul>
-    </aside>
+    </div>
 
-    <section class="auth-card">
-      <div class="auth-tabs">
-        <a href="login.html" class="auth-tab" data-i18n="login">Войти</a>
-        <a href="register.html" class="auth-tab active" data-i18n="register">Регистрация</a>
-      </div>
-
-      <h2 class="auth-title" data-i18n="create_account">Создать аккаунт</h2>
-      <p class="auth-sub" data-auth-copy-ru="Email необязателен, но позволит восстановить пароль." data-auth-copy-en="Email is optional, but it lets you recover your password.">Email необязателен, но позволит восстановить пароль.</p>
-
-      <form class="auth-form" id="register-form" autocomplete="on">
-        <label class="field">
-          <span class="field-lbl" data-i18n="nickname">Никнейм</span>
-          <input type="text" name="nickname" id="reg-nick" minlength="3" maxlength="20" autocomplete="username" required />
-        </label>
-        <label class="field">
-          <span class="field-lbl" data-auth-copy-ru="Email для восстановления (необязательно)" data-auth-copy-en="Recovery email (optional)">Email для восстановления (необязательно)</span>
-          <input type="email" name="email" id="reg-email" autocomplete="email" />
-        </label>
-        <label class="field">
-          <span class="field-lbl" data-i18n="password">Пароль</span>
-          <div class="password-field">
-            <input type="password" name="password" id="reg-pass" minlength="6" autocomplete="new-password" required />
-            <button class="password-toggle" type="button" data-password-toggle aria-label="Показать пароль" aria-pressed="false" title="Показать пароль" data-i18n-aria="show_password" data-i18n-title="show_password">
-              <span class="password-toggle-eye" aria-hidden="true"></span>
-            </button>
-          </div>
-        </label>
-        <label class="field">
-          <span class="field-lbl" data-i18n="password_confirm">Подтвердите пароль</span>
-          <div class="password-field">
-            <input type="password" name="password2" id="reg-pass2" minlength="6" autocomplete="new-password" required />
-            <button class="password-toggle" type="button" data-password-toggle aria-label="Показать пароль" aria-pressed="false" title="Показать пароль" data-i18n-aria="show_password" data-i18n-title="show_password">
-              <span class="password-toggle-eye" aria-hidden="true"></span>
-            </button>
-          </div>
-        </label>
-        <label class="checkbox" style="margin: 6px 0 2px;">
-          <input type="checkbox" id="reg-tos" required />
-          <span class="cbox"></span>
-          <span class="cbox-lbl"><span data-auth-copy-ru="Согласен соблюдать" data-auth-copy-en="I agree to follow">Согласен соблюдать</span> <a class="auth-link" href="rules.html" data-i18n="rules">правила игры</a></span>
-        </label>
-
-        <p class="auth-message" id="register-message" role="alert"></p>
-        <button type="submit" class="auth-submit" data-i18n="create_account">Создать аккаунт</button>
-
-        <div class="auth-foot">
-          <span class="muted" data-i18n="have_account">Уже есть аккаунт?</span>
-          <a href="login.html" class="auth-link" data-i18n="login">Войти</a>
+    <h1 id="registration-title" data-i18n="register">Регистрация</h1>
+    <form class="auth-form" id="register-form" autocomplete="on">
+      <label class="field">
+        <span class="field-lbl" data-i18n="nickname">Никнейм</span>
+        <input type="text" name="nickname" id="reg-nick" minlength="3" maxlength="20" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="От 3 до 20 символов" data-i18n-ph="register_nickname_ph" required />
+      </label>
+      <div class="field">
+        <label class="field-lbl" for="reg-pass" data-i18n="password">Пароль</label>
+        <div class="password-field">
+          <input type="password" name="password" id="reg-pass" minlength="6" autocomplete="new-password" placeholder="Не менее 6 символов" data-i18n-ph="register_password_ph" required />
+          <button class="password-toggle" type="button" data-password-toggle aria-label="Показать пароль" aria-pressed="false" title="Показать пароль" data-i18n-aria="show_password" data-i18n-title="show_password">
+            <span class="password-toggle-eye" aria-hidden="true"></span>
+          </button>
         </div>
-      </form>
-    </section>
+      </div>
+      <div class="field">
+        <label class="field-lbl" for="reg-pass2" data-i18n="password_confirm">Подтвердите пароль</label>
+        <div class="password-field">
+          <input type="password" name="password2" id="reg-pass2" minlength="6" autocomplete="new-password" placeholder="Повторите пароль" data-i18n-ph="register_repeat_ph" required />
+          <button class="password-toggle" type="button" data-password-toggle aria-label="Показать пароль" aria-pressed="false" title="Показать пароль" data-i18n-aria="show_password" data-i18n-title="show_password">
+            <span class="password-toggle-eye" aria-hidden="true"></span>
+          </button>
+        </div>
+      </div>
+      <label class="field">
+        <span class="field-lbl">
+          <span data-i18n="register_email">Email для восстановления</span>
+          <small data-i18n="register_optional">Необязательно</small>
+        </span>
+        <input type="email" name="email" id="reg-email" autocomplete="email" placeholder="name@example.com" />
+      </label>
+      <label class="checkbox">
+        <input type="checkbox" id="reg-tos" required />
+        <span class="cbox"></span>
+        <span class="cbox-lbl"><span data-i18n="register_agree">Я принимаю</span> <a class="auth-link" href="rules.html" data-i18n="rules">правила игры</a></span>
+      </label>
+      <p class="auth-message" id="register-message" role="alert"></p>
+      <button type="submit" class="auth-submit" data-i18n="create_account">Создать аккаунт</button>
+      <div class="auth-foot">
+        <span data-i18n="have_account">Уже есть аккаунт?</span>
+        <a href="login.html" class="auth-link" data-i18n="login">Войти</a>
+      </div>
+    </form>
   </main>
 
   <footer class="auth-foot-bar">
@@ -117,30 +120,21 @@
   document.getElementById('year').textContent = new Date().getFullYear();
   NarduAuth.preservePostAuthLinks();
 
-  function applyAuthCopy() {
-    const lang = document.documentElement.lang === 'en' ? 'en' : 'ru';
-    document.querySelectorAll('[data-auth-copy-ru]').forEach((element) => {
-      element.textContent = element.dataset[`authCopy${lang === 'en' ? 'En' : 'Ru'}`];
-    });
-  }
-  applyAuthCopy();
-  window.addEventListener('nardu:langchange', applyAuthCopy);
-
   function beginSubmit(form) {
     if (form.getAttribute('aria-busy') === 'true') return null;
     const button = form.querySelector('button[type="submit"]');
     form.setAttribute('aria-busy', 'true');
     if (button) {
       button.disabled = true;
-      button.dataset.idleLabel = button.textContent;
-      button.textContent = document.documentElement.lang === 'en' ? 'Creating account…' : 'Создаём аккаунт…';
+      button.dataset.i18n = 'register_creating';
+      button.textContent = NarduApp.t(button.dataset.i18n);
     }
     return () => {
       form.setAttribute('aria-busy', 'false');
       if (button) {
         button.disabled = false;
-        button.textContent = button.dataset.idleLabel || button.textContent;
-        delete button.dataset.idleLabel;
+        button.dataset.i18n = 'create_account';
+        button.textContent = NarduApp.t(button.dataset.i18n);
       }
     };
   }
