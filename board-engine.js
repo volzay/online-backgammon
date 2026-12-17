@@ -751,7 +751,7 @@ window.NarduBoardEngine = (function () {
     ctx.filter = `blur(${2.2 + liftScale * 7}px)`;
     ctx.fillStyle = 'rgba(96, 60, 34, 0.36)';
     ctx.beginPath();
-    ctx.ellipse(body.x, body.y + dieSize * 0.24, dieSize * 0.40 * scale, dieSize * 0.23 * scale, 0, 0, Math.PI * 2);
+    ctx.ellipse(body.x, body.y + dieSize * 0.44, dieSize * 0.52 * scale, dieSize * 0.23 * scale, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
 
@@ -761,7 +761,7 @@ window.NarduBoardEngine = (function () {
       ctx.filter = 'blur(0.8px)';
       ctx.fillStyle = 'rgba(88, 56, 32, 0.48)';
       ctx.beginPath();
-      ctx.ellipse(body.x + 1, body.y + dieSize * 0.31, dieSize * 0.34, dieSize * 0.13, canvasYaw(body), 0, Math.PI * 2);
+      ctx.ellipse(body.x + 1, body.y + dieSize * 0.51, dieSize * 0.44, dieSize * 0.13, canvasYaw(body), 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
     }
@@ -776,42 +776,22 @@ window.NarduBoardEngine = (function () {
 
   function drawDie(ctx, body) {
     const shape = dieShape(body);
-    const faces = body.displayFaces || orientationFaces(body.face || 1, body.rz);
+    const faces = body.rolling && body.displayFaces && !(body.settle > 0.5)
+      ? body.displayFaces : restingFaces(body.face || 1);
     const size = currentDieSize();
     ctx.save();
-    if (shape.thickness < size * 0.18) {
-      // Only a slim, rounded lower edge is visible once the die settles.
-      roundedPolygonPath(ctx, shape.bottom, size * 0.16);
-      ctx.fillStyle = '#c7af91';
-      ctx.fill();
-    } else {
-      shape.sideFaces.forEach(({ points }, i) => drawDiceFace(ctx, points, i ? faces.right : faces.front, {
-        fillA: '#f4e3c9',
-        fillB: '#dec4a3',
-        rimA: '#ceaf8a',
-        rimB: '#ffffff',
-        stroke: 'rgba(188, 188, 188, 0.34)',
-        pip: '#251b18',
-        radius: 5,
-        bevel: 3.2,
-        pipRadius: 2,
-        side: 'side',
-      }));
+    // A solid silhouette keeps the board from showing through rounded seams.
+    roundedPolygonPath(ctx, shape.outline, size * 0.1);
+    ctx.fillStyle = '#bfa887';
+    ctx.fill();
+    ctx.clip();
+    drawDiceFace(ctx, shape.right, faces.right, size, '#aa9a82', '#8e7c68', '#897762');
+    drawDiceFace(ctx, shape.front, faces.front, size, '#f4e3c9', '#d2bd9e', '#bfa887');
+    drawDiceFace(ctx, shape.top, faces.top, size, '#fffaf0', '#fff3d9', '#e8d1b3');
+    if (body.used) {
+      ctx.fillStyle = 'rgba(30, 30, 30, 0.30)';
+      ctx.fillRect(body.x - size, body.y - size, size * 2, size * 2);
     }
-    drawDiceFace(ctx, shape.top, faces.top, {
-      fillA: '#fff9ef',
-      fillB: '#fff3d9',
-      rimA: '#efd7b6',
-      rimB: '#ffffff',
-      stroke: 'rgba(188, 188, 188, 0.36)',
-      pip: '#251b18',
-      radius: size * 0.16,
-      bevel: 1,
-      pipRadius: size * 0.0715,
-      side: 'top',
-    });
-
-    if (body.used) drawUsedOverlay(ctx, shape);
     ctx.restore();
   }
 
@@ -821,36 +801,22 @@ window.NarduBoardEngine = (function () {
     const half = dieSize / 2;
     const heightLift = Math.max(0, body.z) * 0.57;
     const tumble = body.rolling ? 1 - easeSettle(body.settle || 0) : 0;
-    const thickness = dieSize * (0.105 + tumble * (0.335 + Math.abs(Math.sin((body.ry || 0) * Math.PI / 180)) * 0.10));
-    const drop = { x: -Math.sin(yaw) * thickness * (1 - tumble), y: thickness };
+    // Match the WebGL camera, then rotate the whole projection with the die.
+    const pitch = 14 * Math.PI / 180;
+    const tilt = 10 * Math.PI / 180;
+    const depth = Math.sin(pitch) + tumble * (0.2 + Math.abs(Math.sin((body.ry || 0) * Math.PI / 180)) * 0.10);
+    const drop = projectSquareCorner({ x: 0, y: 0 }, Math.sin(tilt) * Math.cos(pitch), depth, yaw, dieSize);
     const center = { x: body.x - drop.x / 2, y: body.y - heightLift - drop.y / 2 };
     const topPulse = 1 + Math.sin(((body.rx || 0) + (body.ry || 0)) * Math.PI / 180) * 0.015 * tumble;
-    const top = [
-      projectSquareCorner(center, -half, -half, yaw, topPulse),
-      projectSquareCorner(center, half, -half, yaw, topPulse),
-      projectSquareCorner(center, half, half, yaw, topPulse),
-      projectSquareCorner(center, -half, half, yaw, topPulse),
-    ];
+    const top = [[-half, -half], [half, -half], [half, half], [-half, half]].map(([x, y]) =>
+      projectSquareCorner(center, x * Math.cos(tilt) - y * Math.sin(tilt) * Math.sin(pitch),
+        y * Math.cos(pitch), yaw, topPulse));
     const bottom = top.map(p => ({ x: p.x + drop.x, y: p.y + drop.y }));
-    const low = top.reduce((best, point, i) => point.y > top[best].y ? i : best, 0);
-    const prev = (low + 3) % 4;
-    const next = (low + 1) % 4;
-    const sideFaces = [
-      {
-        points: [top[prev], top[low], bottom[low], bottom[prev]],
-        edge: [prev, low],
-      },
-      {
-        points: [top[low], top[next], bottom[next], bottom[low]],
-        edge: [low, next],
-      },
-    ].sort((a, b) => avgX(a.points) - avgX(b.points));
-
     return {
       top,
-      bottom,
-      thickness,
-      sideFaces,
+      front: [top[3], top[2], bottom[2], bottom[3]],
+      right: [top[1], bottom[1], bottom[2], top[2]],
+      outline: [top[0], top[1], bottom[1], bottom[2], bottom[3], top[3]],
     };
   }
 
@@ -861,96 +827,27 @@ window.NarduBoardEngine = (function () {
     };
   }
 
-  function avgX(points) {
-    return points.reduce((sum, p) => sum + p.x, 0) / points.length;
-  }
-
-  function drawDiceFace(ctx, points, value, opts) {
-    const innerPoints = insetPolygon(points, opts.bevel || 4);
-    const gradient = ctx.createLinearGradient(innerPoints[0].x, innerPoints[0].y, innerPoints[2].x, innerPoints[2].y);
-    gradient.addColorStop(0, opts.fillA);
-    gradient.addColorStop(1, opts.fillB);
-
+  function drawDiceFace(ctx, [a, b, , d], value, size, fillA, fillB, rim) {
+    // Draw in face coordinates so the pips, bevel and corners are all
+    // foreshortened together, including on the smallest landscape boards.
     ctx.save();
-    roundedPolygonPath(ctx, points, opts.radius);
-    ctx.fillStyle = opts.rimA || '#c8ccd0';
+    ctx.transform((b.x - a.x) / size, (b.y - a.y) / size, (d.x - a.x) / size, (d.y - a.y) / size, a.x, a.y);
+    const points = [{ x: 0, y: 0 }, { x: size, y: 0 }, { x: size, y: size }, { x: 0, y: size }];
+    const gradient = ctx.createLinearGradient(0, 0, size, size);
+    gradient.addColorStop(0, fillA);
+    gradient.addColorStop(1, fillB);
+    roundedPolygonPath(ctx, points, size * 0.1);
+    ctx.fillStyle = rim;
     ctx.fill();
-    ctx.clip();
-    drawBevelBands(ctx, points, opts);
-    roundedPolygonPath(ctx, innerPoints, Math.max(2, opts.radius - (opts.bevel || 4) * 0.85));
+    roundedPolygonPath(ctx, insetPolygon(points, size * 0.085 * Math.SQRT2), size * 0.09);
     ctx.fillStyle = gradient;
     ctx.fill();
-    ctx.clip();
-    drawFaceShade(ctx, points, opts.side !== 'top');
-    drawPipsOnQuad(ctx, opts.side === 'top' ? points : innerPoints, value, opts);
-    ctx.restore();
-
-    ctx.save();
-    roundedPolygonPath(ctx, points, opts.radius);
-    ctx.strokeStyle = opts.stroke;
-    ctx.lineWidth = opts.side === 'top' ? 0.26 : 0.2;
-    ctx.lineJoin = 'round';
-    ctx.stroke();
-    ctx.restore();
-  }
-
-  function drawBevelBands(ctx, points, opts) {
-    const band = opts.bevel || 4;
-    ctx.save();
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-    ctx.lineWidth = band;
-    ctx.strokeStyle = opts.rimA || '#c8ccd0';
-    drawEdge(ctx, points[0], points[1]);
-    drawEdge(ctx, points[3], points[0]);
-    ctx.strokeStyle = opts.rimB || '#ffffff';
-    drawEdge(ctx, points[1], points[2]);
-    drawEdge(ctx, points[2], points[3]);
-    ctx.restore();
-  }
-
-  function drawEdge(ctx, a, b) {
-    ctx.beginPath();
-    ctx.moveTo(a.x, a.y);
-    ctx.lineTo(b.x, b.y);
-    ctx.stroke();
-  }
-
-  function drawFaceShade(ctx, points, side) {
-    const gradient = ctx.createLinearGradient(points[0].x, points[0].y, points[3].x, points[3].y);
-    gradient.addColorStop(0, side ? 'rgba(255,255,255,0.18)' : 'rgba(255,255,255,0.20)');
-    gradient.addColorStop(1, side ? 'rgba(170,170,170,0.10)' : 'rgba(170,170,170,0.04)');
-    ctx.fillStyle = gradient;
-    ctx.fillRect(
-      Math.min(...points.map(p => p.x)) - 2,
-      Math.min(...points.map(p => p.y)) - 2,
-      Math.max(...points.map(p => p.x)) - Math.min(...points.map(p => p.x)) + 4,
-      Math.max(...points.map(p => p.y)) - Math.min(...points.map(p => p.y)) + 4
-    );
-  }
-
-  function drawEdgeHighlights(ctx, shape) {
-    ctx.save();
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-    ctx.strokeStyle = 'rgba(189, 189, 189, 0.42)';
-    ctx.lineWidth = 0.35;
-    roundedPolygonPath(ctx, shape.top, 11);
-    ctx.stroke();
-    ctx.restore();
-  }
-
-  function drawUsedOverlay(ctx, shape) {
-    ctx.save();
-    ctx.fillStyle = 'rgba(90, 96, 104, 0.30)';
-    [...shape.sideFaces.map(face => face.points), shape.top].forEach(points => {
-      roundedPolygonPath(ctx, points, 10);
+    ctx.fillStyle = '#251b18';
+    for (const [u, v] of pipSpots(value)) {
+      ctx.beginPath();
+      ctx.arc(u * size, v * size, size * 0.0715, 0, Math.PI * 2);
       ctx.fill();
-    });
-    ctx.strokeStyle = 'rgba(189, 189, 189, 0.28)';
-    ctx.lineWidth = 0.35;
-    roundedPolygonPath(ctx, shape.top, 11);
-    ctx.stroke();
+    }
     ctx.restore();
   }
 
@@ -976,23 +873,6 @@ window.NarduBoardEngine = (function () {
     ctx.closePath();
   }
 
-  function drawPipsOnQuad(ctx, points, value, opts) {
-    const spots = pipSpots(value);
-    ctx.save();
-    ctx.fillStyle = opts.pip;
-    ctx.strokeStyle = 'rgba(255,255,255,0.18)';
-    ctx.lineWidth = 0.45;
-    for (const [u, v] of spots) {
-      const p = quadPoint(points, u, v);
-
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, opts.pipRadius, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-    }
-    ctx.restore();
-  }
-
   function pipSpots(face) {
     const low = 0.235;
     const mid = 0.5;
@@ -1006,19 +886,6 @@ window.NarduBoardEngine = (function () {
       6: [[low, low], [high, low], [low, mid], [high, mid], [low, high], [high, high]],
     };
     return map[face] || map[1];
-  }
-
-  function quadPoint(points, u, v) {
-    const a = lerpPoint(points[0], points[1], u);
-    const b = lerpPoint(points[3], points[2], u);
-    return lerpPoint(a, b, v);
-  }
-
-  function lerpPoint(a, b, t) {
-    return {
-      x: a.x + (b.x - a.x) * t,
-      y: a.y + (b.y - a.y) * t,
-    };
   }
 
   function insetPolygon(points, amount) {
@@ -1527,6 +1394,13 @@ window.NarduBoardEngine = (function () {
     const sideCandidates = available.filter(face => face !== front && face !== OPPOSITE[front]);
     const right = sideCandidates[Math.abs(Math.floor(seed / 37)) % sideCandidates.length];
     return { top, front, right };
+  }
+
+  function restingFaces(top) {
+    // Turn the zero-seed layout a quarter turn to match WebGL's +X and -Y.
+    // A redraw after rotation must keep the same visible side values.
+    const pair = orientationFaces(top);
+    return { top, right: pair.front, front: OPPOSITE[pair.right] };
   }
 
   function randomOrientation() {
