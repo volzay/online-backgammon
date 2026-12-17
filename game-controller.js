@@ -2968,7 +2968,7 @@ window.NarduController = (function () {
         from,
         to,
         color: move.color,
-        destinationCount: to === 0 ? 0 : NarduGame.pointCount(state, to),
+        destinationCount: landingStackSize(to, move.color),
       }), CHECKER_VISUAL_TIMEOUT_MS, 'Incoming checker animation').then(() => {
         if (generation !== botAnalysisStartupGeneration) return;
         const applied = NarduGame.applyMove(state, from, move.die, { autoEnd: false });
@@ -6682,6 +6682,11 @@ window.NarduController = (function () {
   }
 
   /* ── animation: clone a flying checker from source to destination ── */
+  function landingStackSize(to, color) {
+    // When hitting a blot the incoming checker takes its place in the well.
+    return to && NarduGame.pointColor(state, to) === color ? NarduGame.pointCount(state, to) : 0;
+  }
+
   function animateMove(from, to, done, options = {}) {
     const generation = botAnalysisStartupGeneration;
     isAnimating = true;
@@ -6689,7 +6694,7 @@ window.NarduController = (function () {
       from,
       to,
       color: state.turn,
-      destinationCount: to === 0 ? 0 : NarduGame.pointCount(state, to),
+      destinationCount: landingStackSize(to, state.turn),
       movingChecker: options.movingChecker,
       ...(mode === 'bot' && variant === 'short' && botDifficulty === 'hard' && !isMyTurn()
         ? { durationMs: 260 } : {}),
@@ -7281,6 +7286,16 @@ window.NarduController = (function () {
     ensureAutoProgress(350);
   });
 
+  // Mobile WebKit needs a click listener inside the document to dispatch
+  // taps on empty points. Delegate once to the board, which survives renders.
+  document.getElementById('board')?.addEventListener?.('click', e => {
+    if (Date.now() < suppressClickUntil) return;
+    const point = e.target.closest('[data-point]');
+    if (!point) return;
+    const number = parseInt(point.dataset.point, 10);
+    if (!Number.isNaN(number)) onPointClick(number);
+  });
+
   document.addEventListener('click', (e) => {
     if (Date.now() < suppressClickUntil) {
       e.preventDefault();
@@ -7292,12 +7307,6 @@ window.NarduController = (function () {
       e.preventDefault();
       e.stopPropagation();
       copyHashToClipboard(copyButton.dataset.copyHash, copyButton);
-      return;
-    }
-    const pt = e.target.closest('[data-point]');
-    if (pt && pt.closest('.board')) {
-      const n = parseInt(pt.dataset.point, 10);
-      if (!Number.isNaN(n)) onPointClick(n);
       return;
     }
     const bt = e.target.closest('.bear-track');

@@ -1172,6 +1172,7 @@ window.NarduBoardEngine = (function () {
       y: target.y,
     };
     const control = checkerArcControlPoint(source, target);
+    const landingScale = target.diameter && source.width ? target.diameter / source.width : 1;
     const startedAt = performance.now();
 
     return new Promise(resolve => {
@@ -1181,7 +1182,8 @@ window.NarduBoardEngine = (function () {
         const x = quadraticPoint(start.x, control.x, end.x, eased);
         const y = quadraticPoint(start.y, control.y, end.y, eased);
         const lift = Math.sin(Math.PI * eased);
-        clone.style.transform = `translate3d(${x - start.x}px, ${y - start.y}px, 0) scale(${1 + lift * 0.14})`;
+        const scale = 1 + (landingScale - 1) * eased + lift * 0.14;
+        clone.style.transform = `translate3d(${x - start.x}px, ${y - start.y}px, 0) scale(${scale})`;
         clone.style.filter = `drop-shadow(0 ${Math.round(8 + lift * 18)}px ${Math.round(16 + lift * 24)}px oklch(0 0 0 / ${0.5 - lift * 0.08})) brightness(${1 + lift * 0.08})`;
         if (t < 1) {
           requestAnimationFrame(frame);
@@ -1262,18 +1264,22 @@ window.NarduBoardEngine = (function () {
     const targetRect = targetPoint?.getBoundingClientRect();
     if (!targetRect) return null;
 
-    const inset = stackInset();
+    // A dragged checker is enlarged and one on the bar can be smaller.
+    // Aim its centre at the final stack slot and scale around that centre.
+    const measure = document.getElementById('checker-measure')?.getBoundingClientRect?.();
+    const diameter = measure?.width || opts.source.width;
+    const inset = measure?.height || boardCssPx('--checker-seat-inset', Math.max(6, currentCheckerSize() * 0.36));
     const gap = checkerStackGap(opts.destinationCount + 1, {
-      checker: document.getElementById('checker-measure')?.getBoundingClientRect?.().width || opts.source.width,
+      checker: diameter,
       height: document.getElementById('board')?.getBoundingClientRect().height || targetRect.height * 2,
       inset,
     });
-    const isBottomQuad = targetPoint.classList.contains('bottom');
+    const offset = inset + diameter / 2 + opts.destinationCount * gap;
+    const centerY = targetPoint.classList.contains('bottom') ? targetRect.bottom - offset : targetRect.top + offset;
     return {
+      diameter,
       x: targetRect.left + targetRect.width / 2 - opts.source.width / 2,
-      y: isBottomQuad
-        ? targetRect.bottom - (inset + opts.destinationCount * gap) - opts.source.height
-        : targetRect.top + inset + opts.destinationCount * gap,
+      y: centerY - opts.source.height / 2,
     };
   }
 
@@ -1282,11 +1288,6 @@ window.NarduBoardEngine = (function () {
     if (!board) return fallback;
     const value = parseFloat(getComputedStyle(board).getPropertyValue(name));
     return Number.isFinite(value) && value > 0 ? value : fallback;
-  }
-
-  function stackInset() {
-    const inset = document.getElementById('checker-measure')?.getBoundingClientRect?.().height;
-    return inset || boardCssPx('--checker-seat-inset', Math.max(6, currentCheckerSize() * 0.36));
   }
 
   // Static stacks and animation targets must occupy the same space. Leave a

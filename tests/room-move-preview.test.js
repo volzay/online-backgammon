@@ -9,6 +9,7 @@ const vm = require('node:vm');
 function room(variant, roll) {
   const renders = [];
   const listeners = {};
+  const board = { querySelector: () => null, addEventListener(type, callback) { listeners['board:' + type] = callback; } };
   const bear = { addEventListener() {} };
   const dice = { appendChild() {} };
   const label = {};
@@ -21,7 +22,7 @@ function room(variant, roll) {
     setTimeout, clearTimeout, console,
     document: {
       addEventListener(type, callback) { listeners[type] = callback; },
-      getElementById: id => ({ 'bear-btn': bear, 'dice-row': dice })[id],
+      getElementById: id => ({ board, 'bear-btn': bear, 'dice-row': dice })[id],
       createElement: () => ({}), querySelectorAll: () => [],
       querySelector: selector => selector === '[data-turn-status]' ? status : null,
       body: { classList: { remove() {} } },
@@ -45,7 +46,7 @@ function room(variant, roll) {
   const state = controller.getState();
   state.turn = 'white';
   rules.applyRoll(state, roll);
-  return { controller, state, game, rules, searches, renders, listeners, bear, label };
+  return { controller, state, game, rules, searches, renders, listeners, bear, label, engine: context.NarduBoardEngine };
 }
 
 test('one search serves the dice, status, source selection, combined moves, and both bear-off controls', () => {
@@ -133,6 +134,18 @@ test('cached highlights cannot authorize a rejected move', async () => {
   assert.deepEqual(renders, ['selection', 'board']);
 });
 
+test('a tap on an empty point reaches the board listener exactly once', async () => {
+  const { listeners, state, controller } = room('short', [2, 1]);
+  controller.onPointClick(24);
+  const event = { target: { closest: selector => selector === '[data-point]' ? { dataset: { point: '23' } } : null } };
+  listeners['board:click'](event);
+  listeners.click(event);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(state.points[23].count, 1);
+  assert.equal(state.turnMoves.length, 1);
+  assert.deepEqual(Array.from(state.dice), [2]);
+});
+
 test('a fresh tap immediately after selecting a checker can bear it off without a delay', async () => {
   const { listeners, state, label } = room('short', [1, 3]);
   state.points = {
@@ -158,4 +171,23 @@ test('a fresh tap immediately after selecting a checker can bear it off without 
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(state.off.white, 1);
   assert.deepEqual(Array.from(state.dice), [3]);
+});
+
+test('the animation lands on the stack for a friendly point and in the well for a hit', async () => {
+  for (const hit of [false, true]) {
+    const { controller, state, engine } = room('short', [2, 6]);
+    if (hit) {
+      state.points[13].count += state.points[6].count;
+      state.points[19].count--;
+      state.points[6] = { color: 'dark', count: 1 };
+    }
+    const landings = [];
+    engine.animateCheckerMove = async move => { landings.push(move.destinationCount); };
+    controller.onPointClick(8);
+    controller.onPointClick(6);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(landings, [hit ? 0 : 5]);
+    assert.equal(state.points[6].count, hit ? 1 : 6);
+    assert.equal(state.bar.dark, hit ? 1 : 0);
+  }
 });

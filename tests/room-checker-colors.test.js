@@ -102,14 +102,67 @@ test('each borne-off checker has its own slot, including undo and a full tray', 
   }
 });
 
+test('every point on the live board has a recessed rim, including empty points', () => {
+  const node = () => ({
+    children: [], dataset: {}, appendChild(child) { this.children.push(child); },
+  });
+  const quad = node();
+  const ctx = {
+    practiceRoom: false,
+    state: { points: {}, hints: [], selected: null },
+    document: { createElement: node, getElementById: () => quad },
+    localStorage: { getItem: () => null },
+  };
+  vm.runInNewContext(room.slice(room.indexOf('function makePoint('), room.indexOf('function injectCheckerDefs(')), ctx);
+  for (const bottom of [false, true]) {
+    quad.children = [];
+    ctx.renderQuad('quad', [1, 2, 3, 4, 5, 6], bottom, {});
+    assert.equal(quad.children[0].className, 'wood-strip');
+    assert.equal(quad.children.length, 7);
+    for (const point of quad.children.slice(1)) {
+      assert.equal(point.className.includes('bottom'), bottom);
+      assert.equal(point.children.filter(child => child.className === 'groove').length, 1);
+    }
+  }
+});
+
 test('static checkers and landing animations leave opposing stacks separated', () => {
   const window = {};
   vm.runInNewContext(read('board-engine.js'), { window });
-  for (const [checker, height, inset] of [[62, 480, 4], [28, 148, 1], [25, 340, 3]]) {
+  for (const [checker, height, inset] of [[62, 480, 4], [28, 148, 1], [25, 340, 3], [60, 480, 15], [24, 340, 4], [32, 140, 6]]) {
     for (let count = 1; count <= 15; count++) {
       const gap = window.NarduBoardEngine.checkerStackGap(count, { checker, height, inset });
       assert.ok(count === 1 ? gap === 0 : gap > 0);
       assert.ok(inset + checker + gap * (count - 1) < height / 2);
     }
+  }
+});
+
+test('dragged and bar checkers finish at the size and centre of the destination well', async () => {
+  const diameter = 60, inset = 7.5;
+  for (const [bottom, size] of [[false, 36], [true, diameter * 1.06]]) {
+    const movingChecker = {
+      style: {}, classList: { add() {}, remove() {} }, remove() {},
+      getBoundingClientRect: () => ({ left: 0, top: 0, width: size, height: size }),
+    };
+    const source = { querySelector: () => ({ lastElementChild: movingChecker }) };
+    const target = {
+      classList: { contains: cls => cls === 'bottom' && bottom },
+      getBoundingClientRect: () => ({ left: 100, width: 75, top: 30, bottom: 270 }),
+    };
+    const window = {};
+    vm.runInNewContext(read('board-engine.js'), {
+      window, performance: { now: () => 0 }, requestAnimationFrame: frame => frame(200),
+      document: {
+        querySelector: selector => selector === '[data-point="25"]' ? source : target,
+        getElementById: id => ({ getBoundingClientRect: () => id === 'board'
+          ? { top: 30, height: 480 } : { width: diameter, height: inset } }),
+      },
+    });
+    await window.NarduBoardEngine.animateCheckerMove({ from: 25, to: 23, movingChecker, durationMs: 120 });
+    const [, x, y, scale] = movingChecker.style.transform.match(/translate3d\(([^,]+)px, ([^,]+)px, 0\) scale\(([^)]+)\)/);
+    assert.ok(Math.abs(+x + size / 2 - 137.5) < .001);
+    assert.ok(Math.abs(+y + size / 2 - (bottom ? 232.5 : 67.5)) < .001);
+    assert.ok(Math.abs(size * scale - diameter) < .001);
   }
 });

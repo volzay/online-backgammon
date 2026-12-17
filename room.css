@@ -236,12 +236,37 @@ html[data-board-style="wood"]:not([data-dark-checker="black"]) {
   overflow: visible;
   --board-bar-width: clamp(32px, 7cqw, 88px);
   grid-template-columns: 1fr var(--board-bar-width) 1fr;
-  --checker-size: calc((100cqw - 2 * var(--frame-x) - var(--board-bar-width) - 2px) / 12);
-  --checker-seat-inset: clamp(1px, .26cqw, 4px);
+  --point-width: calc((100cqw - 2 * var(--frame-x) - var(--board-bar-width) - 2px) / 12);
+  /* Leave the same visible lip around each checker at every board size. */
+  --groove-width: var(--point-width);
+  --checker-size: calc(var(--groove-width) * 8 / 9);
+  /* The edge of the rail crosses the centre of the first checker.
+     The SVG rim has a radius of 48 in its 100-unit viewBox. */
+  --wood-strip-height: calc(var(--point-width) * .6);
+  --checker-seat-inset: calc(var(--wood-strip-height) - var(--checker-size) / 2);
+  --groove-height: calc(var(--groove-width) / 2);
+  --groove-radius: calc(var(--groove-width) * .48);
+  --groove-offset: calc(var(--wood-strip-height) - var(--groove-height));
   background: linear-gradient(var(--bed-edge), var(--bed) 48%, var(--bed-edge));
   box-shadow: 0 0 0 1.5px var(--rail-shadow);
 }
 .centered-room .layout #board.has-doubling-cube { --board-bar-width: clamp(50px, 7cqw, 88px); }
+.centered-room #board .wood-strip {
+  background: linear-gradient(var(--rail-mid), var(--rail-shadow));
+}
+/* Keep the mirrored lower edge and its rim on the same pixel in WebKit. */
+@supports (height: round(nearest, 1px, 1px)) {
+  .centered-room .layout #board {
+    --wood-strip-height: round(nearest, var(--point-width) * .6, 1px);
+  }
+}
+/* Keep the whole point clickable. Stack placement and flight targets
+   both read these dimensions from #checker-measure. */
+@media (min-width: 821px) and (orientation: landscape) and (any-pointer: fine) {
+  .centered-room .layout #board {
+    --groove-width: calc(var(--point-width) * .9);
+  }
+}
 .centered-room #board .bar {
   background: var(--rail-mid);
   border: 0;
@@ -321,8 +346,8 @@ html[data-board-style="wood"]:not([data-dark-checker="black"]) {
 .centered-room .point:is(.hint,.drag-over):not(:has(.chk))::after {
   content: "";
   position: absolute;
-  width: 52%;
-  aspect-ratio: 1;
+  width: calc(var(--checker-size) * .52);
+  height: calc(var(--checker-size) * .52);
   top: calc(var(--checker-seat-inset) + var(--checker-size) * .24);
   left: 50%;
   transform: translateX(-50%);
@@ -346,6 +371,8 @@ html[data-board-style="wood"]:not([data-dark-checker="black"]) {
   width: var(--checker-size);
   height: var(--checker-seat-inset);
 }
+/* The bar centers its stack with flex, independently of the point width. */
+.centered-room .bar-stack .stack { left: auto; transform: none; }
 .centered-room #board:not(.has-doubling-cube) > .bar { padding-block: min(4cqw, 48px); }
 .centered-room #board:not(.has-doubling-cube) .bar-stack { min-height: 0; height: 40%; }
 .centered-room #board:not(.has-doubling-cube) .bar-stack .stack { min-height: 0; height: 100%; }
@@ -658,6 +685,24 @@ html[data-board-style="wood"]:not([data-dark-checker="black"]) {
   .centered-room .layout .off-label { align-self: center; order: -1; text-transform: none; font-size: 12px; font-weight: 400; }
   .centered-room .layout .bear-track .bear-count { font-size: 12px; }
 }
+/* Phone portrait puts both trays beside the players. Keep the whole
+   recess visible and tappable, even when it contains a full stack. */
+@media (orientation: portrait) and (max-width: 660px) and (any-pointer: coarse) {
+  .centered-room .layout .bear-track:not(.target,.drag-over) {
+    border-color: var(--line);
+    background: var(--panel-2);
+    box-shadow: inset 0 2px 4px #0002, inset 0 -1px 0 #ffffff26;
+  }
+  .centered-room .layout .bear-track > * { pointer-events: none; }
+  .centered-room .layout .bear-track:is(.target,.drag-over) {
+    border-color: #a7641b;
+    background: linear-gradient(90deg, #efb653, #ffe2a0 22% 78%, #efb653);
+    box-shadow: inset 0 0 0 2px #fff0c1, inset 0 2px 7px #71360466;
+  }
+  .centered-room .layout .bear-track:is(.target,.drag-over) :is(.off-label,.bear-count,b) {
+    color: #48280b;
+  }
+}
 @media (orientation: portrait), (max-width: 660px), (max-height: 600px) {
   .centered-room.board-focus .app { height: 100dvh; display: flex; justify-content: center; }
   .centered-room.board-focus .app .layout { flex: 0 0 auto; }
@@ -779,9 +824,6 @@ html[data-board-style="wood"]:not([data-dark-checker="black"]) {
   .centered-room.board-focus .layout .action-main { margin-top: 0; padding-block: 0; border: 0; }
   .centered-room .layout .action-controls > button { flex-shrink: 0; }
   .centered-room .layout .action-main:has(.action-roll:enabled:not([hidden])) .action-undo:disabled { display: none; }
-  /* The bar already centers its contents with flex. A point's additional
-     translation displaces captured checkers on a narrow board. */
-  .centered-room .bar-stack .stack { left: auto; transform: none; }
   .centered-room #board.has-doubling-cube > .bar { padding-block: 3px; }
   .centered-room #board.has-doubling-cube .doubling-cube {
     /* Leave the entire 22% stack lane free when the cube has an owner. */

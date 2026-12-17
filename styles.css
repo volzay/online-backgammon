@@ -820,7 +820,9 @@ body::before {
 }
 /* place the cup at the INNER edge of the wood strip (chord touches the felt) */
 .point:not(.bottom) .groove { top: var(--groove-offset); }
-.point.bottom .groove      { bottom: var(--groove-offset); transform: translateX(-50%) scaleY(-1); }
+.point.bottom .groove      { bottom: var(--groove-offset); }
+/* Flip the arcs in the SVG viewBox so a fractional CSS height never shifts the rim. */
+.point.bottom .groove path { transform: translateY(100%) scaleY(-1); }
 .groove svg { width: 100%; height: 100%; display: block; overflow: visible; }
 
 .quad-tl, .quad-tr, .quad-bl, .quad-br { padding: 0; }

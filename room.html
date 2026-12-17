@@ -595,12 +595,10 @@ function makePoint(num, idx, isBottom, geometry) {
   tri.innerHTML = `<svg viewBox="0 0 60 220" preserveAspectRatio="none"><path fill="currentColor" d="M 4.5 0 H 55.5 L 34.3 210 Q 30 226 25.7 210 Z"/></svg>`;
   el.appendChild(tri);
 
-  if (practiceRoom) {
-    const groove = document.createElement('div');
-    groove.className = 'groove';
-    groove.innerHTML = grooveSVG();
-    el.appendChild(groove);
-  }
+  const groove = document.createElement('div');
+  groove.className = 'groove';
+  groove.innerHTML = grooveSVG();
+  el.appendChild(groove);
 
   // checkers
   const data = state.points[num];
@@ -636,7 +634,7 @@ function makePoint(num, idx, isBottom, geometry) {
 function renderQuad(id, points, isBottom, geometry) {
   const q = document.getElementById(id);
   q.innerHTML = '';
-  if (practiceRoom) q.appendChild(makeWoodStrip());
+  q.appendChild(makeWoodStrip());
   points.forEach((num, idx) => q.appendChild(makePoint(num, idx, isBottom, geometry)));
 }
 
@@ -2783,6 +2781,7 @@ window.visualViewport?.addEventListener('scroll', syncRoomViewportHeight);
 window.addEventListener('pageshow', onRoomViewportResize);
 window.addEventListener('resize', onRoomViewportResize);
 window.addEventListener('orientationchange', onRoomViewportResize);
+window.matchMedia('(any-pointer: fine)').addEventListener?.('change', onRoomViewportResize);
 
 applyLang(LANG);
 
