@@ -80,3 +80,36 @@ test('both language options label all four room colors', () => {
   view.app.applyLang('en');
   assert.deepEqual(view.labels(), ['Dark', 'Black', 'Light', 'White']);
 });
+
+test('each borne-off checker has its own slot, including undo and a full tray', () => {
+  const tray = { setAttribute(_, value) { this.label = value; } };
+  const ctx = { document: { getElementById: () => tray }, earlyRoomText: () => 'Off: {count}' };
+  vm.runInNewContext(room.match(/function checkerSVG\([^]*?\n\}/)[0], ctx);
+  vm.runInNewContext(room.match(/function renderBearStack\([^]*?\n\}/)[0], ctx);
+  for (const n of [0, 1, 7, 6, 14, 15, 0]) {
+    ctx.renderBearStack('bear-w', 'white', n);
+    assert.equal((tray.innerHTML.match(/url\(#wFaceGrad\)/g) || []).length, n);
+    assert.equal(tray.label, 'Off: ' + n);
+    // Side classes place the tray in the outer grid and must never position individual discs.
+    assert.equal((tray.innerHTML.match(/class="bear-pip"/g) || []).length, n);
+    assert.equal((tray.innerHTML.match(/<span /g) || []).length, n);
+  }
+  const styles = read('room.css');
+  for (const side of ['white', 'dark']) {
+    assert.ok(room.includes('<button type="button" class="bear-track ' + side + '"'));
+    assert.ok(styles.includes('.bear-off[data-view-color=' + side + '] > .bear-track.white'));
+    assert.ok(styles.includes('.bear-off[data-view-color=' + side + '] > .bear-track.dark'));
+  }
+});
+
+test('static checkers and landing animations leave opposing stacks separated', () => {
+  const window = {};
+  vm.runInNewContext(read('board-engine.js'), { window });
+  for (const [checker, height, inset] of [[62, 480, 4], [28, 148, 1], [25, 340, 3]]) {
+    for (let count = 1; count <= 15; count++) {
+      const gap = window.NarduBoardEngine.checkerStackGap(count, { checker, height, inset });
+      assert.ok(count === 1 ? gap === 0 : gap > 0);
+      assert.ok(inset + checker + gap * (count - 1) < height / 2);
+    }
+  }
+});

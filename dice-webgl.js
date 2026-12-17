@@ -40,9 +40,9 @@ window.NarduDiceWebGL = (function () {
   }
 
   const COLORS = {
-    edge: [0.78, 0.75, 0.69, 1],     // darker ivory for the cube body / bevel
-    face: [0.95, 0.93, 0.88, 1],     // bright ivory face inset
-    pip: [0.10, 0.10, 0.12, 1],      // engraved dark pips
+    edge: [0.87, 0.77, 0.63, 1],     // darker ivory for the cube body / bevel
+    face: [1.00, 0.97, 0.90, 1],     // bright ivory face inset
+    pip: [0.13, 0.09, 0.08, 1],      // engraved dark pips
     pipRim: [0.62, 0.60, 0.56, 0.55],// subtle light catch on the pip lip
     shadow: [0.02, 0.02, 0.03, 1],   // soft neutral contact shadow
   };

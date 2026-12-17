@@ -20,6 +20,7 @@ window.NarduDiceEngine = (function () {
   class DiceRollEngine {
     constructor(opts = {}) {
       this.area = opts.area;
+      this.targets = opts.targets;
       this.blockers = opts.blockers || [];
       this.color = opts.color || 'white';
       this.faces = opts.faces || [];
@@ -77,7 +78,7 @@ window.NarduDiceEngine = (function () {
       const area = this.settleArea();
       const placed = [];
       return this.faces.map((face, i) => {
-        const target = findClearSpot(area, this.blockers, placed, this.diceSize, this.diceGap);
+        const target = this.targets?.[i] ?? findClearSpot(area, this.blockers, placed, this.diceSize, this.diceGap);
         placed.push(target);
         return {
           id: i,

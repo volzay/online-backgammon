@@ -277,7 +277,7 @@
         </div>
       </div>
 
-      <div class="cube-info" data-room-cube hidden><span data-i18n="room_cube">Куб</span> <b></b></div>
+      <div class="cube-info" data-room-cube hidden><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="m12 2 9 5v10l-9 5-9-5V7zM3 7l9 5 9-5M12 12v10"/></svg><span data-i18n="room_cube">Куб</span> <b></b></div>
     </aside>
 
     <!-- ─── CENTER: BOARD + ACTIONS ─── -->
@@ -298,7 +298,7 @@
             <span data-i18n="room_verify">Проверка</span><span class="verify-long" data-i18n="room_verify_long">бросков</span>
           </button>
           <button type="button" class="ghostbtn room-tool" data-room-tool="chat" data-regular-room hidden aria-expanded="false" aria-controls="room-chat" data-i18n-title="chat_title">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M3 19.5 4.3 15A8 8 0 0 1 3 11c0-4.5 4-8 9-8s9 3.5 9 8-4 8-9 8c-1.6 0-3-.3-4.4-.9Z"/></svg>
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M3 21V8a5 5 0 0 1 5-5h8a5 5 0 0 1 5 5v5a5 5 0 0 1-5 5H8zM7 10h10M7 14h6"/></svg>
             <span data-i18n="chat_title">Чат</span>
             <span class="room-unread" data-room-unread role="status" hidden></span>
           </button>
@@ -307,10 +307,23 @@
 
       <div class="board-viewport">
         <div class="board-wrap">
+          <svg class="rail-grain" aria-hidden="true" viewBox="0 0 1000 560" preserveAspectRatio="none">
+            <defs>
+              <pattern id="woodGrain" width="260" height="22" patternUnits="userSpaceOnUse">
+                <path fill="none" d="M0 1 Q80 14 150 6 T260 1 M0 13 Q70 22 150 15 T260 13 M0 20 H260" stroke="var(--rail-shadow)" stroke-width="1.5" opacity=".29"/>
+                <path fill="none" d="M0 9 Q52 2 128 8 T260 9" stroke="var(--rail-light)" opacity=".22"/>
+              </pattern>
+            </defs>
+            <rect width="1000" height="560" fill="url(#woodGrain)"/>
+          </svg>
           <div class="board" id="board">
             <span id="checker-measure" aria-hidden="true" hidden></span>
             <div class="quad quad-tl" id="q-tl"></div>
-            <div class="bar"></div>
+            <div class="bar">
+              <svg class="rail-grain" aria-hidden="true" viewBox="0 0 70 560" preserveAspectRatio="none">
+                <rect width="70" height="560" fill="url(#woodGrain)"/>
+              </svg>
+            </div>
             <div class="quad quad-tr" id="q-tr"></div>
 
             <div class="quad quad-bl" id="q-bl"></div>
@@ -353,18 +366,18 @@
         </div>
 
         <div class="bear-off">
-          <div class="bear-track white">
+          <button type="button" class="bear-track white" aria-labelledby="bear-w-side bear-w">
             <span class="off-label" data-i18n="room_off">Снято</span>
-            <span class="bear-label" data-i18n="bear_white">Белые</span>
-            <div class="bear-stack" id="bear-w"></div>
+            <span id="bear-w-side" class="bear-label" data-i18n="bear_white">Белые</span>
+            <span class="bear-stack" id="bear-w" role="img"></span>
             <span class="bear-count"><b id="bear-w-n">0</b><span class="bear-total">/15</span></span>
-          </div>
-          <div class="bear-track dark">
+          </button>
+          <button type="button" class="bear-track dark" aria-labelledby="bear-d-side bear-d">
             <span class="bear-count"><b id="bear-d-n">0</b><span class="bear-total">/15</span></span>
-            <div class="bear-stack" id="bear-d"></div>
+            <span class="bear-stack" id="bear-d" role="img"></span>
             <span class="off-label" data-i18n="room_off">Снято</span>
-            <span class="bear-label" data-i18n="bear_dark">Тёмные</span>
-          </div>
+            <span id="bear-d-side" class="bear-label" data-i18n="bear_dark">Тёмные</span>
+          </button>
         </div>
       </div>
 
@@ -480,7 +493,7 @@
   <defs>
     <!-- wedge shape: soft narrowing strip, rounded tip -->
     <symbol id="wedge" viewBox="0 0 60 220" preserveAspectRatio="none">
-      <path fill="currentColor" d="M 6 0 L 54 0 L 36 200 Q 30 218 24 200 Z"/>
+      <path fill="currentColor" d="M 4.5 0 H 55.5 L 34.3 210 Q 30 226 25.7 210 Z"/>
     </symbol>
   </defs>
 </svg>
@@ -537,27 +550,20 @@ const SHORT_TR_DARK_VIEW = [ 6,  5,  4,  3,  2,  1];
 const SHORT_BL_DARK_VIEW = [13, 14, 15, 16, 17, 18];
 const SHORT_BR_DARK_VIEW = [19, 20, 21, 22, 23, 24];
 
-/* Keep the edge readable even in small, tightly overlapped stacks. */
+/* A turned edge, two concentric grooves and a short shadow under each piece. */
 function checkerSVG(color) {
   const side = color === 'white' ? 'w' : 'd';
-  const rim = `var(--chk-${side}-rim)`;
-  const center = `var(--chk-${side}-center)`;
   return `
     <svg viewBox="0 0 60 60" class="chk-svg ${color}" shape-rendering="geometricPrecision"
          aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
-      <circle cx="30" cy="31" r="28" fill="${rim}" stroke="#100c09" stroke-opacity=".85"
+      <circle cx="30" cy="31.5" r="28.4" fill="#200f0c" fill-opacity=".60"/>
+      <circle cx="30" cy="29" r="27.3" fill="url(#${side}FaceGrad)" stroke="var(--chk-${side}-center)"
               stroke-width="1" vector-effect="non-scaling-stroke"/>
-      <circle cx="30" cy="29" r="26.5" fill="url(#${side}FaceGrad)" stroke="white"
-              stroke-opacity=".56" stroke-width=".85" vector-effect="non-scaling-stroke"/>
-      <circle cx="30" cy="29" r="21.5" fill="url(#${side}BowlGrad)" stroke="${center}"
-              stroke-opacity=".85" stroke-width="1" vector-effect="non-scaling-stroke"/>
-      <path d="M 10 39 A 22.4 22.4 0 0 0 50 39" fill="none" stroke="white"
-            stroke-width="1.25" stroke-opacity=".55" stroke-linecap="round"/>
-      <circle cx="30" cy="29" r="11" fill="none" stroke="${center}" stroke-opacity=".75"
-              stroke-width=".85" vector-effect="non-scaling-stroke"/>
-      <circle cx="30" cy="29" r="4.3" fill="${center}" opacity=".88"/>
-      <path d="M 9 16 A 25 25 0 0 1 32 4" fill="none" stroke="white" stroke-opacity=".66"
-            stroke-width="1.75" stroke-linecap="round"/>
+      <circle cx="30" cy="29" r="22.1" fill="none" stroke="#fff9dc"
+              stroke-opacity=".46" stroke-width="1" vector-effect="non-scaling-stroke"/>
+      <circle cx="30" cy="29" r="18" fill="none" stroke="#2a0d04"
+              stroke-opacity=".20" stroke-width="1.5" vector-effect="non-scaling-stroke"/>
+      <circle class="move-ring" cx="30" cy="29" r="27.8" fill="none" stroke-width="3.8"/>
     </svg>
   `;
 }
@@ -575,43 +581,36 @@ function stackGeometry(board) {
   return { checker, inset, height };
 }
 
-function stackGap(count, { checker, inset, height }) {
-  if (count <= 1) return 0;
-  const preferred = checker * (count <= 5 ? .62 : count <= 8 ? .48 : count <= 12 ? .36 : .29);
-  const available = height * (count >= 12 ? .74 : .5) - inset * 2 - checker;
-  return Math.max(0, Math.min(preferred, available / (count - 1)));
-}
-
 function makePoint(num, idx, isBottom, geometry) {
   const colorClass = (idx % 2 === 0) ? 'a' : 'b';
   const el = document.createElement('div');
   el.className = `point ${isBottom ? 'bottom' : ''} ${colorClass}`;
   el.dataset.point = num;
 
-  // very faint orientation wedge (low opacity) — invisible-ish, just a guide
   const tri = document.createElement('div');
   tri.className = 'tri';
   tri.dataset.number = num;
-  tri.innerHTML = `<svg viewBox="0 0 60 220" preserveAspectRatio="none"><path fill="currentColor" d="M 6 0 L 54 0 L 36 200 Q 30 218 24 200 Z"/></svg>`;
+  tri.innerHTML = `<svg viewBox="0 0 60 220" preserveAspectRatio="none"><path fill="currentColor" d="M 4.5 0 H 55.5 L 34.3 210 Q 30 226 25.7 210 Z"/></svg>`;
   el.appendChild(tri);
 
-  // per-point groove (cup) sized to a checker — sits in the wood strip above/below the point
-  const groove = document.createElement('div');
-  groove.className = 'groove';
-  groove.innerHTML = grooveSVG();
-  el.appendChild(groove);
+  if (practiceRoom) {
+    const groove = document.createElement('div');
+    groove.className = 'groove';
+    groove.innerHTML = grooveSVG();
+    el.appendChild(groove);
+  }
 
   // checkers
   const data = state.points[num];
   if (data) {
     const stack = document.createElement('div');
     stack.className = 'stack';
-    const gap = stackGap(data.count, geometry);
+    const gap = NarduBoardEngine.checkerStackGap(data.count, geometry);
 
     for (let i = 0; i < data.count; i++) {
       const c = document.createElement('div');
       c.className = `chk ${data.color}`;
-      // The first checker is seated in the cup; CSS exposes the exact inset for each breakpoint.
+      // Keep the seat and the animated landing in sync at every breakpoint.
       const offset = geometry.inset + i * gap;
       if (isBottom) {
         c.style.bottom = offset + 'px';
@@ -635,9 +634,7 @@ function makePoint(num, idx, isBottom, geometry) {
 function renderQuad(id, points, isBottom, geometry) {
   const q = document.getElementById(id);
   q.innerHTML = '';
-  // flat wooden strip across the outer edge — grooves live INSIDE each point
-  const strip = makeWoodStrip();
-  q.appendChild(strip);
+  if (practiceRoom) q.appendChild(makeWoodStrip());
   points.forEach((num, idx) => q.appendChild(makePoint(num, idx, isBottom, geometry)));
 }
 
@@ -671,24 +668,21 @@ function injectCheckerDefs() {
   svg.setAttribute('style', 'position:absolute');
   svg.innerHTML = `
     <defs>
-      <radialGradient id="wFaceGrad" cx="0.35" cy="0.30" r="0.85">
-        <stop offset="0" stop-color="var(--chk-w-face-1)"/>
-        <stop offset="0.55" stop-color="var(--chk-w-face-2)"/>
+      <linearGradient id="wFaceGrad" x2=".02" y2="1">
+        <stop stop-color="var(--chk-w-face-1)"/>
+        <stop offset=".48" stop-color="var(--chk-w-face-2)"/>
         <stop offset="1" stop-color="var(--chk-w-rim)"/>
-      </radialGradient>
-      <radialGradient id="wBowlGrad" cx="0.45" cy="0.40" r="0.7">
-        <stop offset="0" stop-color="var(--chk-w-bowl-1)"/>
-        <stop offset="1" stop-color="var(--chk-w-bowl-2)"/>
-      </radialGradient>
-      <radialGradient id="dFaceGrad" cx="0.35" cy="0.30" r="0.85">
-        <stop offset="0" stop-color="var(--chk-d-face-1)"/>
-        <stop offset="0.55" stop-color="var(--chk-d-face-2)"/>
+      </linearGradient>
+      <linearGradient id="dFaceGrad" x2=".02" y2="1">
+        <stop stop-color="var(--chk-d-face-1)"/>
+        <stop offset=".48" stop-color="var(--chk-d-face-2)"/>
         <stop offset="1" stop-color="var(--chk-d-rim)"/>
-      </radialGradient>
-      <radialGradient id="dBowlGrad" cx="0.45" cy="0.40" r="0.7">
-        <stop offset="0" stop-color="var(--chk-d-bowl-1)"/>
-        <stop offset="1" stop-color="var(--chk-d-bowl-2)"/>
-      </radialGradient>
+      </linearGradient>
+      <linearGradient id="moveTarget" x2="0" y2="1">
+        <stop stop-color="#ffd581"/>
+        <stop offset=".48" stop-color="#eda341"/>
+        <stop offset="1" stop-color="#bf751f"/>
+      </linearGradient>
     </defs>
   `;
   board.appendChild(svg);
@@ -811,7 +805,8 @@ function renderBearStack(id, color, count) {
   const stack = document.getElementById(id);
   if (!stack) return;
   stack.setAttribute('aria-label', earlyRoomText('bear_off_count').replace('{count}', count));
-  stack.innerHTML = Array.from({ length: count }, () => `<span class="bear-pip ${color}"></span>`).join('');
+  if (stack.childElementCount === count) return;
+  stack.innerHTML = `<span class="bear-pip" aria-hidden="true">${checkerSVG(color)}</span>`.repeat(count);
 }
 
 /* ─── theme switch ─── */
@@ -2113,7 +2108,7 @@ document.addEventListener('keydown', event => {
   roomMenu.querySelector('summary').focus();
 });
 const pointNumbers = document.getElementById('point-numbers');
-pointNumbers.checked = localStorage.getItem('narduh-point-numbers') === '1';
+pointNumbers.checked = localStorage.getItem('narduh-point-numbers') !== '0';
 document.getElementById('board').classList.toggle('show-numbers', pointNumbers.checked);
 pointNumbers.addEventListener('change', () => {
   document.getElementById('board').classList.toggle('show-numbers', pointNumbers.checked);
