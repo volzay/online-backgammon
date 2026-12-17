@@ -520,6 +520,8 @@ html[data-board-style="wood"]:not([data-dark-checker="black"]) {
   background: none;
 }
 .centered-room .game-turn-status strong { margin-block: auto; }
+.game-room [data-board-focus-notice]:not([hidden]) + [data-turn-status-label] { display: none; }
+.game-room [data-board-focus-notice] { font-size: 12px; line-height: 1.2; }
 .centered-room .layout .action-controls { display: flex; flex: none; flex-flow: row nowrap; gap: 6px; margin: 0; width: auto; }
 .centered-room .layout .action-controls > button { height: 44px; border-radius: 11px; font-size: 14px; padding: 0 12px; }
 .centered-room .layout .action-controls .action-exit-focus { padding: 0; }
@@ -655,6 +657,8 @@ html[data-board-style="wood"]:not([data-dark-checker="black"]) {
   .centered-room .bear-pip circle { vector-effect: none; stroke-width: 2; }
   .centered-room .layout .off-label { align-self: center; order: -1; text-transform: none; font-size: 12px; font-weight: 400; }
   .centered-room .layout .bear-track .bear-count { font-size: 12px; }
+}
+@media (orientation: portrait), (max-width: 660px), (max-height: 600px) {
   .centered-room.board-focus .app { height: 100dvh; display: flex; justify-content: center; }
   .centered-room.board-focus .app .layout { flex: 0 0 auto; }
 }
@@ -682,7 +686,16 @@ html[data-board-style="wood"]:not([data-dark-checker="black"]) {
   .centered-room #network-panel { flex-wrap: wrap; gap: 5px; }
   .centered-room #network-panel button { width: 100%; }
 }
+@media (max-width: 410px) and (orientation: portrait) {
+  /* Keep the prompt readable alongside four dice, exit, undo and bear off. */
+  .centered-room.board-focus .action-main:has(.action-bear:not([hidden])) .dice-row:has(.die:nth-child(4)) {
+    flex-wrap: wrap;
+    width: 44px;
+    gap: 2px;
+  }
+}
 @media (max-width: 380px) {
+  .game-room [data-board-focus-notice] { font-size: 11px; line-height: 1.04; }
   .game-room .topbar .brand, .centered-room .stat-clock, .centered-room .layout .off-label { display: none; }
   .centered-room .layout .room-tool, .centered-room .player .player-stat .value { font-size: 12px; }
   .centered-room .layout .room-tool { padding: 0 3px; gap: 4px; }
@@ -709,7 +722,12 @@ html[data-board-style="wood"]:not([data-dark-checker="black"]) {
     --field-w: calc(var(--field-h) * 13 / 6);
   }
   .centered-room:has([data-room-tool="chat"]:not([hidden])) { --tools-w: 132px; }
-  .centered-room.board-focus { --header-buttons: 0px; }
+  .centered-room.board-focus {
+    --header-buttons: 0px;
+    /* Keep the field size when a taller viewport brings back the player row. */
+    --room-pad: 1px;
+    --action-h: 44px;
+  }
   body.centered-room .app {
     max-width: calc(var(--field-w) + 2 * (var(--rail) + var(--gutter)) + var(--side-left) + var(--side-right));
     padding-inline: var(--side-left) var(--side-right);
@@ -755,6 +773,7 @@ html[data-board-style="wood"]:not([data-dark-checker="black"]) {
   .centered-room .room-links .room-tool [data-i18n] { display: none; }
   .centered-room .layout .board-wrap { aspect-ratio: 13 / 6; }
   .centered-room .layout .action-main { margin-top: 4px; padding-block: 1px; }
+  .centered-room.board-focus .layout .action-main { margin-top: 0; padding-block: 0; border: 0; }
   .centered-room .layout .action-controls > button { flex-shrink: 0; }
   .centered-room .layout .action-main:has(.action-roll:enabled:not([hidden])) .action-undo:disabled { display: none; }
   /* The bar already centers its contents with flex. A point's additional
@@ -808,6 +827,7 @@ html[data-board-style="wood"]:not([data-dark-checker="black"]) {
     --action-h: 44px;
     --player-w: clamp(60px, 8.5vw, 95px);
   }
+  .centered-room.board-focus { --room-pad: 3px; }
   body.centered-room .app {
     max-width: calc(var(--field-w) + 2 * (var(--rail) + 2 * var(--gutter) + var(--player-w)) + var(--side-left) + var(--side-right));
   }

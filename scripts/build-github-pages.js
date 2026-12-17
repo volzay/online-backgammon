@@ -20,6 +20,7 @@ const DEFAULT_ADMIN_EMAILS = "volzay@yandex.ru,openthedoorcap@gmail.com";
 const BUILD_VERSION = (process.env.GITHUB_SHA || Date.now().toString(36)).slice(0, 12);
 
 const STATIC_FILES = [
+  "manifest.json",
   "index.html",
   "login.html",
   "register.html",
