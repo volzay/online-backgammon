@@ -40,6 +40,7 @@ function extractFunction(signature) {
 const sources = [
   'function compactRollText(', 'function expandRollValues(', 'function boardDiceFaces(',
   'function visualAnimationWithDeadline(',
+  'async function waitForDiceRetry(', 'function renderRollButton(', 'function rollFromButton(',
   'async function shaDiceRoll(', 'async function verifyRestoredFairDiceState(', 'async function handleFairDiceFailure(',
   'function ensureAutoProgress(', 'async function openingRoll(', 'async function autoRoll(',
 ].map(extractFunction).join('\n');
@@ -193,6 +194,65 @@ test('a failed policy refresh never downgrades into legacy dice generation', asy
   assert.equal(count(r.calls, 'request'), 0);
   assertNoLegacy(r.calls);
 });
+
+for (const trigger of ['timer', 'button', 'online']) for (const rematch of [false, true]) {
+  test(`retry via ${trigger}: ${rematch ? 'discard the old operation after a rematch' : 'resume the same roll once'}`, async () => {
+    const r = rig('autoRoll');
+    const c = r.context;
+    const label = {};
+    const button = { querySelector: () => label };
+    const timers = new Map(), online = new Set();
+    Object.assign(c, { retryDiceNow: null, tr: key => key, canManualRoll: () => false,
+      manualRollMode: () => false, clearTimeout: id => timers.delete(id) });
+    Object.assign(c.window, {
+      setTimeout(fn, delay) { timers.set(fn, delay); return fn; },
+      clearTimeout: c.clearTimeout,
+      addEventListener(event, fn) { if (event === 'online') online.add(fn); },
+      removeEventListener(event, fn) { if (event === 'online') online.delete(fn); },
+    });
+    c.document.getElementById = id => id === 'roll-btn' ? button : id === 'board-dice-layer' ? r.layer : null;
+    c.render = () => c.renderRollButton();
+    c.window.NarduRooms.requestFairDice = async (code, request, options) => {
+      r.calls.push('request');
+      if (!await options.waitForRetry(15000)) throw new Error('Superseded roll');
+      r.calls.push('resumed');
+      return clone(proof);
+    };
+    const running = r.run();
+    await flush();
+    assert.equal(button.hidden, false);
+    assert.equal(button.disabled, false);
+    assert.equal(label.textContent, 'retry_settings');
+    assert.deepEqual([...timers.values()], [15000]);
+    assert.equal(online.size, 1);
+    const [timer] = timers.keys(), [connected] = online;
+    if (rematch) {
+      c.botAnalysisStartupGeneration++;
+      c.state = { ...clone(r.authoritative), startedAt: c.state.startedAt + 1 };
+    }
+    const before = clone(c.state);
+    if (trigger === 'button') c.rollFromButton();
+    else if (trigger === 'timer') timer();
+    else connected();
+    assert.equal(c.retryDiceNow, null);
+    assert.equal(timers.size, 0);
+    assert.equal(online.size, 0);
+    // Both events may already be queued when the first one wins.
+    timer();
+    connected();
+    await running;
+    await flush();
+    assert.equal(count(r.calls, 'request'), 1);
+    assert.equal(count(r.calls, 'restore'), 0);
+    for (const call of ['resumed', 'apply-roll', 'persist-proof', 'dice-sound', 'animate-roll']) {
+      assert.equal(count(r.calls, call), rematch ? 0 : 1, call);
+    }
+    if (rematch) assert.deepEqual(clone(c.state), before);
+    else assert.equal(button.hidden, true);
+    assert.equal(c.fairDiceError, '');
+    assertNoLegacy(r.calls);
+  });
+}
 
 test('opening dice wait until the server can freeze the experience for this round', async () => {
   const r = rig('openingRoll');

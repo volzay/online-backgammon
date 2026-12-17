@@ -4,12 +4,12 @@
    ------------------------------------------------------------------ */
 
 window.NarduBoardEngine = (function () {
-  const DIE_SIZE = 39;
+  const DIE_SIZE = 45;
   const DICE_GAP = 11;
   const DICE_ROLL_MS = 720;
   const HIT_COOLDOWN_MS = 74;
   const MAX_DPR = 2;
-  const MIN_REST_ANGLE_DELTA = 16;
+  const REST_YAW = [-9 * Math.PI / 180, 7 * Math.PI / 180];
 
   const OPPOSITE = { 1: 6, 2: 5, 3: 4, 4: 3, 5: 2, 6: 1 };
   const FACE_POOL = [1, 2, 3, 4, 5, 6];
@@ -211,7 +211,6 @@ window.NarduBoardEngine = (function () {
           body.rolling = false;
           body.displayFaces = orientationFaces(faces[i], body.rz + i * 71);
         });
-        diversifyRestingAngles(bodies);
         placement = {
           geometryKey: geometry?.key,
           dice: bodies.map((body, i) => ({
@@ -222,7 +221,6 @@ window.NarduBoardEngine = (function () {
             ry: body.ry,
             rz: body.rz,
             seed: body.rz + i * 71,
-            restYaw: body.restYaw,
           })),
         };
         placementToken = opts.token || `${placementColor}:${faces.join(',')}:${Date.now()}`;
@@ -277,7 +275,6 @@ window.NarduBoardEngine = (function () {
             ry: body.ry,
             rz: body.rz,
             seed: body.rz + i * 71,
-            restYaw: body.restYaw,
           })),
         };
         placementToken = opts.token || `${placementColor}:${faces.join(',')}:${Date.now()}`;
@@ -365,7 +362,6 @@ window.NarduBoardEngine = (function () {
             ry: body.ry,
             rz: body.rz,
             seed: body.rz + i * 71,
-            restYaw: body.restYaw,
           })),
         };
         openingPlacementToken = opts.token || `opening:${opening.at || ''}:${opening.host.die}:${opening.guest.die}`;
@@ -413,7 +409,6 @@ window.NarduBoardEngine = (function () {
         used: false,
         rolling: true,
         settle: 0,
-        restYaw: Math.random() * Math.PI * 2,
         nextFaceAt: performance.now() + randomBetween(45, 95),
       });
     }
@@ -671,7 +666,14 @@ window.NarduBoardEngine = (function () {
     drawDiceScene(canvas, projected);
   }
 
-  function drawDiceScene(canvas, bodies) {
+  function drawDiceScene(canvas, frame) {
+    // Use landing order rather than the transient positions of bouncing dice.
+    // Keep the original indices so faces and used masks always stay together.
+    const left = frame.length === 2 && (frame[1].targetX ?? frame[1].x) < (frame[0].targetX ?? frame[0].x) ? 1 : 0;
+    const bodies = frame.map((body, i) => ({
+      ...body,
+      restYaw: frame.length === 2 ? REST_YAW[i === left ? 0 : 1] : 0,
+    }));
     sizeCanvas(canvas);
     captureDiceDebug(canvas, bodies);
     if (window.NarduDiceWebGL?.renderDiceScene?.(canvas, bodies, { diceSize: currentDieSize() })) {
@@ -715,6 +717,7 @@ window.NarduBoardEngine = (function () {
         y: body.y,
         z: body.z || 0,
         face: body.face,
+        restYaw: body.restYaw,
         used: Boolean(body.used),
       })),
     };
@@ -748,51 +751,53 @@ window.NarduBoardEngine = (function () {
       ctx.filter = 'blur(0.8px)';
       ctx.fillStyle = 'rgba(88, 56, 32, 0.48)';
       ctx.beginPath();
-      ctx.ellipse(body.x + 1, body.y + dieSize * 0.31, dieSize * 0.34, dieSize * 0.13, body.rz * Math.PI / 180, 0, Math.PI * 2);
+      ctx.ellipse(body.x + 1, body.y + dieSize * 0.31, dieSize * 0.34, dieSize * 0.13, canvasYaw(body), 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
     }
   }
 
+  function canvasYaw(body) {
+    const rest = body.restYaw || 0;
+    if (!body.rolling) return rest;
+    const delta = body.rz * Math.PI / 180 - rest;
+    return rest + Math.atan2(Math.sin(delta), Math.cos(delta)) * (1 - easeSettle(body.settle || 0));
+  }
+
   function drawDie(ctx, body) {
     const shape = dieShape(body);
     const faces = body.displayFaces || orientationFaces(body.face || 1, body.rz);
-
+    const size = currentDieSize();
     ctx.save();
-    drawDiceFace(ctx, shape.sideFaces[0].points, faces.front, {
-      fillA: '#f4e3c9',
-      fillB: '#dec4a3',
-      rimA: '#ceaf8a',
-      rimB: '#ffffff',
-      stroke: 'rgba(188, 188, 188, 0.34)',
-      pip: '#14181d',
-      radius: 5,
-      bevel: 3.2,
-      pipRadius: 2.0,
-      side: 'side',
-    });
-    drawDiceFace(ctx, shape.sideFaces[1].points, faces.right, {
-      fillA: '#ecdbc1',
-      fillB: '#d5ba95',
-      rimA: '#c0a37e',
-      rimB: '#ffffff',
-      stroke: 'rgba(188, 188, 188, 0.32)',
-      pip: '#14181d',
-      radius: 5,
-      bevel: 3.2,
-      pipRadius: 2.0,
-      side: 'side',
-    });
+    if (shape.thickness < size * 0.18) {
+      // Only a slim, rounded lower edge is visible once the die settles.
+      roundedPolygonPath(ctx, shape.bottom, size * 0.16);
+      ctx.fillStyle = '#c7af91';
+      ctx.fill();
+    } else {
+      shape.sideFaces.forEach(({ points }, i) => drawDiceFace(ctx, points, i ? faces.right : faces.front, {
+        fillA: '#f4e3c9',
+        fillB: '#dec4a3',
+        rimA: '#ceaf8a',
+        rimB: '#ffffff',
+        stroke: 'rgba(188, 188, 188, 0.34)',
+        pip: '#251b18',
+        radius: 5,
+        bevel: 3.2,
+        pipRadius: 2,
+        side: 'side',
+      }));
+    }
     drawDiceFace(ctx, shape.top, faces.top, {
-      fillA: '#fff9ed',
-      fillB: '#fff0d9',
-      rimA: '#ceaf8a',
+      fillA: '#fff9ef',
+      fillB: '#fff3d9',
+      rimA: '#efd7b6',
       rimB: '#ffffff',
       stroke: 'rgba(188, 188, 188, 0.36)',
-      pip: '#14181d',
-      radius: 10,
-      bevel: 5.6,
-      pipRadius: 3.2,
+      pip: '#251b18',
+      radius: size * 0.16,
+      bevel: 1,
+      pipRadius: size * 0.0715,
       side: 'top',
     });
 
@@ -801,29 +806,21 @@ window.NarduBoardEngine = (function () {
   }
 
   function dieShape(body) {
-    const yaw = body.rz * Math.PI / 180;
+    const yaw = canvasYaw(body);
     const dieSize = currentDieSize();
     const half = dieSize / 2;
     const heightLift = Math.max(0, body.z) * 0.57;
-    const center = {
-      x: body.x,
-      y: body.y - heightLift - dieSize * 0.15,
-    };
-
-    const topPulse = body.rolling
-      ? 1 + Math.sin((body.rx + body.ry) * Math.PI / 180) * 0.015
-      : 1;
+    const tumble = body.rolling ? 1 - easeSettle(body.settle || 0) : 0;
+    const thickness = dieSize * (0.105 + tumble * (0.335 + Math.abs(Math.sin((body.ry || 0) * Math.PI / 180)) * 0.10));
+    const drop = { x: -Math.sin(yaw) * thickness * (1 - tumble), y: thickness };
+    const center = { x: body.x - drop.x / 2, y: body.y - heightLift - drop.y / 2 };
+    const topPulse = 1 + Math.sin(((body.rx || 0) + (body.ry || 0)) * Math.PI / 180) * 0.015 * tumble;
     const top = [
       projectSquareCorner(center, -half, -half, yaw, topPulse),
       projectSquareCorner(center, half, -half, yaw, topPulse),
       projectSquareCorner(center, half, half, yaw, topPulse),
       projectSquareCorner(center, -half, half, yaw, topPulse),
     ];
-    const thickness = dieSize * 0.44 + (body.rolling ? Math.abs(Math.sin(body.ry * Math.PI / 180)) * dieSize * 0.10 : 0);
-    const drop = {
-      x: Math.sin(yaw) * 1.6,
-      y: thickness,
-    };
     const bottom = top.map(p => ({ x: p.x + drop.x, y: p.y + drop.y }));
     const low = top.reduce((best, point, i) => point.y > top[best].y ? i : best, 0);
     const prev = (low + 3) % 4;
@@ -842,6 +839,7 @@ window.NarduBoardEngine = (function () {
     return {
       top,
       bottom,
+      thickness,
       sideFaces,
     };
   }
@@ -874,7 +872,7 @@ window.NarduBoardEngine = (function () {
     ctx.fill();
     ctx.clip();
     drawFaceShade(ctx, points, opts.side !== 'top');
-    drawPipsOnQuad(ctx, innerPoints, value, opts);
+    drawPipsOnQuad(ctx, opts.side === 'top' ? points : innerPoints, value, opts);
     ctx.restore();
 
     ctx.save();
@@ -986,9 +984,9 @@ window.NarduBoardEngine = (function () {
   }
 
   function pipSpots(face) {
-    const low = 0.25;
+    const low = 0.235;
     const mid = 0.5;
-    const high = 0.75;
+    const high = 0.765;
     const map = {
       1: [[mid, mid]],
       2: [[low, low], [high, high]],
@@ -1305,7 +1303,8 @@ window.NarduBoardEngine = (function () {
     const dieSize = currentDieSize();
 
     const defaultGap = boardRect.height < 420 ? Math.max(42, dieSize + 12) : 46;
-    const topGap = boardRect.height < 420 ? Math.max(52, dieSize + 18) : 70;
+    // Keep a valid landing area on very short landscape boards.
+    const topGap = Math.min(boardRect.height * 0.24, boardRect.height < 420 ? Math.max(52, dieSize + 18) : 70);
     const barLeft = barRect.left - boardRect.left;
     const barRight = barRect.right - boardRect.left;
 
@@ -1313,7 +1312,7 @@ window.NarduBoardEngine = (function () {
     const rollOnRight = color === viewColor;
     // Fixed rail margins would squeeze two dice into a single column on phones.
     const halfWidth = rollOnRight ? boardRect.width - barRight : barLeft;
-    const railGap = diceCount === 2 ? Math.min(defaultGap, halfWidth * 0.1) : defaultGap;
+    const railGap = Math.min(defaultGap, halfWidth * (diceCount === 2 ? 0.055 : 0.2));
 
     return {
       xMin: rollOnRight
@@ -1365,7 +1364,7 @@ window.NarduBoardEngine = (function () {
     for (let i = 0; i < diceCount; i++) {
       dice.push(pickRestingSpot(area, blockers, dice, targets?.[i]));
     }
-    return { geometryKey: diceGeometry()?.key, dice: diversifyRestingAngles(dice) };
+    return { geometryKey: diceGeometry()?.key, dice };
   }
 
   function pickOpeningPlacement(opening) {
@@ -1378,7 +1377,7 @@ window.NarduBoardEngine = (function () {
     const guestSpot = guestArea
       ? pickRestingSpot(guestArea, blockers, [])
       : fallbackDice(document.getElementById('board')?.getBoundingClientRect() || { width: 640, height: 380 }, 1, opening.guest.color || 'dark')[0];
-    return { geometryKey: diceGeometry()?.key, dice: diversifyRestingAngles([hostSpot, guestSpot]) };
+    return { geometryKey: diceGeometry()?.key, dice: [hostSpot, guestSpot] };
   }
 
   function pickRestingSpot(area, blockers, placed, target) {
@@ -1391,7 +1390,6 @@ window.NarduBoardEngine = (function () {
       ry: randomBetween(-4, 4),
       rz: randomBetween(0, 360),
       seed: Math.random() * 1000,
-      restYaw: 0,
     };
   }
 
@@ -1416,7 +1414,6 @@ window.NarduBoardEngine = (function () {
       body.y = clamp(y, settleArea.yMin, settleArea.yMax);
       placed.push({ x: body.x, y: body.y });
     });
-    diversifyRestingAngles(bodies);
   }
 
   function settleOpeningBodies(bodies, blockers) {
@@ -1436,7 +1433,6 @@ window.NarduBoardEngine = (function () {
       body.x = clamp(x, settleArea.xMin, settleArea.xMax);
       body.y = clamp(y, settleArea.yMin, settleArea.yMax);
     });
-    diversifyRestingAngles(bodies);
   }
 
   function insetDiceArea(area) {
@@ -1509,27 +1505,7 @@ window.NarduBoardEngine = (function () {
       rz: randomBetween(0, 360),
       seed: Math.random() * 1000,
     }));
-    return diversifyRestingAngles(dice);
-  }
-
-  function diversifyRestingAngles(dice) {
-    dice.forEach((body, index) => {
-      body.rz = normalizeFlatAngle(body.rz ?? randomBetween(0, 360));
-      for (let attempt = 0; attempt < 12; attempt++) {
-        const tooParallel = dice.slice(0, index).some(other =>
-          squareAngleDelta(body.rz, other.rz || 0) < MIN_REST_ANGLE_DELTA
-        );
-        if (!tooParallel) break;
-        body.rz = normalizeFlatAngle(body.rz + MIN_REST_ANGLE_DELTA + 8 + index * 11 + attempt * 7 + randomBetween(0, 12));
-      }
-      body.seed = body.rz + index * 71;
-    });
     return dice;
-  }
-
-  function squareAngleDelta(a, b) {
-    const diff = Math.abs((((a - b) % 90) + 90) % 90);
-    return Math.min(diff, 90 - diff);
   }
 
   function orientationFaces(top, seed = 0) {
@@ -1556,10 +1532,6 @@ window.NarduBoardEngine = (function () {
 
   function clamp(value, min, max) {
     return Math.max(min, Math.min(max, value));
-  }
-
-  function normalizeFlatAngle(value) {
-    return ((value % 360) + 360) % 360;
   }
 
   function speedOf(body) {

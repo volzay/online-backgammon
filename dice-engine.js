@@ -101,7 +101,6 @@ window.NarduDiceEngine = (function () {
           used: false,
           rolling: true,
           settle: 0,
-          restYaw: Math.random() * Math.PI * 2,
           nextFaceAt: this.now() + randomBetween(45, 95),
         };
       });

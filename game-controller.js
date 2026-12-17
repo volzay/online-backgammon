@@ -34,6 +34,7 @@ window.NarduController = (function () {
   let activeNeuralDecisionId = '';
   let neuralDecisionSerial = 0;
   let fairDiceInFlight = false;
+  let retryDiceNow = null;
   let autoRollTimer = null;
   let roomSettingsPending = false;
   let roomSettingsError = false;
@@ -1256,6 +1257,8 @@ window.NarduController = (function () {
     remoteVersion = 0;
     remoteResignation = null;
     remoteResignationFailed = false;
+    if (typeof retryDiceNow === 'function') retryDiceNow();
+    isRolling = false;
     fairDiceError = '';
     botPlannerError = '';
     activeNeuralDecisionId = '';
@@ -2245,7 +2248,7 @@ window.NarduController = (function () {
     if (!ready || !currentGame()) return false;
     if (gameOverPublishPromise || state.phase === 'over' || state.winner) return false;
     try {
-      const data = await window.NarduRooms.putGameState(code, payload, botAnalysisVersion);
+      const data = await window.NarduRooms.putGameState(code, payload, botAnalysisVersion, { waitForRetry: current.waitForRetry, isCurrent: currentGame });
       if (!currentGame()) return false;
       if (Number.isFinite(data?.version)) botAnalysisVersion = data.version;
       return true;
@@ -2268,7 +2271,7 @@ window.NarduController = (function () {
           state.phase === 'over' ||
           state.winner
         ) return false;
-        const saved = await window.NarduRooms.putGameState(code, payload, botAnalysisVersion);
+        const saved = await window.NarduRooms.putGameState(code, payload, botAnalysisVersion, { waitForRetry: current.waitForRetry, isCurrent: currentGame });
         if (!currentGame()) return false;
         if (Number.isFinite(saved?.version)) botAnalysisVersion = saved.version;
         return true;
@@ -2327,6 +2330,7 @@ window.NarduController = (function () {
     // already in flight stay immutable; all superseded callers resolve when
     // the latest replacement has been accepted.
     botAnalysisPendingPublish = {
+      waitForRetry: options.waitForRetry,
       serial,
       payload,
       generation: botAnalysisStartupGeneration,
@@ -2509,14 +2513,25 @@ window.NarduController = (function () {
 
   async function publishRemoteState(options = {}) {
     if (practiceMode) return false;
+    if (options.protectedRoll) {
+      const code = remoteCode;
+      const generation = botAnalysisStartupGeneration;
+      const { startedAt, phase, turn } = state;
+      options = { ...options, waitForRetry: delay => waitForDiceRetry(delay, code, generation, startedAt, phase, turn) };
+    }
     if (mode === 'bot') return publishBotAnalysisState(options);
     if (mode !== 'remote' || !remoteCode || state.phase === 'waiting' || isApplyingRemote) return;
     syncTurnClock();
     persistRoomSnapshot();
     const payload = remoteStatePayload();
+    const code = remoteCode;
+    const generation = botAnalysisStartupGeneration;
+    const startedAt = state.startedAt;
+    options = { ...options, isCurrent: () => remoteCode === code
+      && generation === botAnalysisStartupGeneration && state?.startedAt === startedAt };
     remotePublishQueue = remotePublishQueue
       .catch(() => {})
-      .then(() => publishRemoteStateNow(payload));
+      .then(() => publishRemoteStateNow(payload, options));
     return remotePublishQueue;
   }
 
@@ -2527,13 +2542,14 @@ window.NarduController = (function () {
     if (mode === 'remote' && !state?.winner && state?.phase !== 'over') publishRemoteState();
   }
 
-  async function publishRemoteStateNow(payload) {
-    if (mode !== 'remote' || !remoteCode || payload.phase === 'waiting' || isApplyingRemote) return;
+  async function publishRemoteStateNow(payload, options = {}) {
+    const isCurrent = options.isCurrent || (() => true);
+    if (!isCurrent() || mode !== 'remote' || !remoteCode || payload.phase === 'waiting' || isApplyingRemote) return;
     const version = remoteVersion;
     try {
       if (window.NarduRooms?.configured?.()) {
-        const data = await window.NarduRooms.putGameState(remoteCode, payload, version);
-        if (Number.isFinite(data.version)) remoteVersion = Math.max(remoteVersion, data.version);
+        const data = await window.NarduRooms.putGameState(remoteCode, payload, version, options);
+        if (isCurrent() && Number.isFinite(data.version)) remoteVersion = Math.max(remoteVersion, data.version);
         return;
       }
       const response = await fetch(`/api/rooms/${encodeURIComponent(remoteCode)}/game`, {
@@ -2545,14 +2561,15 @@ window.NarduController = (function () {
         body: JSON.stringify({ state: payload, version }),
       });
       const data = await response.json().catch(() => ({}));
-      if (response.ok && Number.isFinite(data.version)) remoteVersion = Math.max(remoteVersion, data.version);
+      if (isCurrent() && response.ok && Number.isFinite(data.version)) remoteVersion = Math.max(remoteVersion, data.version);
     } catch (error) {
+      if (!isCurrent()) return;
       if (error?.status === 409) {
         const rejectedState = state;
         const recovered = await recoverRemotePublishConflict(payload);
-        if (!recovered) {
+        if (isCurrent() && !recovered) {
           await pollRemoteState({ force: true });
-          if (state === rejectedState) await handleFairDiceFailure(error);
+          if (isCurrent() && state === rejectedState) await handleFairDiceFailure(error);
         }
       }
       // Legacy rooms keep their previous offline behavior. Protected games
@@ -2774,6 +2791,8 @@ window.NarduController = (function () {
       && JSON.stringify(state.cube) !== JSON.stringify(nextState.cube));
     if (cubeChanged) {
       botAnalysisStartupGeneration += 1;
+      if (typeof retryDiceNow === 'function') retryDiceNow();
+      fairDiceInFlight = false;
       isRolling = false; isAnimating = false; isChainingMove = false;
       cancelActiveDrag();
       previousStateForAnimation = null;
@@ -3270,6 +3289,9 @@ window.NarduController = (function () {
     }
     if (typeof botPlannerError !== 'undefined' && botPlannerError && !state.winner) return { text: botPlannerError, tone: 'waiting' };
     if (fairDiceError) return { text: fairDiceError, tone: 'waiting' };
+    if (typeof retryDiceNow === 'function') return { text: lang() === 'en'
+      ? 'Reconnecting to verify the same roll…'
+      : 'Восстанавливаем связь для подтверждения броска…', tone: 'waiting' };
     if (fairDiceInFlight) return { text: lang() === 'en' ? 'Preparing and verifying the dice roll…' : 'Подготавливаем и проверяем бросок…', tone: 'waiting' };
     if (botAnalysisRestorePending) return { text: tr(botAnalysisRestoreError ? 'restore_failed' : 'preparing'), tone: 'waiting' };
     if (state.phase === 'waiting') return { text: tr('turn_waiting'), tone: 'waiting' };
@@ -3932,23 +3954,55 @@ window.NarduController = (function () {
     return roll.join(':');
   }
 
+  // Keep the original protected request suspended. The button, the network
+  // coming back and the timer only wake this one operation, never roll again.
+  async function waitForDiceRetry(delay, code, generation, game, phase, turn) {
+    const active = () => isRolling && generation === botAnalysisStartupGeneration
+      && remoteCode === code && state?.startedAt === game
+      && state.phase === phase && state.turn === turn && !state.winner && !state.cube?.pending
+      && !remoteResignation && !fairDiceError && !spectatorMode;
+    if (!active() || retryDiceNow) return false;
+    await new Promise(resolve => {
+      const wake = () => {
+        window.clearTimeout(timer);
+        window.removeEventListener('online', wake);
+        if (retryDiceNow === wake) retryDiceNow = null;
+        resolve();
+      };
+      const timer = window.setTimeout(wake, delay);
+      window.addEventListener('online', wake, { once: true });
+      retryDiceNow = wake;
+      render({ diceTransition: true });
+    });
+    if (!active()) return false;
+    render({ diceTransition: true });
+    return true;
+  }
+
   async function shaDiceRoll({ label, color, noTie = false } = {}) {
     if (remoteCode && mode !== 'hotseat' && window.NarduRooms?.fairDicePolicy) {
-      let policy = await window.NarduRooms.fairDicePolicy(remoteCode);
+      const code = remoteCode;
+      const generation = botAnalysisStartupGeneration;
+      const { startedAt, phase, turn } = state;
+      const sameGame = () => code === remoteCode && generation === botAnalysisStartupGeneration
+        && startedAt === state?.startedAt;
+      let policy = await window.NarduRooms.fairDicePolicy(code);
       // A protected request refreshes its epoch/variant inside requestFairDice.
       // Do not download the archive twice. Recheck a legacy result so an
       // explicitly enabled policy can never fall through to local dice.
-      if (policy.required !== true) policy = await window.NarduRooms.fairDicePolicy(remoteCode, { refresh: true });
+      if (policy.required !== true) policy = await window.NarduRooms.fairDicePolicy(code, { refresh: true });
+      if (!sameGame()) throw new Error('Dice request superseded.');
       if (policy.required) {
         fairDiceInFlight = true;
         render({ diceTransition: true });
-        await publishRemoteState();
+        await publishRemoteState({ protectedRoll: true });
+        if (!sameGame()) throw new Error('Dice checkpoint superseded.');
         if (fairDiceError) throw new Error('The protected room is paused.');
-        const proof = await window.NarduRooms.requestFairDice(remoteCode, {
+        const proof = await window.NarduRooms.requestFairDice(code, {
           label: label === 'opening' ? 'opening' : 'roll',
           color: label === 'opening' ? 'none' : color,
-        });
-        fairDiceInFlight = false;
+        }, { isCurrent: sameGame, waitForRetry: delay => waitForDiceRetry(delay, code, generation, startedAt, phase, turn) });
+        if (sameGame()) fairDiceInFlight = false;
         return { hash: proof.sha256, input: proof.sha256Input, values: proof.dice.slice(),
           roll: expandRollValues(proof.dice), rerolls: proof.rerolls, proof };
       }
@@ -4196,7 +4250,7 @@ window.NarduController = (function () {
   function renderRollButton() {
     const button = document.getElementById('roll-btn');
     if (!button) return;
-    const retry = roomSettingsPending && roomSettingsError && !spectatorMode;
+    const retry = (roomSettingsPending && roomSettingsError || typeof retryDiceNow === 'function') && !spectatorMode;
     button.hidden = !retry && ((!manualRollMode() && !cubeRollChoiceRequired()) || spectatorMode);
     button.disabled = retry ? false : !canManualRoll();
     const label = button.querySelector('[data-roll-label]');
@@ -4205,6 +4259,7 @@ window.NarduController = (function () {
   }
 
   function rollFromButton() {
+    if (typeof retryDiceNow === 'function') { retryDiceNow(); return; }
     if (roomSettingsPending && roomSettingsError) { void loadRoomRollMode(); return; }
     if (!canManualRoll()) return;
     if (state.phase === 'opening'&&window.NarduIndividualOpening?.uses(state))void rollIndividualOpeningDie(playerColor);
@@ -4438,7 +4493,7 @@ window.NarduController = (function () {
       }
       state.rollToken = `opening:${fair.hash.slice(0, 16)}:${opening.host.die}:${opening.guest.die}`;
       if (fair.proof) {
-        const saved = await publishRemoteState();
+        const saved = await publishRemoteState({ protectedRoll: true });
         if (generation !== botAnalysisStartupGeneration) return;
         if ((mode === 'bot' && !saved) || fairDiceError) throw new Error('Could not commit verified opening dice.');
       } else publishRemoteState();
@@ -4492,7 +4547,7 @@ window.NarduController = (function () {
     isRolling = true;
     try {
       if (mode === 'remote' || mode === 'bot') {
-        const saved = await publishRemoteState();
+        const saved = await publishRemoteState({ protectedRoll: true });
         if (generation !== botAnalysisStartupGeneration || state.startedAt !== startedAt || remoteCode !== room) return;
         if ((mode === 'bot' && state.openingRoll?.fairDiceProof && !saved) || fairDiceError) {
           throw new Error('Could not commit the opening turn.');
@@ -4643,7 +4698,7 @@ window.NarduController = (function () {
       state.rollToken = `roll:${fair.hash.slice(0, 16)}:${compactRollText(r)}`;
       if (practiceMode && rollingTurn === playerColor) practiceRollHash ||= fair.hash;
       if (fair.proof) {
-        const saved = await publishRemoteState();
+        const saved = await publishRemoteState({ protectedRoll: true });
         if (generation !== botAnalysisStartupGeneration) return;
         if ((mode === 'bot' && !saved) || fairDiceError) throw new Error('Could not commit verified turn dice.');
       } else publishRemoteState();

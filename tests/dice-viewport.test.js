@@ -76,6 +76,15 @@ function assertVisible(h, bodies, colors) {
   });
 }
 
+function assertPair(h, bodies) {
+  const [left, right] = [...bodies].sort((a, b) => a.x - b.x);
+  const size = h.engine.getDiceDebug().diceSize;
+  assert.ok(Math.abs(right.x - left.x - size * 1.35) < 0.01);
+  assert.equal(left.y, right.y);
+  assert.equal(left.restYaw, -9 * Math.PI / 180);
+  assert.equal(right.restYaw, 7 * Math.PI / 180);
+}
+
 for (const color of ['white', 'dark']) {
   test(`settled ${color} dice reflow after repeated portrait/landscape and fullscreen size changes`, () => {
     const h = harness();
@@ -90,8 +99,7 @@ for (const color of ['white', 'dark']) {
       const center = width / 2 + (color === h.size.viewColor ? 1 : -1) * (width + h.size.barWidth) / 4;
       assert.ok(Math.abs((bodies[0].x + bodies[1].x) / 2 - center) < 0.01);
       assert.ok(bodies.every(body => body.y === height / 2));
-      const spacing = bodies[1].x - bodies[0].x;
-      assert.ok(spacing >= 40 && spacing <= 55, 'dice should form a close pair');
+      assertPair(h, bodies);
     }
     const before = h.frames.at(-1);
     h.render(color);
@@ -104,9 +112,10 @@ test('the roll and the restored turn avoid a stack in the middle lane as a pair'
   h.render();
   const positions = () => h.frames.at(-1).map(({ x, y }) => [x, y]);
   const restored = positions();
-  assert.ok(restored.every(([x]) => x + 20 <= 685 || x - 20 >= 730));
-  assert.equal(restored[0][1], restored[1][1]);
-  assert.ok(restored[1][0] - restored[0][0] <= 55);
+  const half = h.engine.getDiceDebug().diceSize / 2;
+  assert.equal(half, 22.5);
+  assert.ok(restored.every(([x]) => x + half <= 685 || x - half >= 730));
+  assertPair(h, h.frames.at(-1));
 
   const roll = h.engine.animateDiceRoll({ layer: h.layer, color: 'white', faces: [6, 6] });
   const window = {};
@@ -118,10 +127,33 @@ test('the roll and the restored turn avoid a stack in the middle lane as a pair'
     raf: callback => queueMicrotask(() => callback(now += 16)),
   });
   assert.deepEqual(positions(), restored, 'the physics animation must land at the chosen spots');
+  assert.ok(h.frames.some(frame => frame[0].rolling && frame[0].settle > 0));
+  for (const [left, right] of h.frames) {
+    assert.equal(left.restYaw, -9 * Math.PI / 180);
+    assert.equal(right.restYaw, 7 * Math.PI / 180);
+  }
   h.finishRoll(bodies);
   await roll;
+  assertPair(h, h.frames.at(-1));
   assert.deepEqual(positions(), restored, 'settling must not displace dice');
   assert.deepEqual(h.frames.at(-1).map(die => die.face), [6, 6]);
+});
+
+test('a wide doubling bar and a short phone board still leave room for both dice', () => {
+  for (const [width, height, innerWidth, innerHeight] of [[290, 270, 320, 568], [370, 146, 568, 320]]) {
+    for (const color of ['white', 'dark']) {
+      const h = harness();
+      Object.assign(h.size, { width, height, barWidth: 50 });
+      Object.assign(h.window, { innerWidth, innerHeight });
+      h.render(color);
+      assert.equal(h.engine.getDiceDebug().diceSize, 37);
+      const bodies = h.frames.at(-1);
+      assertVisible(h, bodies, [color, color]);
+      assertPair(h, bodies);
+      const center = width / 2 + (color === 'white' ? 1 : -1) * (width + 50) / 4;
+      assert.ok(Math.abs((bodies[0].x + bodies[1].x) / 2 - center) < 0.01);
+    }
+  }
 });
 
 test('opening dice reflow on both player halves with the same opening token', () => {
@@ -133,6 +165,8 @@ test('opening dice reflow on both player halves with the same opening token', ()
     h.engine.renderOpeningDice(h.layer, opening, { token: 'same-opening' });
     assertVisible(h, h.frames.at(-1), ['white', 'dark']);
     assert.deepEqual(h.frames.at(-1).map(body => body.face), [6, 1]);
+    // The host is on the right, but its face remains the first in the array.
+    assert.deepEqual(h.frames.at(-1).map(body => body.restYaw), [7 * Math.PI / 180, -9 * Math.PI / 180]);
   }
 });
 
