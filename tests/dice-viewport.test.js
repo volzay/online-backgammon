@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
-function harness({ observer = true } = {}) {
+function harness({ observer = true, checkers = [] } = {}) {
   const size = { width: 940, height: 540, barWidth: 30, viewColor: 'white' };
   const frames = [];
   const observers = [];
@@ -14,7 +14,7 @@ function harness({ observer = true } = {}) {
   const barRect = () => ({ left: 20 + (size.width - size.barWidth) / 2,
     right: 20 + (size.width + size.barWidth) / 2, top: 100, bottom: 100 + size.height });
   const board = { dataset: {}, getBoundingClientRect: rect,
-    querySelector: () => ({ getBoundingClientRect: barRect }), querySelectorAll: () => [] };
+    querySelector: () => ({ getBoundingClientRect: barRect }), querySelectorAll: () => checkers.map(checker => ({ getBoundingClientRect: () => checker })) };
   Object.defineProperty(board.dataset, 'viewColor', { get: () => size.viewColor });
   const layer = { dataset: {}, classList: { add() {}, remove() {} },
     querySelector: () => layer.canvas || null,
@@ -87,13 +87,42 @@ for (const color of ['white', 'dark']) {
       assertVisible(h, bodies, [color, color]);
       assert.deepEqual(bodies.map(body => body.face), [2, 5]);
       assert.deepEqual(bodies.map(body => body.used), [false, true]);
-      assert.ok(Math.hypot(bodies[0].x - bodies[1].x, bodies[0].y - bodies[1].y) >= 40);
+      const center = width / 2 + (color === h.size.viewColor ? 1 : -1) * (width + h.size.barWidth) / 4;
+      assert.ok(Math.abs((bodies[0].x + bodies[1].x) / 2 - center) < 0.01);
+      assert.ok(bodies.every(body => body.y === height / 2));
+      const spacing = bodies[1].x - bodies[0].x;
+      assert.ok(spacing >= 40 && spacing <= 55, 'dice should form a close pair');
     }
     const before = h.frames.at(-1);
     h.render(color);
     assert.deepEqual(h.frames.at(-1), before, 'ordinary rerenders must not move settled dice');
   });
 }
+
+test('the roll and the restored turn avoid a stack in the middle lane as a pair', async () => {
+  const h = harness({ checkers: [{ left: 705, right: 750, top: 350, bottom: 395 }] });
+  h.render();
+  const positions = () => h.frames.at(-1).map(({ x, y }) => [x, y]);
+  const restored = positions();
+  assert.ok(restored.every(([x]) => x + 20 <= 685 || x - 20 >= 730));
+  assert.equal(restored[0][1], restored[1][1]);
+  assert.ok(restored[1][0] - restored[0][0] <= 55);
+
+  const roll = h.engine.animateDiceRoll({ layer: h.layer, color: 'white', faces: [6, 6] });
+  const window = {};
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'dice-engine.js'), 'utf8'), { window });
+  let now = 0;
+  const bodies = await window.NarduDiceEngine.roll({
+    ...h.rollOptions,
+    now: () => now,
+    raf: callback => queueMicrotask(() => callback(now += 16)),
+  });
+  assert.deepEqual(positions(), restored, 'the physics animation must land at the chosen spots');
+  h.finishRoll(bodies);
+  await roll;
+  assert.deepEqual(positions(), restored, 'settling must not displace dice');
+  assert.deepEqual(h.frames.at(-1).map(die => die.face), [6, 6]);
+});
 
 test('opening dice reflow on both player halves with the same opening token', () => {
   const h = harness();

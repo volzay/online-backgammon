@@ -193,6 +193,7 @@ window.NarduBoardEngine = (function () {
       return window.NarduDiceEngine.roll({
         area,
         blockers,
+        targets: pairTargets(area, blockers),
         color: placementColor,
         diceGap: currentDiceGap(),
         diceSize: currentDieSize(),
@@ -386,10 +387,11 @@ window.NarduBoardEngine = (function () {
     // Drop each die from just above a checker-free spot, so it falls onto the
     // board and bounces to rest rather than skidding in from the side rail.
     const settleArea = insetDiceArea(area) || area;
+    const targets = pairTargets(area, blockers);
     const bodies = [];
     const placed = [];
     for (let i = 0; i < diceCount; i++) {
-      const target = findClearSpot(settleArea, blockers, placed, currentDieSize(), currentDiceGap());
+      const target = targets?.[i] ?? findClearSpot(settleArea, blockers, placed, currentDieSize(), currentDiceGap());
       placed.push(target);
       bodies.push({
         x: clamp(target.x + randomBetween(-8, 8), settleArea.xMin, settleArea.xMax),
@@ -758,9 +760,9 @@ window.NarduBoardEngine = (function () {
 
     ctx.save();
     drawDiceFace(ctx, shape.sideFaces[0].points, faces.front, {
-      fillA: '#e8e8e8',
-      fillB: '#dedede',
-      rimA: '#bdbdbd',
+      fillA: '#f4e3c9',
+      fillB: '#dec4a3',
+      rimA: '#ceaf8a',
       rimB: '#ffffff',
       stroke: 'rgba(188, 188, 188, 0.34)',
       pip: '#14181d',
@@ -770,9 +772,9 @@ window.NarduBoardEngine = (function () {
       side: 'side',
     });
     drawDiceFace(ctx, shape.sideFaces[1].points, faces.right, {
-      fillA: '#e6e6e6',
-      fillB: '#d9d9d9',
-      rimA: '#b9b9b9',
+      fillA: '#ecdbc1',
+      fillB: '#d5ba95',
+      rimA: '#c0a37e',
       rimB: '#ffffff',
       stroke: 'rgba(188, 188, 188, 0.32)',
       pip: '#14181d',
@@ -782,9 +784,9 @@ window.NarduBoardEngine = (function () {
       side: 'side',
     });
     drawDiceFace(ctx, shape.top, faces.top, {
-      fillA: '#eeeeee',
-      fillB: '#e4e4e4',
-      rimA: '#bdbdbd',
+      fillA: '#fff9ed',
+      fillB: '#fff0d9',
+      rimA: '#ceaf8a',
       rimB: '#ffffff',
       stroke: 'rgba(188, 188, 188, 0.36)',
       pip: '#14181d',
@@ -1252,8 +1254,12 @@ window.NarduBoardEngine = (function () {
     const targetRect = targetPoint?.getBoundingClientRect();
     if (!targetRect) return null;
 
-    const gap = stackGap(opts.destinationCount + 1, opts.source.width, targetPoint);
-    const inset = stackInset(targetPoint);
+    const inset = stackInset();
+    const gap = checkerStackGap(opts.destinationCount + 1, {
+      checker: document.getElementById('checker-measure')?.getBoundingClientRect?.().width || opts.source.width,
+      height: document.getElementById('board')?.getBoundingClientRect().height || targetRect.height * 2,
+      inset,
+    });
     const isBottomQuad = targetPoint.classList.contains('bottom');
     return {
       x: targetRect.left + targetRect.width / 2 - opts.source.width / 2,
@@ -1275,20 +1281,12 @@ window.NarduBoardEngine = (function () {
     return inset || boardCssPx('--checker-seat-inset', Math.max(6, currentCheckerSize() * 0.36));
   }
 
-  function stackAreaHeight(pointEl, count = 1) {
-    const boardHeight = document.getElementById('board')?.getBoundingClientRect().height || 540;
-    if (count >= 12) return boardHeight * 0.74;
-    const pointHeight = pointEl?.getBoundingClientRect?.().height;
-    if (Number.isFinite(pointHeight) && pointHeight > 0) return pointHeight;
-    return boardHeight / 2;
-  }
-
-  function stackGap(count, checkerSize = currentCheckerSize(), pointEl = null) {
+  // Static stacks and animation targets must occupy the same space. Leave a
+  // free strip across the centre for dice, even for opposing stacks of 15.
+  function checkerStackGap(count, { checker, height, inset }) {
     if (count <= 1) return 0;
-    const preferred = checkerSize * (count <= 5 ? 0.62 : count <= 8 ? 0.48 : count <= 12 ? 0.36 : 0.29);
-    const available = stackAreaHeight(pointEl, count) - stackInset() * 2 - checkerSize;
-    const fitted = available / Math.max(1, count - 1);
-    return Math.max(0, Math.min(preferred, fitted));
+    const available = height * (count >= 9 ? .48 : .43) - inset - checker;
+    return Math.max(0, Math.min(checker * .95, available / (count - 1)));
   }
 
   function currentCheckerSize() {
@@ -1306,13 +1304,16 @@ window.NarduBoardEngine = (function () {
     if (!boardRect || !barRect) return null;
     const dieSize = currentDieSize();
 
-    const railGap = boardRect.height < 420 ? Math.max(42, dieSize + 12) : 46;
+    const defaultGap = boardRect.height < 420 ? Math.max(42, dieSize + 12) : 46;
     const topGap = boardRect.height < 420 ? Math.max(52, dieSize + 18) : 70;
     const barLeft = barRect.left - boardRect.left;
     const barRight = barRect.right - boardRect.left;
 
     const viewColor = board.dataset.viewColor || 'white';
     const rollOnRight = color === viewColor;
+    // Fixed rail margins would squeeze two dice into a single column on phones.
+    const halfWidth = rollOnRight ? boardRect.width - barRight : barLeft;
+    const railGap = diceCount === 2 ? Math.min(defaultGap, halfWidth * 0.1) : defaultGap;
 
     return {
       xMin: rollOnRight
@@ -1327,6 +1328,28 @@ window.NarduBoardEngine = (function () {
     };
   }
 
+  // Choose the same landing layout before a roll and when restoring a turn.
+  // Prefer the middle lane, moving the pair together around tall checker stacks.
+  function pairTargets(area, blockers) {
+    if (area.diceCount !== 2) return null;
+    const { xMin, xMax, yMin, yMax } = insetDiceArea(area);
+    const size = currentDieSize();
+    const step = Math.max(size * 1.35, size + currentDiceGap());
+    const spare = xMax - xMin - step;
+    if (spare < 0 || yMax <= yMin) return null;
+
+    const offsets = [0, -0.125, 0.125, -0.25, 0.25, -0.375, 0.375, -0.5, 0.5];
+    for (const dy of offsets) {
+      const y = yMin + (0.5 + dy) * (yMax - yMin);
+      for (const dx of offsets) {
+        const x = xMin + (0.5 + dx) * spare;
+        const pair = [{ x, y }, { x: x + step, y }];
+        if (pair.every(spot => isSpotClear(spot, blockers, []))) return pair;
+      }
+    }
+    return null; // No clear pair fits. Search for separate spots as usual.
+  }
+
   function pickDicePlacement(color, diceCount) {
     const board = document.getElementById('board');
     const boardRect = board?.getBoundingClientRect();
@@ -1337,9 +1360,10 @@ window.NarduBoardEngine = (function () {
     }
 
     const blockers = checkerBlockers();
+    const targets = pairTargets(area, blockers);
     const dice = [];
     for (let i = 0; i < diceCount; i++) {
-      dice.push(pickRestingSpot(area, blockers, dice, i));
+      dice.push(pickRestingSpot(area, blockers, dice, targets?.[i]));
     }
     return { geometryKey: diceGeometry()?.key, dice: diversifyRestingAngles(dice) };
   }
@@ -1349,17 +1373,16 @@ window.NarduBoardEngine = (function () {
     const guestArea = diceRollArea(opening.guest.color || 'dark', 1);
     const blockers = checkerBlockers();
     const hostSpot = hostArea
-      ? pickRestingSpot(hostArea, blockers, [], 0)
+      ? pickRestingSpot(hostArea, blockers, [])
       : fallbackDice(document.getElementById('board')?.getBoundingClientRect() || { width: 640, height: 380 }, 1, opening.host.color || 'white')[0];
     const guestSpot = guestArea
-      ? pickRestingSpot(guestArea, blockers, [], 0)
+      ? pickRestingSpot(guestArea, blockers, [])
       : fallbackDice(document.getElementById('board')?.getBoundingClientRect() || { width: 640, height: 380 }, 1, opening.guest.color || 'dark')[0];
     return { geometryKey: diceGeometry()?.key, dice: diversifyRestingAngles([hostSpot, guestSpot]) };
   }
 
-  function pickRestingSpot(area, blockers, placed, index) {
-    const placedPts = placed.map(spot => ({ x: spot.x, y: spot.y }));
-    const spot = findClearSpot(area, blockers || [], placedPts, currentDieSize(), currentDiceGap());
+  function pickRestingSpot(area, blockers, placed, target) {
+    const spot = target ?? findClearSpot(area, blockers || [], placed, currentDieSize(), currentDiceGap());
     return {
       x: spot.x,
       y: spot.y,
@@ -1556,6 +1579,7 @@ window.NarduBoardEngine = (function () {
 
   return {
     animateCheckerMove,
+    checkerStackGap,
     animateDiceRoll,
     animateOpeningRoll,
     createDie,
