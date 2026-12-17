@@ -85,6 +85,8 @@
   const neuralBotMetadataByRoom = new Map();
   const fairDicePolicies = new Map();
   const fairDiceCommittedContexts = new Map();
+  // Keep only the most recent acknowledged bot journal, never a speculative write.
+  let confirmedJournal = null;
   const profileHeartbeatAt = new Map();
   const longBotExperiencePromises = new Map();
   const shortBotExperiencePromises = new Map();
@@ -1003,6 +1005,7 @@
   async function ensureBotAnalysisRoom(payload = {}) {
     const normalizedCode = normalizeCode(payload.code);
     fairDicePolicies.delete(normalizedCode);
+    if (confirmedJournal?.code === normalizedCode) confirmedJournal = null;
     fairDiceCommittedContexts.delete(normalizedCode);
     neuralBotMetadataByRoom.delete(normalizedCode);
     if (!normalizedCode) throw roomError("Не указан код партии для анализа.", 400);
@@ -1507,6 +1510,7 @@
     // A direct authoritative read supersedes any one-use context left by a
     // preceding state acknowledgement.
     fairDiceCommittedContexts.delete(normalizedCode);
+    if (confirmedJournal?.code === normalizedCode) confirmedJournal = null;
     const conditional = !contextOnly && Number.isSafeInteger(knownVersion) && knownVersion > 0;
     if (!configured()) {
       const ownerToken = botAnalysisOwnerToken(normalizedCode);
@@ -1581,14 +1585,21 @@
         throw roomError("Запрос относится к предыдущей партии.", 409);
       }
     };
-    const client = await supabase();
-    const { data, error } = await client.auth.getSession();
-    if (error) throw supabaseError(error, "Could not load dice session.");
-    const token = localUserIsGuest() ? window.NARDU_ENV.supabaseAnonKey
-      : data?.session?.access_token || window.NARDU_ENV.supabaseAnonKey;
     const url = `${base.href.replace(/\/$/, '')}/${path}`;
-    const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${token}`,
-      ...(window.NarduApp?.guestRequestHeaders?.() || {}) };
+    let headers;
+    const requestHeaders = async signal => {
+      if (headers) return headers;
+      const client = await supabase({ signal });
+      const { data, error } = await awaitWithAbort(client.auth.getSession(), signal);
+      if (error) throw supabaseError(error, "Could not load dice session.");
+      throwIfAborted(signal);
+      ensureCurrent();
+      const token = localUserIsGuest() ? window.NARDU_ENV.supabaseAnonKey
+        : data?.session?.access_token || window.NARDU_ENV.supabaseAnonKey;
+      headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${token}`,
+        ...(window.NarduApp?.guestRequestHeaders?.() || {}) };
+      return headers;
+    };
     // Freeze the exact bytes before the first send. A lost response must not
     // change the checkpoint version, reservation or client contribution.
     const payload = JSON.stringify(body);
@@ -1596,7 +1607,10 @@
       throwIfAborted(options.signal);
       ensureCurrent();
       try {
-        const result = await sendFairDiceJson(url, headers, payload, options.signal);
+        // Recover a lost first response quickly, but still allow a slow link
+        // the full deadline on later attempts. Never race two dice requests.
+        const timeoutMs = protectedStep ? [2200, 4500][attempt] ?? 12000 : 12000;
+        const result = await sendFairDiceJson(url, requestHeaders, payload, options.signal, timeoutMs);
         ensureCurrent();
         return result;
       } catch (failure) {
@@ -1611,21 +1625,26 @@
     }
   }
 
-  async function sendFairDiceJson(url, headers, payload, signal) {
+  async function sendFairDiceJson(url, requestHeaders, payload, signal, timeoutMs) {
     const controller = new AbortController();
     const abort = () => controller.abort();
     if (signal?.aborted) controller.abort();
     signal?.addEventListener('abort', abort, { once: true });
-    const timeout = window.setTimeout(abort, 12000);
+    const timeout = window.setTimeout(abort, timeoutMs);
     try {
-      const response = await fetch(url, {
-        method: 'POST', cache: 'no-store', credentials: 'omit', signal: controller.signal,
-        headers, body: payload,
-      });
+      const headers = await requestHeaders(controller.signal);
+      // Some transports leave the fetch or response reader pending on abort.
+      const response = await awaitWithAbort(Promise.resolve().then(() => {
+        throwIfAborted(controller.signal);
+        return fetch(url, {
+          method: 'POST', cache: 'no-store', credentials: 'omit', signal: controller.signal,
+          headers, body: payload,
+        });
+      }), controller.signal);
       // A gateway can return an HTML 502/504. Keep its actual status so
       // e.g. a non-JSON 403 is never retried as a temporary outage.
       let result;
-      try { result = await response.json(); }
+      try { result = await awaitWithAbort(response.json(), controller.signal); }
       catch (error) {
         if (response.ok || error?.name !== 'SyntaxError') throw error;
         result = {};
@@ -1785,6 +1804,38 @@
     }
   }
 
+  async function putVerifiedState(code, state, version, policy, options) {
+    const body = { code, state, version };
+    const eligible = policy.protocol === 'system-csprng-v1' && policy.gameId && state?.mode === 'bot'
+      && state.phase !== 'over' && Array.isArray(state.history);
+    const length = eligible ? state.history.length : 0;
+    const history = length ? JSON.stringify(state.history) : null;
+    const base = confirmedJournal;
+    let outgoing = body;
+    if (eligible && base?.code === code && base.gameId === policy.gameId && base.version === version) {
+      const added = state.history.length - base.length;
+      if (added >= 0 && JSON.stringify(state.history.slice(added)) === base.history) {
+        outgoing = { code, version, historyBase: { gameId: base.gameId, length: base.length },
+          state: { ...state, history: state.history.slice(0, added) } };
+      }
+    }
+    let result;
+    try {
+      result = await fairDiceJson('state', outgoing, options);
+    } catch (error) {
+      // An older coordinator after rollback rejects the extra field before
+      // writing. Never switch payloads after a timeout or ambiguous result.
+      if (!outgoing.historyBase || error.status !== 400 || error.code !== 'INVALID_FIELDS') throw error;
+      confirmedJournal = null;
+      result = await fairDiceJson('state', body, options);
+    }
+    if (eligible && result.historyDelta === true && !result.deferred && result.ok === true
+        && result.gameId === policy.gameId && result.version === version + 1 && length) {
+      confirmedJournal = { code, gameId: policy.gameId, version: result.version, length, history };
+    } else if (confirmedJournal?.code === code) confirmedJournal = null;
+    return result;
+  }
+
   async function putGameState(code, state, version = 0, options = {}) {
     const normalizedCode = normalizeCode(code);
     state = publishedBotState(state);
@@ -1796,8 +1847,9 @@
       });
     }
     await assertPinnedNeuralRoom(normalizedCode, state);
-    if ((await fairDicePolicy(normalizedCode))?.required) {
-      const result = await fairDiceJson('state', { code: normalizedCode, state, version: Number(version) || 0 }, options);
+    const policy = await fairDicePolicy(normalizedCode);
+    if (policy?.required) {
+      const result = await putVerifiedState(normalizedCode, state, Number(version) || 0, policy, options);
       const previousPolicy = fairDicePolicies.get(normalizedCode) || {};
       const gameId = typeof result.gameId === 'string' ? result.gameId : previousPolicy.gameId;
       const protocol = typeof result.protocol === 'string' ? result.protocol : previousPolicy.protocol;
