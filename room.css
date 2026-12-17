@@ -236,12 +236,41 @@ html[data-board-style="wood"]:not([data-dark-checker="black"]) {
   overflow: visible;
   --board-bar-width: clamp(32px, 7cqw, 88px);
   grid-template-columns: 1fr var(--board-bar-width) 1fr;
-  --checker-size: calc((100cqw - 2 * var(--frame-x) - var(--board-bar-width) - 2px) / 12);
+  --point-width: calc((100cqw - 2 * var(--frame-x) - var(--board-bar-width) - 2px) / 12);
+  --checker-size: var(--point-width);
   --checker-seat-inset: clamp(1px, .26cqw, 4px);
   background: linear-gradient(var(--bed-edge), var(--bed) 48%, var(--bed-edge));
   box-shadow: 0 0 0 1.5px var(--rail-shadow);
 }
 .centered-room .layout #board.has-doubling-cube { --board-bar-width: clamp(50px, 7cqw, 88px); }
+/* Keep the whole point clickable. Stack placement and flight targets
+   both read these dimensions from #checker-measure. */
+@media (min-width: 821px) and (orientation: landscape) and (any-pointer: fine) {
+  .centered-room .layout #board {
+    --checker-size: calc(var(--point-width) * .8);
+    --checker-seat-inset: calc((var(--point-width) - var(--checker-size)) / 2);
+  }
+  .centered-room #board .point .tri::after {
+    content: "";
+    position: absolute;
+    top: var(--checker-seat-inset);
+    left: 50%;
+    transform: translateX(-50%);
+    width: var(--checker-size);
+    height: var(--checker-size);
+    border-radius: 50%;
+    pointer-events: none;
+    background: linear-gradient(165deg, #10070355, #10070319 72%), currentColor;
+    box-shadow:
+      inset 0 0 0 1px #130a0699,
+      inset .08cqw .35cqw .5cqw #1007049c,
+      inset 0 -.14cqw .14cqw #ffebc02b,
+      0 .13cqw .05cqw #fff0c373;
+  }
+  .centered-room #board .point:is(.hint,.drag-over) .tri::after { color: #ffbf54; }
+  /* Bottom points are flipped. Keep the light coming from above. */
+  .centered-room #board .point.bottom .tri::after { transform: translateX(-50%) scaleY(-1); }
+}
 .centered-room #board .bar {
   background: var(--rail-mid);
   border: 0;
@@ -321,8 +350,8 @@ html[data-board-style="wood"]:not([data-dark-checker="black"]) {
 .centered-room .point:is(.hint,.drag-over):not(:has(.chk))::after {
   content: "";
   position: absolute;
-  width: 52%;
-  aspect-ratio: 1;
+  width: calc(var(--checker-size) * .52);
+  height: calc(var(--checker-size) * .52);
   top: calc(var(--checker-seat-inset) + var(--checker-size) * .24);
   left: 50%;
   transform: translateX(-50%);
@@ -346,6 +375,8 @@ html[data-board-style="wood"]:not([data-dark-checker="black"]) {
   width: var(--checker-size);
   height: var(--checker-seat-inset);
 }
+/* The bar centers its stack with flex, independently of the point width. */
+.centered-room .bar-stack .stack { left: auto; transform: none; }
 .centered-room #board:not(.has-doubling-cube) > .bar { padding-block: min(4cqw, 48px); }
 .centered-room #board:not(.has-doubling-cube) .bar-stack { min-height: 0; height: 40%; }
 .centered-room #board:not(.has-doubling-cube) .bar-stack .stack { min-height: 0; height: 100%; }
@@ -779,9 +810,6 @@ html[data-board-style="wood"]:not([data-dark-checker="black"]) {
   .centered-room.board-focus .layout .action-main { margin-top: 0; padding-block: 0; border: 0; }
   .centered-room .layout .action-controls > button { flex-shrink: 0; }
   .centered-room .layout .action-main:has(.action-roll:enabled:not([hidden])) .action-undo:disabled { display: none; }
-  /* The bar already centers its contents with flex. A point's additional
-     translation displaces captured checkers on a narrow board. */
-  .centered-room .bar-stack .stack { left: auto; transform: none; }
   .centered-room #board.has-doubling-cube > .bar { padding-block: 3px; }
   .centered-room #board.has-doubling-cube .doubling-cube {
     /* Leave the entire 22% stack lane free when the cube has an owner. */

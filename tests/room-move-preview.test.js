@@ -45,7 +45,7 @@ function room(variant, roll) {
   const state = controller.getState();
   state.turn = 'white';
   rules.applyRoll(state, roll);
-  return { controller, state, game, rules, searches, renders, listeners, bear, label };
+  return { controller, state, game, rules, searches, renders, listeners, bear, label, engine: context.NarduBoardEngine };
 }
 
 test('one search serves the dice, status, source selection, combined moves, and both bear-off controls', () => {
@@ -158,4 +158,23 @@ test('a fresh tap immediately after selecting a checker can bear it off without 
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(state.off.white, 1);
   assert.deepEqual(Array.from(state.dice), [3]);
+});
+
+test('the animation lands on the stack for a friendly point and in the well for a hit', async () => {
+  for (const hit of [false, true]) {
+    const { controller, state, engine } = room('short', [2, 6]);
+    if (hit) {
+      state.points[13].count += state.points[6].count;
+      state.points[19].count--;
+      state.points[6] = { color: 'dark', count: 1 };
+    }
+    const landings = [];
+    engine.animateCheckerMove = async move => { landings.push(move.destinationCount); };
+    controller.onPointClick(8);
+    controller.onPointClick(6);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(landings, [hit ? 0 : 5]);
+    assert.equal(state.points[6].count, hit ? 1 : 6);
+    assert.equal(state.bar.dark, hit ? 1 : 0);
+  }
 });

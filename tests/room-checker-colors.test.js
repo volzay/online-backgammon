@@ -113,3 +113,32 @@ test('static checkers and landing animations leave opposing stacks separated', (
     }
   }
 });
+
+test('dragged and bar checkers finish at the size and centre of the destination well', async () => {
+  const diameter = 60, inset = 7.5;
+  for (const [bottom, size] of [[false, 36], [true, diameter * 1.06]]) {
+    const movingChecker = {
+      style: {}, classList: { add() {}, remove() {} }, remove() {},
+      getBoundingClientRect: () => ({ left: 0, top: 0, width: size, height: size }),
+    };
+    const source = { querySelector: () => ({ lastElementChild: movingChecker }) };
+    const target = {
+      classList: { contains: cls => cls === 'bottom' && bottom },
+      getBoundingClientRect: () => ({ left: 100, width: 75, top: 30, bottom: 270 }),
+    };
+    const window = {};
+    vm.runInNewContext(read('board-engine.js'), {
+      window, performance: { now: () => 0 }, requestAnimationFrame: frame => frame(200),
+      document: {
+        querySelector: selector => selector === '[data-point="25"]' ? source : target,
+        getElementById: id => ({ getBoundingClientRect: () => id === 'board'
+          ? { top: 30, height: 480 } : { width: diameter, height: inset } }),
+      },
+    });
+    await window.NarduBoardEngine.animateCheckerMove({ from: 25, to: 23, movingChecker, durationMs: 120 });
+    const [, x, y, scale] = movingChecker.style.transform.match(/translate3d\(([^,]+)px, ([^,]+)px, 0\) scale\(([^)]+)\)/);
+    assert.ok(Math.abs(+x + size / 2 - 137.5) < .001);
+    assert.ok(Math.abs(+y + size / 2 - (bottom ? 232.5 : 67.5)) < .001);
+    assert.ok(Math.abs(size * scale - diameter) < .001);
+  }
+});
