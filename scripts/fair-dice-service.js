@@ -36,7 +36,9 @@ async function main() {
     publishableKey: process.env.SUPABASE_PUBLISHABLE_KEY,
     serviceRoleKey: process.env.SUPABASE_SERVICE_ROLE_KEY,
   });
-  const service = createFairDiceService({ store, signingKey, allowedOrigins: origins });
+  const service = createFairDiceService({ store, signingKey, allowedOrigins: origins,
+    onTiming: entry => console.log(JSON.stringify({ event: 'roll-timing', ...entry })),
+  });
   const server = http.createServer({ maxHeaderSize: 16384 }, service.handler);
   server.requestTimeout = 15000;
   server.headersTimeout = 10000;

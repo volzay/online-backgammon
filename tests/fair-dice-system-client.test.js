@@ -53,7 +53,8 @@ function load({ variant = 'long', guest = false, storage = new Map(), storageErr
     localStorage: { getItem(key) { order.push('storage-read'); if (storageError) throw new Error('storage disabled'); return storage.get(key) || null; },
       setItem(key, value) { order.push('storage-write'); if (storageError) throw new Error('storage disabled'); storage.set(key, value); } },
     crypto: cryptoMissing ? undefined : { getRandomValues(bytes) { order.push('entropy'); entropy.push(bytes.length); bytes.fill(0x42); return bytes; } },
-    setTimeout(fn, ms) { if ([300, 1000, 3000].includes(ms)) return queueMicrotask(fn); const id = ++timerId; timers.set(id, { fn, ms }); return id; }, clearTimeout(id) { timers.delete(id); },
+    performance: { now: () => 0 },
+    setTimeout(fn, ms) { if ([40, 80, 130, 300, 1000, 3000].includes(ms)) return queueMicrotask(fn); const id = ++timerId; timers.set(id, { fn, ms }); return id; }, clearTimeout(id) { timers.delete(id); },
   };
   const math = Object.create(Math); math.random = () => { throw new Error('Math.random forbidden'); };
   const context = { window, URL, AbortController, Error, Map, Set, TextEncoder, Uint8Array, Promise, Math: math,
@@ -288,7 +289,7 @@ test('timeout retries a reserved roll, but caller cancellation never does', asyn
       return new Promise((resolve, reject) => {
         signal.addEventListener('abort', () => reject(signal.reason), { once: true });
         if (cancel) caller.abort();
-        else [...client.timers.values()].find(timer => timer.ms === 2200).fn();
+        else [...client.timers.values()].find(timer => timer.ms === 600).fn();
       });
     } });
     const roll = client.rooms.requestFairDice(CODE, { label: 'roll', color: 'white' }, { signal: caller.signal });
@@ -375,7 +376,7 @@ test('a stuck fetch, stalled JSON reader and stalled session are bounded even wh
   const getSession = api.auth.getSession;
   api.auth.getSession = () => { api.auth.getSession = getSession; return never; };
   const roll = client.rooms.requestFairDice(CODE, { label: 'roll', color: 'white' });
-  for (const ms of [2200, 4500, 12000]) {
+  for (const ms of [600, 700, 850]) {
     await new Promise(resolve => setImmediate(resolve));
     const [timer] = client.timers.values();
     assert.equal(timer.ms, ms);
@@ -385,4 +386,180 @@ test('a stuck fetch, stalled JSON reader and stalled session are bounded even wh
   assert.deepEqual(client.entropy, [32]);
   assert.deepEqual(client.requests.map(r => r.route), ['reserve', 'reserve', 'reserve', 'challenge']);
   assert.equal(client.timers.size, 0);
+});
+
+for (const color of ['white', 'dark']) {
+  test('lost replies recover serially with immutable bytes, one contribution and a bounded fast retry window for ' + color, async () => {
+    const records = [], server = [], timeouts = [], pauses = [];
+    const counts = { state: 0, reserve: 0, challenge: 0 };
+    const receipt = receiptFixture({ variant: 'short', color });
+    const client = load({ variant: 'short', receipt, interrupt(route, body) {
+      assert.equal(client.timers.size, 1, 'one in-flight attempt');
+      const [timer] = client.timers.values();
+      timeouts.push(timer.ms);
+      if (++counts[route] <= 3) {
+        timer.fn();
+        return new Promise(() => {});
+      }
+      if (route === 'state') return { status: 200, ok: true,
+        headers: { get: key => key === 'server-timing' ? 'commit;dur=14.2' : null },
+        json: async () => ({
+        version: body.version + 1, gameId: GAME_ID, protocol: 'system-csprng-v1', variant: 'short',
+      }) };
+    } });
+    client.window.NarduRollTiming = {
+      record(code, operation, start, meta) { records.push({ code, operation, start, ...meta }); },
+      server(...args) { if (args.at(-1)) server.push(args); },
+    };
+    const opts = { waitForRetry: async delay => { pauses.push(delay); return true; } };
+    await client.rooms.putGameState(CODE, client.row.game_state, 7, opts);
+    assert.deepEqual(client.entropy, []);
+    const proof = await client.rooms.requestFairDice(CODE, { label: 'roll', color }, opts);
+    assert.deepEqual(counts, { state: 4, reserve: 4, challenge: 4 });
+    assert.deepEqual(timeouts, Array(3).fill([600, 700, 850, 12000]).flat());
+    assert.deepEqual(pauses, Array(3).fill([40, 80, 130]).flat());
+    assert.equal(proof.request.id, receipt.request.id);
+    assert.deepEqual(client.entropy, [32]);
+    assert.equal(client.timers.size, 0);
+    for (const route of Object.keys(counts)) {
+      const sent = client.requests.filter(r => r.route === route);
+      assert.equal(new Set(sent.map(r => r.options.body)).size, 1);
+      assert.ok(sent.slice(0, 3).every(r => r.options.signal.aborted));
+      assert.deepEqual(records.filter(r => r.operation === route).map(r => [r.attempt, r.outcome]),
+        [[1, 'timeout'], [2, 'timeout'], [3, 'timeout'], [4, 'ok']]);
+      assert.equal(records.filter(r => r.operation === route + '.retry').length, 3);
+      assert.equal(records.filter(r => r.operation === route + '.session' && r.outcome === 'reused').length, 3);
+      assert.equal(records.filter(r => r.operation === route + '.http' && r.outcome === 'timeout').length, 3);
+      assert.equal(records.filter(r => r.operation === route + '.json' && r.status === 200).length, 1);
+    }
+    assert.deepEqual(server, [[CODE, 'state', 4, 'commit;dur=14.2']]);
+    assert.deepEqual(records.filter(r => r.operation.startsWith('dice.')).map(r => [r.operation, r.outcome]), [
+      ['dice.context', 'reused'], ['dice.receipt', 'ok'], ['dice.entropy', 'ok'], ['dice.witness', 'ok'], ['dice.verify', 'ok'],
+    ]);
+    for (const privateValue of [CLIENT_SEED, SEED, receipt.request.id, 'Bearer', receipt.requestHash]) {
+      assert.ok(!JSON.stringify(records).includes(privateValue));
+    }
+  });
+}
+
+test('a slow successful response scales the next deadline, even when timing storage is unavailable', async () => {
+  let elapsed = 0;
+  const deadlines = [];
+  const client = load({ interrupt(route, body) {
+    deadlines.push([...client.timers.values()][0].ms);
+    elapsed += 510;
+    if (route === 'state') return { status: 200, ok: true, headers: { get: () => 'save;dur=12' }, json: async () => ({
+      version: body.version + 1,
+    }) };
+  } });
+  client.window.performance.now = () => elapsed;
+  client.window.NarduRollTiming = {
+    record() { throw new Error('Storage disabled'); },
+    server() { throw new Error('Storage disabled'); },
+  };
+  await client.rooms.putGameState(CODE, client.row.game_state, 7);
+  const proof = await client.rooms.requestFairDice(CODE, { label: 'roll', color: 'white' });
+  assert.equal(proof.request.id, client.receipt.request.id);
+  assert.deepEqual(deadlines, [600, 1120, 1120]);
+  assert.deepEqual(client.entropy, [32]);
+});
+
+test('timings report a failed verification without retrying a different proof', async () => {
+  const client = load({ mutateProof(proof) { proof.dice[0] = proof.dice[0] % 6 + 1; return proof; } });
+  const records = [];
+  client.window.NarduRollTiming = { record(code, operation, start, meta) { records.push([operation, meta.outcome]); } };
+  await assert.rejects(client.rooms.requestFairDice(CODE, { label: 'roll', color: 'white' }));
+  assert.deepEqual(records.at(-1), ['dice.verify', 'error']);
+  assert.deepEqual(client.requests.map(r => r.route), ['reserve', 'challenge']);
+});
+
+function preparedClient({ color = 'white', response, mutate, clientSeed = null } = {}) {
+  const receipt = receiptFixture({ variant: 'short', color });
+  const client = load({ variant: 'short', receipt, interrupt(route, body, index) {
+    if (route !== 'state') return;
+    const special = response?.(body, index);
+    if (special) return special;
+    const prepared = { receipt: plain(receipt), clientSeed };
+    mutate?.(prepared);
+    return { status: 200, ok: true, json: async () => ({
+      version: body.version + 1, ok: true, gameId: GAME_ID, protocol: 'system-csprng-v1',
+      historyDelta: true, variant: 'short', ...(body.reserveRoll ? { prepared } : {}),
+    }) };
+  } });
+  Object.assign(client.row.game_state, { mode: 'bot', turn: color, history: [{ opening: true }] });
+  return client;
+}
+
+for (const color of ['white', 'dark']) {
+  test('a bot checkpoint can reserve one signed ' + color + ' throw, with no second /reserve after a lost reply', async () => {
+    const client = preparedClient({ color, response(body, index) {
+      if (index === 2) throw new TypeError('lost ACK');
+    } });
+    const records = [];
+    client.window.NarduRollTiming = { record(code, operation, start, meta) { records.push([operation, meta.outcome]); } };
+    const state = client.row.game_state;
+    await client.rooms.putGameState(CODE, state, 7);
+    state.history.unshift({ from: 6, to: 5, die: 1 });
+    await client.rooms.putGameState(CODE, state, 8, { reserveRoll: true });
+    assert.equal(client.requests[0].body.reserveRoll, undefined);
+    assert.equal(client.requests[1].body.reserveRoll, true);
+    assert.ok(client.requests[1].body.historyBase);
+    assert.equal(client.requests[1].options.body, client.requests[2].options.body);
+    assert.deepEqual(client.entropy, []);
+    const proof = await client.rooms.requestFairDice(CODE, { label: 'roll', color });
+    assert.equal(proof.request.id, client.receipt.request.id);
+    assert.deepEqual(client.requests.map(r => r.route), ['state', 'state', 'state', 'challenge']);
+    assert.deepEqual(client.entropy, [32]);
+    assert.deepEqual(records.filter(([name]) => name.startsWith('dice.')), [
+      ['dice.context', 'reused'], ['dice.prepared', 'reused'], ['dice.receipt', 'ok'],
+      ['dice.entropy', 'ok'], ['dice.witness', 'ok'], ['dice.verify', 'ok'],
+    ]);
+    await client.rooms.requestFairDice(CODE, { label: 'roll', color });
+    assert.deepEqual(client.requests.slice(-2).map(r => r.route), ['reserve', 'challenge']);
+    assert.deepEqual(client.entropy, [32]);
+  });
+}
+
+test('a malformed, wrong-color or stale prepared receipt cannot trigger entropy, fallback or challenge', async () => {
+  for (const [mutate, isCurrent] of [
+    [p => { delete p.receipt; }],
+    [p => { p.receipt.receiptSignature = '00'.repeat(64); }],
+    [p => { p.receipt = receiptFixture({ variant: 'short', color: 'dark' }); }],
+    [undefined, () => false],
+  ]) {
+    const client = preparedClient({ mutate });
+    await client.rooms.putGameState(CODE, client.row.game_state, 7, { reserveRoll: true });
+    await assert.rejects(client.rooms.requestFairDice(CODE, { label: 'roll', color: 'white' }, { isCurrent }));
+    assert.deepEqual(client.entropy, []);
+    assert.deepEqual(client.requests.map(r => r.route), ['state']);
+  }
+});
+
+test('a previously accepted seed returned by the checkpoint is reused without a new contribution', async () => {
+  const client = preparedClient({ clientSeed: '56'.repeat(32) });
+  await client.rooms.putGameState(CODE, client.row.game_state, 7, { reserveRoll: true });
+  const proof = await client.rooms.requestFairDice(CODE, { label: 'roll', color: 'white' });
+  assert.equal(proof.commitReveal.clientSeed, '56'.repeat(32));
+  assert.deepEqual(client.entropy, []);
+  assert.deepEqual(client.requests.map(r => r.route), ['state', 'challenge']);
+});
+
+test('only an explicit INVALID_FIELDS permits falling back from reservation to a full checkpoint and /reserve', async () => {
+  const client = preparedClient({ response(body) {
+    if (body.reserveRoll) return { status: 400, ok: false, json: async () => ({ code: 'INVALID_FIELDS' }) };
+  } });
+  await client.rooms.putGameState(CODE, client.row.game_state, 7, { reserveRoll: true });
+  assert.equal(client.requests[0].body.reserveRoll, true);
+  assert.equal(client.requests[1].body.reserveRoll, undefined);
+  await client.rooms.requestFairDice(CODE, { label: 'roll', color: 'white' });
+  assert.deepEqual(client.requests.map(r => r.route), ['state', 'state', 'reserve', 'challenge']);
+});
+
+test('opening, non-roll and peer game checkpoints never pre-reserve', async () => {
+  for (const [mode, phase] of [['bot', 'opening'], ['bot', 'move'], ['remote', 'roll']]) {
+    const client = preparedClient();
+    const state = { ...client.row.game_state, mode, phase };
+    await client.rooms.putGameState(CODE, state, 7, { reserveRoll: true });
+    assert.equal(client.requests[0].body.reserveRoll, undefined);
+  }
 });

@@ -629,3 +629,10 @@ test('autoRoll: a turn advanced while waiting cannot receive the previous color 
   assert.equal(r.context.isRolling, false);
   assertNoLegacy(r.calls);
 });
+
+test('a refused bot checkpoint never proceeds to the client contribution', async () => {
+  const r = rig('autoRoll', { persistCheckpoint: () => false });
+  await assert.rejects(r.context.shaDiceRoll({ label: 'turn-roll', color: 'white' }), /paused/);
+  assert.equal(count(r.calls, 'request'), 0);
+  assertNoLegacy(r.calls);
+});

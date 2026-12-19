@@ -237,3 +237,28 @@ test('system standalone links identify the HMAC protocol without putting seeds o
   assert.equal(url.includes(serverSeed), false);
   assert.equal(url.includes(clientSeed), false);
 });
+
+test('v2 separates the signed position from the face stream across colors, variants and board states', async () => {
+  const first = proofFor({ derivation: 2 });
+  const expected = require('node:crypto').createHmac('sha256', Buffer.from(serverSeed, 'hex'))
+    .update(JSON.stringify(['nardu/system-dice-hmac/v2', clientSeed, 0, 0])).digest('hex');
+  assert.equal(first.commitReveal.blocks[0], expected);
+  assert.deepEqual(JSON.parse(Fair.canonicalSystemRequest(first.request)), ['nardu/system-csprng/v2', ...Object.values(first.request)]);
+  const browser = browserVerifier().NarduFairDice;
+  for (const change of [{ color: 'dark' }, { variant: 'short' }, { nonce: 12 }, { positionHash: hash('other board') }]) {
+    const second = proofFor({ derivation: 2, ...change });
+    assert.deepEqual(first.dice, second.dice);
+    assert.deepEqual(first.commitReveal.blocks, second.commitReveal.blocks);
+    assert.notEqual(first.requestHash, second.requestHash);
+    assert.notEqual(first.sha256, second.sha256);
+    assert.equal((await browser.verifyProof(second, { publicKey })).reservationVerified, true);
+    await assert.rejects(Fair.verifyProof(second, { publicKey, context: first.request }));
+    await assert.rejects(Fair.verifyProof({ ...second, request: first.request }, { publicKey }));
+  }
+  const stripped = clone(first);
+  delete stripped.request.derivation;
+  await assert.rejects(Fair.verifyProof(stripped, { publicKey }));
+  for (const derivation of [null, 1, 3, '2', false]) {
+    assert.throws(() => Fair.canonicalSystemRequest(requestFor({ derivation })), { code: 'FAIR_REQUEST_INVALID' });
+  }
+});
