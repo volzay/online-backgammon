@@ -1601,6 +1601,10 @@
     return 'https://api.201-51-7-193.2a03-6f00-a--ae1e.sslip.io/fair-dice/v1';
   }
 
+  // Keep the working connection for the remaining steps of that exact
+  // reservation. A new reservation always starts on the primary endpoint.
+  let alternateReceiptId = null;
+
   async function fairDiceJson(path, body, options = {}) {
     if (!fairDiceConfigured()) throw roomError("Сервис подтверждённых бросков не настроен.", 503);
     const base = new URL(window.NARDU_ENV.fairDiceUrl);
@@ -1620,7 +1624,9 @@
     };
     const url = `${base.href.replace(/\/$/, '')}/${path}`;
     const retryBase = protectedStep && diceRetryBase(base);
-    let alternate = false;
+    const continuingId = path === 'challenge' ? body.requestId
+      : path === 'state' && !body.reserveRoll ? body.state?.history?.[0]?.fairDiceProof?.request?.id : null;
+    let alternate = Boolean(retryBase && continuingId && continuingId === alternateReceiptId);
     let headers;
     const requestHeaders = async signal => {
       if (headers) return headers;
@@ -1659,12 +1665,18 @@
         if (trace) trace.alternate = alternate;
         const result = await sendFairDiceJson(target, requestHeaders, payload, options.signal, timeoutMs, cache, trace);
         ensureCurrent();
+        if (retryBase) {
+          const receipt = result.prepared?.receipt || result.receipt;
+          if (receipt?.request?.id) alternateReceiptId = alternate ? receipt.request.id : null;
+          else if (path === 'challenge') alternateReceiptId = alternate ? continuingId : null;
+          else if (continuingId === alternateReceiptId) alternateReceiptId = null;
+        }
         return result;
       } catch (failure) {
         if (!protectedStep || !failure.retryDiceTransport || options.signal?.aborted) throw failure;
-        // The last response may have been lost after the write. Retry only
-        // this request and only over the other route on a transport failure.
-        alternate = Boolean(retryBase && failure.diceConnectionLost && !alternate);
+        // Switch only on a transport failure. A busy coordinator, for
+        // example, is the same on both routes.
+        if (retryBase && failure.diceConnectionLost) alternate = !alternate;
         // A timeout already spaces out requests. Keep the longer backoff for
         // explicit server failures, rate limits and persistent outages.
         const delay = (failure.diceTimeout ? [40, 80, 130] : [300, 1000, 3000])[attempt];

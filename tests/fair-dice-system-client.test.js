@@ -613,3 +613,37 @@ test('retries stay on the original route for custom hosts, keys, HTTP failures a
     assert.deepEqual(client.requests.map(r => r.url), Array(reason === 'session' ? 1 : 2).fill(base + '/state'));
   }
 });
+
+for (const color of ['white', 'dark']) {
+  test('a recovered checkpoint keeps its route for the same challenge and proof only, ' + color, async () => {
+    const client = preparedClient({ color, response(body, index) {
+      if (index === 1) throw new TypeError('lost checkpoint response');
+    } });
+    configureRoute(client);
+    // Keep the test key in the actual signature checks. Only the URL routing
+    // guard in the test sees the production configuration.
+    const real = client.window.NarduFairDice;
+    client.window.NarduFairDice = { ...real,
+      verifyReservation: (receipt, pin, context) => {
+        assert.equal(pin, productionKey);
+        return real.verifyReservation(receipt, PUBLIC_KEY, context);
+      },
+      verifyProof: (proof, options) => {
+        assert.equal(options.publicKey, productionKey);
+        return real.verifyProof(proof, { ...options, publicKey: PUBLIC_KEY });
+      },
+    };
+    const state = client.row.game_state;
+    await client.rooms.putGameState(CODE, state, 7, { reserveRoll: true });
+    const proof = await client.rooms.requestFairDice(CODE, { label: 'roll', color });
+    state.phase = 'move';
+    state.history.unshift({ roll: proof.dice.join(':'), color, fairDiceProof: proof });
+    await client.rooms.putGameState(CODE, state, 8);
+    state.phase = 'roll';
+    await client.rooms.putGameState(CODE, state, 9, { reserveRoll: true });
+    assert.deepEqual(client.requests.map(r => r.url), [primary + '/state', alternate + '/state',
+      alternate + '/challenge', alternate + '/state', primary + '/state']);
+    assert.equal(client.requests[0].options.body, client.requests[1].options.body);
+    assert.deepEqual(client.entropy, [32]);
+  });
+}
