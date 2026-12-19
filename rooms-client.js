@@ -1592,6 +1592,15 @@
     } catch (error) { return failed(error); }
   }
 
+  // The two HTTPS names share the same coordinator and ledger (see
+  // ops/timeweb/admin-dual-stack.caddy). Never route tokens to a configurable
+  // admin endpoint, a redirect or another installation.
+  function diceRetryBase(base) {
+    if (base.href.replace(/\/$/, '') !== 'https://api.201-51-7-193.sslip.io/fair-dice/v1'
+        || window.NARDU_ENV.fairDicePublicKey !== 'e644c8245a4aa58f0de567a0dca8a5e1c77e816968b375110aafa7562f088322') return null;
+    return 'https://api.201-51-7-193.2a03-6f00-a--ae1e.sslip.io/fair-dice/v1';
+  }
+
   async function fairDiceJson(path, body, options = {}) {
     if (!fairDiceConfigured()) throw roomError("Сервис подтверждённых бросков не настроен.", 503);
     const base = new URL(window.NARDU_ENV.fairDiceUrl);
@@ -1610,6 +1619,8 @@
       }
     };
     const url = `${base.href.replace(/\/$/, '')}/${path}`;
+    const retryBase = protectedStep && diceRetryBase(base);
+    let alternate = false;
     let headers;
     const requestHeaders = async signal => {
       if (headers) return headers;
@@ -1644,11 +1655,16 @@
         // POSTs, and the coordinator returns Cache-Control: no-store on all replies.
         const cache = protectedStep ? 'default' : 'no-store';
         const trace = protectedStep ? { code: body.code, path, attempt: attempt + 1, cached: !!headers } : null;
-        const result = await sendFairDiceJson(url, requestHeaders, payload, options.signal, timeoutMs, cache, trace);
+        const target = alternate ? retryBase + '/' + path : url;
+        if (trace) trace.alternate = alternate;
+        const result = await sendFairDiceJson(target, requestHeaders, payload, options.signal, timeoutMs, cache, trace);
         ensureCurrent();
         return result;
       } catch (failure) {
         if (!protectedStep || !failure.retryDiceTransport || options.signal?.aborted) throw failure;
+        // The last response may have been lost after the write. Retry only
+        // this request and only over the other route on a transport failure.
+        alternate = Boolean(retryBase && failure.diceConnectionLost && !alternate);
         // A timeout already spaces out requests. Keep the longer backoff for
         // explicit server failures, rate limits and persistent outages.
         const delay = (failure.diceTimeout ? [40, 80, 130] : [300, 1000, 3000])[attempt];
@@ -1691,7 +1707,7 @@
       const response = await awaitWithAbort(Promise.resolve().then(() => {
         throwIfAborted(controller.signal);
         return fetch(url, {
-          method: 'POST', cache, credentials: 'omit', signal: controller.signal,
+          method: 'POST', cache, credentials: 'omit', redirect: 'error', signal: controller.signal,
           headers, body: payload,
         });
       }), controller.signal);
@@ -1735,6 +1751,7 @@
           : "Связь с сервисом бросков прервана.", 503);
         unavailable.retryDiceTransport = true;
         unavailable.diceTimeout = controller.signal.aborted;
+        unavailable.diceConnectionLost = stage === 'http' || (stage === 'json' && status >= 200 && status < 300);
         throw unavailable;
       }
       if (error?.name === 'SyntaxError') throw roomError("Некорректный ответ сервиса бросков.", 502);
@@ -1744,6 +1761,7 @@
       signal?.removeEventListener('abort', abort);
       if (trace) {
         if (stage) advance(null, outcome);
+        if (trace.alternate) recordDiceTime(trace.code, trace.path + '.alternate', start, outcome, trace.attempt, status);
         recordDiceTime(trace.code, trace.path, start, outcome, trace.attempt, status);
       }
     }
