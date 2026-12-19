@@ -59,7 +59,7 @@ function load({ variant = 'long', guest = false, storage = new Map(), storageErr
   const math = Object.create(Math); math.random = () => { throw new Error('Math.random forbidden'); };
   const context = { window, URL, AbortController, Error, Map, Set, TextEncoder, Uint8Array, Promise, Math: math,
     fetch: async (url, options) => {
-      const body = JSON.parse(options.body), route = url.split('/').at(-1); requests.push({ route, body, options }); order.push(route);
+      const body = JSON.parse(options.body), route = url.split('/').at(-1); requests.push({ route, body, options, url }); order.push(route);
       const interrupted = interrupt?.(route, body, requests.length);
       if (interrupted) return interrupted;
       let result, status = 200;
@@ -561,5 +561,55 @@ test('opening, non-roll and peer game checkpoints never pre-reserve', async () =
     const state = { ...client.row.game_state, mode, phase };
     await client.rooms.putGameState(CODE, state, 7, { reserveRoll: true });
     assert.equal(client.requests[0].body.reserveRoll, undefined);
+  }
+});
+
+const primary = 'https://api.201-51-7-193.sslip.io/fair-dice/v1';
+const alternate = 'https://api.201-51-7-193.2a03-6f00-a--ae1e.sslip.io/fair-dice/v1';
+const productionKey = 'e644c8245a4aa58f0de567a0dca8a5e1c77e816968b375110aafa7562f088322';
+function configureRoute(client, fairDiceUrl = primary, fairDicePublicKey = productionKey) {
+  Object.assign(client.window.NARDU_ENV, { fairDiceUrl, fairDicePublicKey, adminApiUrl: 'https://unrelated.example.test/' });
+}
+
+for (const guest of [true, false]) {
+  test('lost state ACK uses the fixed second route with identical bytes, then resets, guest=' + guest, async () => {
+    const client = load({ guest, interrupt(route, body, count) {
+      if (count === 1) throw new TypeError('connection closed');
+      if (count === 2) {
+        const [timeout] = client.timers.values();
+        timeout.fn();
+        return new Promise(() => {});
+      }
+    } });
+    configureRoute(client);
+    const records = [];
+    client.window.NarduRollTiming = { record(code, operation, start, meta) { records.push({ operation, ...meta }); } };
+    for (const version of [7, 8]) await client.rooms.putGameState(CODE, client.row.game_state, version);
+    assert.deepEqual(client.requests.map(r => r.url), [primary, alternate, primary, primary].map(u => u + '/state'));
+    const attempts = client.requests.slice(0, 3).map(r => r.options);
+    assert.equal(new Set(attempts.map(r => r.body)).size, 1);
+    assert.equal(new Set(attempts.map(r => r.headers)).size, 1);
+    assert.ok(attempts.every(r => r.redirect === 'error' && r.credentials === 'omit'));
+    assert.equal(records.find(s => s.operation === 'state.alternate').attempt, 2);
+    assert.equal(client.entropy.length, 0);
+  });
+}
+
+test('retries stay on the original route for custom hosts, keys, HTTP failures and session errors', async () => {
+  for (const reason of ['host', 'key', '503', 'session']) {
+    const client = load({ interrupt(route, body, count) {
+      if (count !== 1 || reason === 'session') return;
+      if (reason === '503') return { status: 503, ok: false, json: async () => ({ code: 'FAIR_DICE_UNAVAILABLE' }) };
+      throw new TypeError('disconnected');
+    } });
+    const base = reason === 'host' ? 'https://dice.example.test/fair-dice/v1' : primary;
+    configureRoute(client, base, reason === 'key' ? PUBLIC_KEY : productionKey);
+    if (reason === 'session') {
+      const api = await client.window.NarduSupabase.client();
+      const session = api.auth.getSession;
+      api.auth.getSession = async () => { api.auth.getSession = session; throw new TypeError('session failed'); };
+    }
+    await client.rooms.putGameState(CODE, client.row.game_state, 7);
+    assert.deepEqual(client.requests.map(r => r.url), Array(reason === 'session' ? 1 : 2).fill(base + '/state'));
   }
 });
