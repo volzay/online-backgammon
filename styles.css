@@ -700,16 +700,6 @@ body::before {
   cursor: grabbing;
   touch-action: none;
 }
-.point.drag-over::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background:
-    radial-gradient(ellipse 42% 48% at 50% 50%, oklch(0.88 0.17 88 / 0.50), transparent 70%),
-    radial-gradient(ellipse 60% 64% at 50% 50%, var(--accent-soft), transparent 78%);
-  pointer-events: none;
-  z-index: 3;
-}
 
 .bar {
   background:
@@ -843,24 +833,38 @@ body::before {
 .point.b { color: var(--point-dark); }
 .point.bottom .tri { transform: scaleY(-1); }
 
-/* hover hint on point — soft elliptical gradient glow */
-.point.hint::before {
+/* Use the point's own SVG so the visible tip stays lit below a stack. */
+.board {
+  --hint-fill: #ffc24a;
+  --hint-edge: #ffda84;
+}
+html[data-theme="day"]:not([data-board-style="stone"]) .board,
+html[data-board-style="bone"] .board {
+  --hint-fill: #df840c;
+  --hint-edge: #8d4709;
+}
+.point:where(.hint:not(.selected), .drag-over) .tri path {
+  fill: var(--hint-fill);
+  fill-opacity: 0.65;
+  stroke: var(--hint-edge);
+  stroke-width: 1.5px;
+  vector-effect: non-scaling-stroke;
+}
+.point.drag-over .tri path {
+  fill-opacity: 1;
+  stroke-width: 2px;
+}
+/* On a shallow board a stack of four can cover almost the entire point. */
+.point:where(.hint:not(.selected), .drag-over) .chk:nth-child(n + 4):last-child::after {
   content: "";
   position: absolute;
-  inset: 0;
-  background:
-    radial-gradient(ellipse 42% 48% at 50% 50%, oklch(0.88 0.17 88 / 0.58), transparent 70%),
-    radial-gradient(ellipse 60% 64% at 50% 50%, var(--accent-soft), transparent 78%);
+  inset: 2%;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1.5px var(--hint-edge);
   pointer-events: none;
-  z-index: 1;
 }
-/* selected checker is highlighted by brightness; the point itself stays calm */
-.point.selected::before {
-  content: none;
-}
-.point.full-hint::after {
-  content: none;
-}
+
+/* The selected source is marked on its top checker. */
 .point.selected .chk:last-child {
   filter:
     drop-shadow(0 4px 9px oklch(0 0 0 / 0.24))
@@ -4296,10 +4300,6 @@ body.board-focus .action-tray .dice-wait::before {
   .go-rating { padding: 4px 12px; }
   .go-r-num { font-size: 22px; }
 }
-
-/* legal-destination point glow — slightly more visible than hover .hint */
-.point.hint::before { content: ""; }
-.point.hint { cursor: pointer; }
 
 /* checker pulse when destination clicked */
 @keyframes chkLand {
