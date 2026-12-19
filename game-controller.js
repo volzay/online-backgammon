@@ -2248,7 +2248,7 @@ window.NarduController = (function () {
     if (!ready || !currentGame()) return false;
     if (gameOverPublishPromise || state.phase === 'over' || state.winner) return false;
     try {
-      const data = await window.NarduRooms.putGameState(code, payload, botAnalysisVersion, { waitForRetry: current.waitForRetry, isCurrent: currentGame });
+      const data = await window.NarduRooms.putGameState(code, payload, botAnalysisVersion, { waitForRetry: current.waitForRetry, isCurrent: currentGame, reserveRoll: current.reserveRoll });
       if (!currentGame()) return false;
       if (Number.isFinite(data?.version)) botAnalysisVersion = data.version;
       return true;
@@ -2271,7 +2271,7 @@ window.NarduController = (function () {
           state.phase === 'over' ||
           state.winner
         ) return false;
-        const saved = await window.NarduRooms.putGameState(code, payload, botAnalysisVersion, { waitForRetry: current.waitForRetry, isCurrent: currentGame });
+        const saved = await window.NarduRooms.putGameState(code, payload, botAnalysisVersion, { waitForRetry: current.waitForRetry, isCurrent: currentGame, reserveRoll: current.reserveRoll });
         if (!currentGame()) return false;
         if (Number.isFinite(saved?.version)) botAnalysisVersion = saved.version;
         return true;
@@ -2331,6 +2331,7 @@ window.NarduController = (function () {
     // the latest replacement has been accepted.
     botAnalysisPendingPublish = {
       waitForRetry: options.waitForRetry,
+      reserveRoll: options.reserveRoll === true,
       serial,
       payload,
       generation: botAnalysisStartupGeneration,
@@ -2633,6 +2634,7 @@ window.NarduController = (function () {
     let policy;
     try { policy = await window.NarduRooms?.fairDicePolicy?.(code); } catch { return false; }
     if (!policy?.required || !sameGame()) return false;
+    window.NarduRollTiming?.fail(code);
     fairDiceError = lang() === 'en'
       ? 'Verified dice are temporarily unavailable. Refresh the page: the same roll is preserved.'
       : 'Подтверждённый бросок временно недоступен. Обновите страницу: этот же бросок сохранён.';
@@ -3292,6 +3294,8 @@ window.NarduController = (function () {
     if (typeof retryDiceNow === 'function') return { text: lang() === 'en'
       ? 'Reconnecting to verify the same roll…'
       : 'Восстанавливаем связь для подтверждения броска…', tone: 'waiting' };
+    if (fairDiceInFlight && window.NarduRollTiming?.stage === 'checkpoint') return {
+      text: lang() === 'en' ? 'Confirming the board…' : 'Подтверждаем позицию…', tone: 'waiting' };
     if (fairDiceInFlight) return { text: lang() === 'en' ? 'Preparing and verifying the dice roll…' : 'Подготавливаем и проверяем бросок…', tone: 'waiting' };
     if (botAnalysisRestorePending) return { text: tr(botAnalysisRestoreError ? 'restore_failed' : 'preparing'), tone: 'waiting' };
     if (state.phase === 'waiting') return { text: tr('turn_waiting'), tone: 'waiting' };
@@ -3986,6 +3990,8 @@ window.NarduController = (function () {
       const { startedAt, phase, turn } = state;
       const sameGame = () => code === remoteCode && generation === botAnalysisStartupGeneration
         && startedAt === state?.startedAt;
+      const timing = window.NarduRollTiming;
+      const policyStart = timing?.now();
       let policy = await window.NarduRooms.fairDicePolicy(code);
       // A protected request refreshes its epoch/variant inside requestFairDice.
       // Do not download the archive twice. Recheck a legacy result so an
@@ -3993,16 +3999,26 @@ window.NarduController = (function () {
       if (policy.required !== true) policy = await window.NarduRooms.fairDicePolicy(code, { refresh: true });
       if (!sameGame()) throw new Error('Dice request superseded.');
       if (policy.required) {
+        timing?.begin(code, policy.gameId, label, color, policyStart);
+        timing?.record(code, 'policy', policyStart);
         fairDiceInFlight = true;
+        timing?.step('checkpoint');
         render({ diceTransition: true });
-        await publishRemoteState({ protectedRoll: true });
-        if (!sameGame()) throw new Error('Dice checkpoint superseded.');
-        if (fairDiceError) throw new Error('The protected room is paused.');
+        const saved = await publishRemoteState({ protectedRoll: true,
+          reserveRoll: mode === 'bot' && phase === 'roll' && label === 'turn-roll' });
+        if (!sameGame() || state.phase !== phase || state.turn !== turn) throw new Error('Dice checkpoint superseded.');
+        if (fairDiceError || (mode === 'bot' && !saved)) throw new Error('The protected room is paused.');
+        timing?.step('proof');
+        if (timing) render({ diceTransition: true });
         const proof = await window.NarduRooms.requestFairDice(code, {
           label: label === 'opening' ? 'opening' : 'roll',
           color: label === 'opening' ? 'none' : color,
         }, { isCurrent: sameGame, waitForRetry: delay => waitForDiceRetry(delay, code, generation, startedAt, phase, turn) });
-        if (sameGame()) fairDiceInFlight = false;
+        if (sameGame()) {
+          fairDiceInFlight = false;
+          timing?.identify(code, proof.request);
+          timing?.step('apply');
+        }
         return { hash: proof.sha256, input: proof.sha256Input, values: proof.dice.slice(),
           roll: expandRollValues(proof.dice), rerolls: proof.rerolls, proof };
       }
@@ -4280,6 +4296,7 @@ window.NarduController = (function () {
         await window.NarduFairDice.verifyProof(proof,{publicKey:window.NARDU_ENV.fairDicePublicKey,
           context:{roomCode:remoteCode,gameId:policy.gameId,variant,label:'roll',color:proof.request.color}});
         if(generation!==botAnalysisStartupGeneration||startedAt!==state.startedAt)return;
+        if (window.NarduRollTiming?.stage === 'openingVerify') window.NarduRollTiming.step('animation');
         NarduSound.dice();
         await NarduBoardEngine.animateDiceRoll({layer:document.getElementById('board-dice-layer'),faces:[proof.dice[0]],
           color:proof.request.color,token:proof.request.id,duration:380});
@@ -4324,10 +4341,13 @@ window.NarduController = (function () {
       const fair=await shaDiceRoll({label:'individual-opening',color});
       if(!current())return;
       if(!fair.proof)throw new Error('Individual online dice require a signed receipt');
+      window.NarduRollTiming?.step('readOpening');
       const saved=await window.NarduRooms.getGameState(remoteCode);if(!current())return;
       if(!helper.sources(saved.state).some(p=>p.request.id===fair.proof.request.id))throw new Error('Opening die was not committed');
+      window.NarduRollTiming?.step('openingVerify');
       await adoptIndividualOpeningState(saved);
       await animateIndividualOpeningDie(fair.proof);
+      if (current()) window.NarduRollTiming?.finish(remoteCode);
     }catch(error){
       if(!current())return;
       if(error?.status===409){
@@ -4493,15 +4513,18 @@ window.NarduController = (function () {
       }
       state.rollToken = `opening:${fair.hash.slice(0, 16)}:${opening.host.die}:${opening.guest.die}`;
       if (fair.proof) {
+        window.NarduRollTiming?.step('commit');
         const saved = await publishRemoteState({ protectedRoll: true });
         if (generation !== botAnalysisStartupGeneration) return;
         if ((mode === 'bot' && !saved) || fairDiceError) throw new Error('Could not commit verified opening dice.');
       } else publishRemoteState();
+      if (fair.proof) window.NarduRollTiming?.step('render');
       render({ diceTransition: Boolean(fair.proof) });
 
       const boardDiceLayer = document.getElementById('board-dice-layer');
       if (boardDiceLayer) boardDiceLayer.dataset.boardDiceCount = '2';
       const rollToken = state.rollToken;
+      if (fair.proof) window.NarduRollTiming?.step('animation');
       NarduSound.dice();
       visualAnimationWithDeadline(() => Promise.all([
         NarduBoardEngine.animateOpeningRoll({
@@ -4514,10 +4537,12 @@ window.NarduController = (function () {
       ]), DICE_VISUAL_TIMEOUT_MS, 'Opening dice animation')
         .then(() => {
           if (generation !== botAnalysisStartupGeneration || state.rollToken !== rollToken) return;
+          if (fair.proof) window.NarduRollTiming?.finish(rollingRoom);
           finishOpeningRollAnimation();
         })
         .catch(error => {
           if (generation !== botAnalysisStartupGeneration || state.rollToken !== rollToken) return;
+          if (fair.proof) window.NarduRollTiming?.finish(rollingRoom, 'error');
           finishOpeningRollAnimation(error);
         });
     } catch (error) {
@@ -4698,16 +4723,19 @@ window.NarduController = (function () {
       state.rollToken = `roll:${fair.hash.slice(0, 16)}:${compactRollText(r)}`;
       if (practiceMode && rollingTurn === playerColor) practiceRollHash ||= fair.hash;
       if (fair.proof) {
+        window.NarduRollTiming?.step('commit');
         const saved = await publishRemoteState({ protectedRoll: true });
         if (generation !== botAnalysisStartupGeneration) return;
         if ((mode === 'bot' && !saved) || fairDiceError) throw new Error('Could not commit verified turn dice.');
       } else publishRemoteState();
+      if (fair.proof) window.NarduRollTiming?.step('render');
       render({ diceTransition: Boolean(fair.proof) });
       const boardFaces = boardDiceFaces(r);
       const boardDiceLayer = document.getElementById('board-dice-layer');
       if (boardDiceLayer) boardDiceLayer.dataset.boardDiceCount = String(boardFaces.length);
 
       const rollToken = state.rollToken;
+      if (fair.proof) window.NarduRollTiming?.step('animation');
       NarduSound.dice();
       visualAnimationWithDeadline(() => Promise.all([
         NarduBoardEngine.animateDiceRoll({
@@ -4721,10 +4749,12 @@ window.NarduController = (function () {
       ]), DICE_VISUAL_TIMEOUT_MS, 'Turn dice animation')
         .then(() => {
           if (generation !== botAnalysisStartupGeneration || state.rollToken !== rollToken) return;
+          if (fair.proof) window.NarduRollTiming?.finish(rollingRoom);
           finishTurnRollAnimation(rollingTurn);
         })
         .catch(error => {
           if (generation !== botAnalysisStartupGeneration || state.rollToken !== rollToken) return;
+          if (fair.proof) window.NarduRollTiming?.finish(rollingRoom, 'error');
           finishTurnRollAnimation(rollingTurn, error);
         });
     } catch (error) {
@@ -5338,11 +5368,13 @@ window.NarduController = (function () {
     if (!canFinalizeTurn) return;
     if (state.dice.length > 0 && hasCurrentMoves()) return;
 
+    const undoStart = globalThis.NarduRollTiming?.now();
     autoEndTimer = schedule(() => {
       autoEndTimer = null;
       const canFinalizeNow = isMyTurn() || (mode === 'remote' && !isMyTurn());
       if (state.phase !== 'move' || state.winner || !canFinalizeNow) return;
       if (state.dice.length > 0 && NarduGame.hasAnyMoves(state)) return;
+      globalThis.NarduRollTiming?.record(remoteCode, 'wait.endTurn', undoStart);
       endTurnUser();
     }, isMyTurn() && mode === 'bot' ? PLAYER_AUTO_END_UNDO_MS : isMyTurn() ? 1200 : 1800);
   }
@@ -6580,8 +6612,10 @@ window.NarduController = (function () {
     const sourceState = state;
     const stateKey = botTurnStateKey(sourceState);
 
+    const planStart = window.NarduRollTiming?.now();
     botTurnPlanPromise = resolveBotTurnPlan(sourceState, generation, stateKey)
       .then(({ stale, moves }) => {
+        if (!stale && generation === botTurnGeneration) window.NarduRollTiming?.record(remoteCode, 'bot.plan', planStart);
         if (stale || generation !== botTurnGeneration || state !== sourceState) {
           if (releaseBotTurnActivity(generation)) ensureAutoProgress(250);
           return;

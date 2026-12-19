@@ -434,6 +434,15 @@
             <a href="verify-game.html" target="_blank" rel="noopener noreferrer" data-i18n="verify_manual">Открыть ручную проверку</a>
           </div>
           <div class="roll-verify-status" data-game-result role="status" aria-live="polite" hidden></div>
+          <details id="roll-timing" hidden>
+            <summary data-i18n="roll_timing_title">Журнал времени бросков</summary>
+            <div class="roll-verify-actions">
+              <select data-timing-roll aria-label="Бросок" data-i18n-aria="roll_timing_pick"></select>
+              <button type="button" class="ghostbtn" data-timing-export data-i18n="roll_timing_export">Скачать JSON</button>
+            </div>
+            <p class="roll-verify-note" data-i18n="roll_timing_note">Замеры этой вкладки в миллисекундах. Время сервера входит во время запроса. Журнал не входит в подписанное доказательство.</p>
+            <div data-timing-rows></div>
+          </details>
         </div>
       </div>
 
@@ -510,6 +519,7 @@
 <script src="game-verifier.js"></script>
 <script src="roll-proof-transfer.js"></script>
 <script src="roll-verification-ui.js"></script>
+<script src="roll-timing.js"></script>
 <script src="long-bot-engine.js?v=20261125-legal-replies-v1"></script>
 <script src="short-bot-engine.js?v=20261208-short-verified-reply-v7"></script>
 <script src="short-bot-wildbg-client.js?v=20260911-short-analytic-v6-wildbg"></script>
@@ -2256,6 +2266,8 @@ const I18N = {
     opening_dice: "Стартовые кубики 6 : 1",
     opening_roll: "Стартовый бросок",
     opening_sub: "хост 6, гость 1 — первыми ходят Белые",
+    roll_timing_title: "Журнал времени бросков", roll_timing_pick: "Бросок", roll_timing_export: "Скачать JSON",
+    roll_timing_note: "Замеры этой вкладки в миллисекундах. Время сервера входит во время запроса. Журнал не входит в подписанное доказательство.",
     verify_title: "Проверка бросков",
     verify_explanation: "Проверяет SHA-256 и кости из истории. Для старых бросков без исходной строки доступна только сверка костей с хешем. Совпадение не доказывает случайность генерации.",
     verify_all_rolls: "Проверить все броски",
@@ -2392,6 +2404,8 @@ const I18N = {
     opening_dice: "Opening dice 6 : 1",
     opening_roll: "Opening roll",
     opening_sub: "host 6, guest 1 — White moves first",
+    roll_timing_title: "Roll timing log", roll_timing_pick: "Roll", roll_timing_export: "Download JSON",
+    roll_timing_note: "Measurements from this tab in milliseconds. Each request includes server time. Timings are separate from signed proofs.",
     verify_title: "Roll verification",
     verify_explanation: "Checks SHA-256 and dice from the history. Old rolls without saved inputs only allow dice-to-hash comparison. A match does not prove random generation.",
     verify_all_rolls: "Check all rolls",

@@ -67,6 +67,7 @@ const STATIC_FILES = [
   "verify-game-ui.js",
   "verify-presence.js",
   "roll-verification-ui.js",
+  "roll-timing.js",
   "long-bot-engine.js",
   "short-bot-engine.js",
   "short-bot-wildbg-client.js",

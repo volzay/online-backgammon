@@ -1568,6 +1568,30 @@
     return fairDicePolicies.get(normalizedCode);
   }
 
+  // Use only completed requests to learn the link speed. Neither player,
+  // position, dice nor the bot's thinking time participate in this estimate.
+  let diceResponseMs = 0;
+  const diceNow = () => window.performance?.now?.() ?? Date.now();
+
+  function recordDiceTime(code, operation, startedAt, outcome, attempt, status) {
+    try { window.NarduRollTiming?.record(code, operation, startedAt, { outcome, attempt, status }); }
+    catch { /* A diagnostic failure must never affect a roll or trigger a retry. */ }
+  }
+
+  function measureDiceStep(code, operation, work, outcome = 'ok') {
+    const start = diceNow();
+    const done = value => { recordDiceTime(code, operation, start, outcome); return value; };
+    const failed = error => {
+      recordDiceTime(code, operation, start, error?.name === 'AbortError' ? 'aborted' : 'error');
+      throw error;
+    };
+    try {
+      // Preserve the synchronous receipt -> entropy -> witness ordering.
+      const value = work();
+      return typeof value?.then === 'function' ? value.then(done, failed) : done(value);
+    } catch (error) { return failed(error); }
+  }
+
   async function fairDiceJson(path, body, options = {}) {
     if (!fairDiceConfigured()) throw roomError("Сервис подтверждённых бросков не настроен.", 503);
     const base = new URL(window.NARDU_ENV.fairDiceUrl);
@@ -1602,34 +1626,59 @@
     };
     // Freeze the exact bytes before the first send. A lost response must not
     // change the checkpoint version, reservation or client contribution.
-    const payload = JSON.stringify(body);
+    const payload = protectedStep
+      ? measureDiceStep(body.code, path + '.encode', () => JSON.stringify(body))
+      : JSON.stringify(body);
     for (let attempt = 0; ; attempt++) {
       throwIfAborted(options.signal);
       ensureCurrent();
       try {
-        // Recover a lost first response quickly, but still allow a slow link
-        // the full deadline on later attempts. Never race two dice requests.
-        const timeoutMs = protectedStep ? [2200, 4500][attempt] ?? 12000 : 12000;
+        // Abort and settle each attempt before another send. Three lost
+        // replies on a fast connection cost ~2.4 s in total. Slow links get
+        // at least twice the recent response time and a full fourth attempt.
+        const quickDeadline = protectedStep && [600, 700, 850][attempt];
+        const timeoutMs = quickDeadline
+          ? Math.min(12000, Math.max(quickDeadline, Math.ceil(diceResponseMs * 2 + 100))) : 12000;
         // Chrome bypasses its CORS preflight cache with request-side no-store.
         // Reuse the origin permission only. Every roll still uses authenticated
         // POSTs, and the coordinator returns Cache-Control: no-store on all replies.
         const cache = protectedStep ? 'default' : 'no-store';
-        const result = await sendFairDiceJson(url, requestHeaders, payload, options.signal, timeoutMs, cache);
+        const trace = protectedStep ? { code: body.code, path, attempt: attempt + 1, cached: !!headers } : null;
+        const result = await sendFairDiceJson(url, requestHeaders, payload, options.signal, timeoutMs, cache, trace);
         ensureCurrent();
         return result;
       } catch (failure) {
         if (!protectedStep || !failure.retryDiceTransport || options.signal?.aborted) throw failure;
-        const delay = [300, 1000, 3000][attempt];
-        if (typeof options.waitForRetry === 'function') {
-          if (!await options.waitForRetry(delay ?? 15000)) throw failure;
-        } else if (delay) {
-          await new Promise(resolve => window.setTimeout(resolve, delay));
-        } else throw failure;
+        // A timeout already spaces out requests. Keep the longer backoff for
+        // explicit server failures, rate limits and persistent outages.
+        const delay = (failure.diceTimeout ? [40, 80, 130] : [300, 1000, 3000])[attempt];
+        const controlled = typeof options.waitForRetry === 'function';
+        if (!controlled && !delay) throw failure;
+        const waitStart = diceNow();
+        let resume = false;
+        try {
+          if (controlled) resume = await options.waitForRetry(delay ?? 15000);
+          else {
+            await awaitWithAbort(new Promise(resolve => window.setTimeout(resolve, delay)), options.signal);
+            resume = true;
+          }
+        } finally {
+          recordDiceTime(body.code, path + '.retry', waitStart, resume ? 'ok' : 'aborted', attempt + 1);
+        }
+        if (!resume) throw failure;
       }
     }
   }
 
-  async function sendFairDiceJson(url, requestHeaders, payload, signal, timeoutMs, cache) {
+  async function sendFairDiceJson(url, requestHeaders, payload, signal, timeoutMs, cache, trace) {
+    const start = diceNow();
+    let stage = 'session', stageStart = start, status, outcome = 'error';
+    const advance = (next, result = 'ok') => {
+      if (!trace) return;
+      recordDiceTime(trace.code, trace.path + '.' + stage, stageStart, result, trace.attempt, status);
+      stage = next;
+      stageStart = diceNow();
+    };
     const controller = new AbortController();
     const abort = () => controller.abort();
     if (signal?.aborted) controller.abort();
@@ -1637,6 +1686,7 @@
     const timeout = window.setTimeout(abort, timeoutMs);
     try {
       const headers = await requestHeaders(controller.signal);
+      advance('http', trace?.cached ? 'reused' : 'ok');
       // Some transports leave the fetch or response reader pending on abort.
       const response = await awaitWithAbort(Promise.resolve().then(() => {
         throwIfAborted(controller.signal);
@@ -1645,6 +1695,13 @@
           headers, body: payload,
         });
       }), controller.signal);
+      status = response.status;
+      advance('json', response.ok ? 'ok' : 'error');
+      if (trace) {
+        try {
+          window.NarduRollTiming?.server(trace.code, trace.path, trace.attempt, response.headers?.get?.('server-timing'));
+        } catch { /* Timings are optional and have no authority over the result. */ }
+      }
       // A gateway can return an HTML 502/504. Keep its actual status so
       // e.g. a non-JSON 403 is never retried as a temporary outage.
       let result;
@@ -1652,8 +1709,10 @@
       catch (error) {
         if (response.ok || error?.name !== 'SyntaxError') throw error;
         result = {};
+        advance(null, 'error');
       }
       throwIfAborted(controller.signal);
+      if (stage === 'json') advance(null);
       if (!result || typeof result !== 'object' || Array.isArray(result)) {
         throw roomError("Некорректный ответ сервиса бросков.", 502);
       }
@@ -1664,13 +1723,18 @@
           && ['FAIR_DICE_UNAVAILABLE', 'FAIR_DICE_STORE_ERROR', 'SOURCE_BUSY', 'RATE_LIMITED', 'SERVICE_STOPPING'].includes(err.code);
         throw err;
       }
+      outcome = 'ok';
+      if (trace) diceResponseMs = Math.max(diceNow() - start, diceResponseMs * 0.8);
       return result;
     } catch (error) {
+      if (signal?.aborted) outcome = 'aborted';
+      else if (controller.signal.aborted) outcome = 'timeout';
       if (!signal?.aborted && (controller.signal.aborted || error?.name === 'TypeError')) {
         const unavailable = roomError(controller.signal.aborted
           ? "Сервис бросков не ответил вовремя. Повторный запрос сохранит тот же бросок."
           : "Связь с сервисом бросков прервана.", 503);
         unavailable.retryDiceTransport = true;
+        unavailable.diceTimeout = controller.signal.aborted;
         throw unavailable;
       }
       if (error?.name === 'SyntaxError') throw roomError("Некорректный ответ сервиса бросков.", 502);
@@ -1678,6 +1742,10 @@
     } finally {
       window.clearTimeout(timeout);
       signal?.removeEventListener('abort', abort);
+      if (trace) {
+        if (stage) advance(null, outcome);
+        recordDiceTime(trace.code, trace.path, start, outcome, trace.attempt, status);
+      }
     }
   }
 
@@ -1702,18 +1770,35 @@
       && committed.gameId === cachedPolicy.gameId
       && committed.protocol === cachedPolicy.protocol
       && ['long', 'short'].includes(committed.variant);
-    const current = canUseCommitted
+    const current = await measureDiceStep(normalizedCode, 'dice.context', () => canUseCommitted
       ? { variant: committed.variant, fairDice: cachedPolicy }
-      : await getGameState(normalizedCode, { contextOnly: true });
+      : getGameState(normalizedCode, { contextOnly: true, signal: options.signal }), canUseCommitted ? 'reused' : 'ok');
     const policy = current.fairDice;
     if (!policy?.required) throw roomError("Эта партия использует прежний протокол бросков.", 422);
     if (!['long', 'short'].includes(current.variant)) throw roomError("Не удалось подтвердить вид нард этой комнаты.", 422);
     const context = { roomCode: normalizedCode, gameId: policy.gameId, label, color, variant: current.variant };
-    const reserved = await fairDiceJson('reserve', { code: normalizedCode, label, color }, options);
+    // A bot checkpoint may carry a signed reservation for this exact turn.
+    // Consume it just once, with the same checks as a standalone /reserve.
+    const reserved = canUseCommitted && Object.hasOwn(committed, 'prepared')
+      ? measureDiceStep(normalizedCode, 'dice.prepared', () => {
+        throwIfAborted(options.signal);
+        if ((options.isCurrent && !options.isCurrent()) || fairDicePolicies.get(normalizedCode) !== policy) {
+          throw roomError("Запрос относится к предыдущей партии.", 409);
+        }
+        if (label !== 'roll' || !committed.prepared?.receipt) {
+          throw roomError("Не удалось подтвердить серверную запись броска.", 422);
+        }
+        return committed.prepared;
+      }, 'reused')
+      : await fairDiceJson('reserve', { code: normalizedCode, label, color }, options);
     const receipt = reserved.receipt || reserved;
-    if (!window.NarduFairDice?.verifyReservation(receipt, window.NARDU_ENV.fairDicePublicKey, context)) {
-      throw roomError("Не удалось подтвердить серверную запись броска.", 422);
-    }
+    measureDiceStep(normalizedCode, 'dice.receipt', () => {
+      if (!window.NarduFairDice?.verifyReservation(receipt, window.NARDU_ENV.fairDicePublicKey, context)) {
+        throw roomError("Не удалось подтвердить серверную запись броска.", 422);
+      }
+    });
+    try { window.NarduRollTiming?.identify?.(normalizedCode, receipt.request); }
+    catch { /* Logging must never affect client entropy. */ }
     if (policy.protocol === 'system-csprng-v1') {
       if (!receipt.request?.commitment || receipt.request.round !== undefined) {
         throw roomError("Сервис вернул другой протокол броска.", 422);
@@ -1741,32 +1826,35 @@
       if (acceptedSeed && observed && acceptedSeed !== observed.clientSeed) {
         throw roomError("Клиентский вклад не совпадает с сохранёнными данными этого броска. Проверка остановлена.", 422);
       }
-      let clientSeed = acceptedSeed || observed?.clientSeed;
-      if (!clientSeed) {
+      const savedSeed = acceptedSeed || observed?.clientSeed;
+      const clientSeed = measureDiceStep(normalizedCode, 'dice.entropy', () => {
+        if (savedSeed) return savedSeed;
         if (typeof window.crypto?.getRandomValues !== 'function') {
           throw roomError("В браузере недоступен защищённый генератор случайных значений.", 503);
         }
         // Receipt was verified above. No client entropy exists before it.
         const bytes = new Uint8Array(32);
         window.crypto.getRandomValues(bytes);
-        clientSeed = Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
-      }
+        return Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
+      }, savedSeed ? 'reused' : 'ok');
       const witness = { requestId: receipt.request.id, requestHash: receipt.requestHash,
         commitment: receipt.request.commitment, clientSeed,
         ownContribution: observed ? observed.ownContribution === true : !acceptedSeed };
-      try { window.localStorage.setItem(storageKey, JSON.stringify(witness)); }
+      try { measureDiceStep(normalizedCode, 'dice.witness', () => window.localStorage.setItem(storageKey, JSON.stringify(witness))); }
       catch { throw roomError("Не удалось сохранить данные проверки броска. Освободите хранилище сайта и повторите тот же запрос.", 503); }
       const result = await fairDiceJson('challenge', { code: normalizedCode, requestId: receipt.request.id,
         requestHash: receipt.requestHash, clientSeed }, options);
-      if (!result.proof || result.proof.protocol !== policy.protocol
-        || result.proof.requestHash !== receipt.requestHash
-        || result.proof.receiptSignature !== receipt.receiptSignature
-        || result.proof.request?.id !== receipt.request.id) throw roomError("Доказательство не относится к зарезервированному броску.", 422);
-      const verified = await window.NarduFairDice.verifyProof(result.proof, {
-        publicKey: window.NARDU_ENV.fairDicePublicKey, context, clientSeed,
+      return measureDiceStep(normalizedCode, 'dice.verify', async () => {
+        if (!result.proof || result.proof.protocol !== policy.protocol
+          || result.proof.requestHash !== receipt.requestHash
+          || result.proof.receiptSignature !== receipt.receiptSignature
+          || result.proof.request?.id !== receipt.request.id) throw roomError("Доказательство не относится к зарезервированному броску.", 422);
+        const verified = await window.NarduFairDice.verifyProof(result.proof, {
+          publicKey: window.NARDU_ENV.fairDicePublicKey, context, clientSeed,
+        });
+        if (!verified.commitmentVerified || !verified.reservationVerified) throw roomError("Обязательство или расчёт броска не подтверждены.", 422);
+        return result.proof;
       });
-      if (!verified.commitmentVerified || !verified.reservationVerified) throw roomError("Обязательство или расчёт броска не подтверждены.", 422);
-      return result.proof;
     }
     if (policy.protocol && policy.protocol !== 'drand-quicknet-v1') {
       throw roomError("Протокол этой комнаты не поддерживается. Обновите страницу.", 422);
@@ -1823,13 +1911,16 @@
           state: { ...state, history: state.history.slice(0, added) } };
       }
     }
+    if (eligible && options.reserveRoll === true && state.phase === 'roll') {
+      outgoing = { ...outgoing, reserveRoll: true };
+    }
     let result;
     try {
       result = await fairDiceJson('state', outgoing, options);
     } catch (error) {
       // An older coordinator after rollback rejects the extra field before
       // writing. Never switch payloads after a timeout or ambiguous result.
-      if (!outgoing.historyBase || error.status !== 400 || error.code !== 'INVALID_FIELDS') throw error;
+      if ((!outgoing.historyBase && !outgoing.reserveRoll) || error.status !== 400 || error.code !== 'INVALID_FIELDS') throw error;
       confirmedJournal = null;
       result = await fairDiceJson('state', body, options);
     }
@@ -1873,6 +1964,10 @@
           protocol,
           variant: committedVariant,
           version: Number(result.version) || 0,
+          ...(options.reserveRoll === true && state.mode === 'bot' && state.phase === 'roll'
+            && protocol === 'system-csprng-v1' && result.ok === true && !result.deferred
+            && result.gameId === policy.gameId && result.version === Number(version) + 1
+            && Object.hasOwn(result, 'prepared') ? { prepared: result.prepared } : {}),
         });
       } else {
         fairDiceCommittedContexts.delete(normalizedCode);

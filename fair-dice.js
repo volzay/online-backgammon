@@ -14,6 +14,7 @@
   const HASH = /^[0-9a-f]{64}$/;
   const REQUEST_FIELDS = ['id', 'roomCode', 'gameId', 'nonce', 'label', 'color', 'variant', 'round', 'createdAt', 'positionHash'];
   const SYSTEM_REQUEST_FIELDS = ['id', 'roomCode', 'gameId', 'nonce', 'label', 'color', 'variant', 'commitment', 'createdAt', 'positionHash'];
+  const SEED_ONLY_FIELDS = [...SYSTEM_REQUEST_FIELDS, 'derivation'];
   const SYSTEM_CONTEXT_FIELDS = ['gameId', 'nonce', 'roomCode', 'variant', 'label', 'color', 'positionHash'];
   const MAX_COUNTER = 1024;
   function fail(code, message) { const error = new Error(message); error.code = code; throw error; }
@@ -32,7 +33,10 @@
     code, 'Invalid committed roll array.');
   }
   function canonicalSystemRequest(request) {
-    exactRecord(request, SYSTEM_REQUEST_FIELDS);
+    const v2 = request != null && Object.hasOwn(request, 'derivation');
+    const fields = v2 ? SEED_ONLY_FIELDS : SYSTEM_REQUEST_FIELDS;
+    exactRecord(request, fields);
+    if (v2) assert(request.derivation === 2, 'FAIR_REQUEST_INVALID', 'Unsupported dice derivation.');
     assert(typeof request.id === 'string' && UUID.test(request.id)
       && typeof request.gameId === 'string' && UUID.test(request.gameId)
       && typeof request.roomCode === 'string' && /^[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}$/.test(request.roomCode)
@@ -45,7 +49,7 @@
     const created = Date.parse(request.createdAt);
     assert(typeof request.createdAt === 'string' && Number.isFinite(created)
       && new Date(created).toISOString() === request.createdAt, 'FAIR_REQUEST_INVALID', 'Invalid committed roll timestamp.');
-    return JSON.stringify(['nardu/system-csprng/v1', ...SYSTEM_REQUEST_FIELDS.map(field => request[field])]);
+    return JSON.stringify([v2 ? 'nardu/system-csprng/v2' : 'nardu/system-csprng/v1', ...fields.map(field => request[field])]);
   }
   function canonicalRequest(request) {
     if (request && Object.hasOwn(request, 'commitment')) return canonicalSystemRequest(request);
@@ -80,7 +84,7 @@
     const calculated = requestHash(receipt?.request);
     assert(calculated === receipt.requestHash, 'FAIR_RESERVATION_MISMATCH', 'Roll reservation hash does not match.');
     assert(/^[0-9a-f]{128}$/.test(receipt.receiptSignature || ''), 'FAIR_RECEIPT_INVALID', 'Invalid coordinator receipt.');
-    const fields = Object.hasOwn(receipt.request, 'commitment') ? SYSTEM_REQUEST_FIELDS : REQUEST_FIELDS;
+    const fields = Object.hasOwn(receipt.request, 'commitment') ? SEED_ONLY_FIELDS : REQUEST_FIELDS;
     for (const field of fields) {
       if (context[field] !== undefined) assert(receipt.request[field] === context[field], 'FAIR_CONTEXT_MISMATCH', 'The proof belongs to a different roll.');
     }
@@ -98,10 +102,16 @@
     assert(typeof serverSeed === 'string' && HASH.test(serverSeed), 'FAIR_SYSTEM_SEED_INVALID', 'Invalid server seed.');
     return crypto.hash(JSON.stringify(['nardu/system-dice-commitment/v1', systemContext(request), serverSeed]));
   }
+  // Only entropy and deterministic stream indices go into the v2 face stream.
+  // Position, actor and nonce are still authenticated by the signed receipt.
+  function seedOnlyBlock(serverSeed, clientSeed, counter, block) {
+    return crypto.hmacSha256(serverSeed, JSON.stringify(['nardu/system-dice-hmac/v2', clientSeed, counter, block]));
+  }
   function deriveSystemDice(request, serverSeed, clientSeed) {
     ready();
     assert(typeof crypto.hmacSha256 === 'function', 'FAIR_CRYPTO_UNAVAILABLE', 'HMAC verifier is unavailable.');
-    const context = systemContext(request);
+    const v2 = request != null && Object.hasOwn(request, 'derivation');
+    const context = v2 ? null : systemContext(request);
     assert(typeof clientSeed === 'string' && HASH.test(clientSeed), 'FAIR_SYSTEM_SEED_INVALID', 'Invalid client seed.');
     assert(systemCommitment(request, serverSeed) === request.commitment,
       'FAIR_SYSTEM_COMMITMENT_MISMATCH', 'The revealed server seed does not match its signed commitment.');
@@ -111,7 +121,8 @@
       const blocks = [];
       const dice = [];
       for (let block = 0; block < 16; block += 1) {
-        const digest = crypto.hmacSha256(serverSeed, JSON.stringify(['nardu/system-dice-hmac/v1', context, clientSeed, counter, block]));
+        const digest = v2 ? seedOnlyBlock(serverSeed, clientSeed, counter, block)
+          : crypto.hmacSha256(serverSeed, JSON.stringify(['nardu/system-dice-hmac/v1', context, clientSeed, counter, block]));
         blocks.push(digest);
         for (let offset = 0; offset < digest.length && dice.length < 2; offset += 2) {
           const byte = parseInt(digest.slice(offset, offset + 2), 16);
@@ -121,7 +132,7 @@
       }
       assert(dice.length === 2, 'FAIR_DERIVATION_EXHAUSTED', 'Deterministic dice stream exhausted.');
       if (request.label === 'opening' && dice[0] === dice[1]) continue;
-      const input = JSON.stringify(['nardu/system-csprng-result/v1', systemRequestHash(request), serverSeed, clientSeed, counter, blocks, dice]);
+      const input = JSON.stringify([v2 ? 'nardu/system-csprng-result/v2' : 'nardu/system-csprng-result/v1', systemRequestHash(request), serverSeed, clientSeed, counter, blocks, dice]);
       return { dice, blocks, counter, rerolls: counter, input, hash: crypto.hash(input) };
     }
     fail('FAIR_DERIVATION_EXHAUSTED', 'Deterministic opening stream exhausted.');

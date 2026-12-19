@@ -101,7 +101,7 @@ function buildFixtures({ anonKey, backend, nowMs = Date.now(), protocol = DRAND_
   check(Number.isSafeInteger(nowMs) && nowMs > 0, 'FIXTURE_TIME_INVALID');
   check([DRAND_PROTOCOL, SYSTEM_PROTOCOL].includes(protocol), 'FIXTURE_PROTOCOL_INVALID');
   check(typeof preservePolicy === 'boolean' && (protocol !== SYSTEM_PROTOCOL || preservePolicy), 'FIXTURE_POLICY_MODE_INVALID');
-  const marker = protocol === SYSTEM_PROTOCOL ? 'nardu-fair-dice-v37' : MARKER;
+  const marker = protocol === SYSTEM_PROTOCOL ? 'nardu-fair-dice-v37 nardu-dice-faces-v2' : MARKER;
   const canaryName = protocol === SYSTEM_PROTOCOL ? 'Canary37' : 'Canary36';
   const url = backendUrl(backend);
   const seen = new Set();

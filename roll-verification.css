@@ -30,3 +30,13 @@
 .roll-verify-actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
 .roll-verify-actions a { color: var(--ink-2); font-size: 12px; }
 .roll-verify-note { color: var(--ink-3); font-size: 12px; line-height: 1.6; }
+
+#roll-timing { border-top: 1px solid var(--line); padding-block: 10px; min-width: 0; }
+#roll-timing summary { cursor: pointer; font-weight: 600; padding-block: 6px; }
+#roll-timing .roll-verify-actions { margin-block: 8px; }
+#roll-timing select { color: var(--ink); background: var(--panel); font: inherit; max-width: 100%; padding: 8px; border: 1px solid var(--line); border-radius: 8px; }
+#roll-timing [data-timing-rows] { font-size: 13px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+#roll-timing .timing-group { margin: 10px 0; }
+#roll-timing .timing-row { display: flex; justify-content: space-between; gap: 8px; padding: 4px 0; }
+#roll-timing .timing-group > div { color: var(--ink-2); padding-inline-start: 10px; }
+#roll-timing .timing-row strong { flex: none; }

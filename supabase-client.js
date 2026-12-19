@@ -10,6 +10,7 @@
   const GUEST_PROOF_RE = /^gproof:[0-9a-f]{64}$/;
   const FAIR_DICE_CLIENT_MARKER = 'nardu-fair-dice-v36';
   const SYSTEM_DICE_CLIENT_MARKER = 'nardu-fair-dice-v37';
+  const DICE_MARKERS = [FAIR_DICE_CLIENT_MARKER, SYSTEM_DICE_CLIENT_MARKER, 'nardu-dice-faces-v2'];
   let clientPromise = null;
   const AUTH_RECLAIM_EXACT_KEYS = new Set([
     "narduh-long-bot-server-experience-v15",
@@ -197,32 +198,24 @@
     return value.startsWith(`${base}/rest/v1/`);
   }
 
+  function diceClientInfo(info) {
+    const tokens = info.split(/\s+/);
+    return [info, ...DICE_MARKERS.filter(marker => !tokens.includes(marker))].join(' ').trim();
+  }
+
   function withProtocolRequestHeaders(input, init = {}) {
     if (!isSupabaseRestRequest(input)) return init;
     const original = init.headers || input?.headers || {};
     if (typeof Headers === 'function') {
       const headers = new Headers(original);
-      const info = headers.get('X-Client-Info') || '';
-      if (!info.split(/\s+/).includes(FAIR_DICE_CLIENT_MARKER)) {
-        headers.set('X-Client-Info', `${info} ${FAIR_DICE_CLIENT_MARKER}`.trim());
-      }
-      const currentInfo = headers.get('X-Client-Info') || '';
-      if (!currentInfo.split(/\s+/).includes(SYSTEM_DICE_CLIENT_MARKER)) {
-        headers.set('X-Client-Info', `${currentInfo} ${SYSTEM_DICE_CLIENT_MARKER}`.trim());
-      }
+      headers.set('X-Client-Info', diceClientInfo(headers.get('X-Client-Info') || ''));
       return { ...init, headers };
     }
     const headers = Array.isArray(original) || typeof original?.entries === 'function'
       ? Object.fromEntries(typeof original.entries === 'function' && !Array.isArray(original) ? original.entries() : original)
       : { ...original };
     const infoKey = Object.keys(headers).find(key => key.toLowerCase() === 'x-client-info') || 'X-Client-Info';
-    const info = String(headers[infoKey] || '');
-    if (!info.split(/\s+/).includes(FAIR_DICE_CLIENT_MARKER)) {
-      headers[infoKey] = `${info} ${FAIR_DICE_CLIENT_MARKER}`.trim();
-    }
-    if (!headers[infoKey].split(/\s+/).includes(SYSTEM_DICE_CLIENT_MARKER)) {
-      headers[infoKey] = `${headers[infoKey]} ${SYSTEM_DICE_CLIENT_MARKER}`.trim();
-    }
+    headers[infoKey] = diceClientInfo(String(headers[infoKey] || ''));
     return { ...init, headers };
   }
 
