@@ -283,3 +283,58 @@ test('a rotation during an active roll keeps its faces visible and cannot commit
   assertVisible(h, h.frames.at(-1), ['white', 'white']);
   assert.deepEqual(h.frames.at(-1).map(body => body.used), [true, false]);
 });
+
+test('live gestures follow settled dice once and never replay on redraw or change faces', async () => {
+  for (const opening of [false, true]) {
+    const h = harness();
+    const waves = [];
+    let visible = false;
+    h.window.NarduLive = {
+      wave(layer, spots, size) {
+        assert.equal(layer, h.layer);
+        assert.equal(size, 45);
+        waves.push(Array.from(spots, ({ x, y }) => [x, y]));
+        visible = true;
+      },
+      clearDice() { visible = false; },
+    };
+    const roll = opening
+      ? h.engine.animateOpeningRoll({ layer: h.layer, opening: { host: { die: 4 }, guest: { die: 2 } }, duration: 200 })
+      : h.engine.animateDiceRoll({ layer: h.layer, faces: [4, 2], token: 'same-roll' });
+    assert.equal(waves.length, 0);
+    if (opening) h.frame(400);
+    else h.finishRoll([{ x: 620, y: 205, rz: 10 }, { x: 745, y: 205, rz: 20 }]);
+    await roll;
+    const result = h.frames.at(-1);
+    assert.deepEqual(waves, [result.map(({ x, y }) => [x, y])]);
+    assert.deepEqual(result.map(die => die.face), [4, 2]);
+    assert.equal(visible, true);
+    h.resize();
+    assert.equal(waves.length, 1);
+    h.engine.renderDice(h.layer, [], { board: true });
+    assert.equal(visible, false);
+  }
+});
+
+test('the second individual opening gesture follows the assembled pair', async () => {
+  const h = harness();
+  const waves = [];
+  let count = 0;
+  h.window.NarduLive = {
+    get showingSingleDie() { return count === 1; },
+    wave(layer, spots) {
+      count = spots.length;
+      waves.push(count);
+    },
+    clearDice() { count = 0; },
+  };
+  const roll = h.engine.animateDiceRoll({ layer: h.layer, faces: [5], token: 'second' });
+  h.finishRoll([{ x: 620, y: 205, rz: 10 }]);
+  await roll;
+  const opening = { host: { die: 5 }, guest: { die: 3 } };
+  h.engine.renderOpeningDice(h.layer, opening, { token: 'pair' });
+  h.engine.renderOpeningDice(h.layer, opening, { token: 'pair' });
+  assert.deepEqual(waves, [1, 2]);
+  assert.equal(count, 2);
+  assert.deepEqual(h.frames.at(-1).map(die => die.face), [5, 3]);
+});
