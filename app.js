@@ -316,8 +316,8 @@
       auto_roll_hint: 'Сразу после хода соперника',
       move_hints: 'Подсветка возможных ходов',
       move_hints_hint: 'Поля, куда можно поставить шашку',
-      move_confirm: 'Подтверждение хода',
-      move_confirm_hint: 'Запрос «применить» перед окончанием',
+      move_confirm: 'Подтверждать ход',
+      move_confirm_hint: 'После перемещений можно подтвердить ход или отменить последнее действие.',
       animation_speed: 'Скорость анимации',
       animation_speed_hint: 'Чем меньше — тем быстрее',
       sounds: 'Звуки',
@@ -727,8 +727,8 @@
       auto_roll_hint: 'Right after the opponent moves',
       move_hints: 'Highlight legal moves',
       move_hints_hint: 'Points where a checker can move',
-      move_confirm: 'Move confirmation',
-      move_confirm_hint: 'Ask to apply before ending the turn',
+      move_confirm: 'Confirm turn',
+      move_confirm_hint: 'After moving, you can confirm your turn or undo the last move.',
       animation_speed: 'Animation speed',
       animation_speed_hint: 'Lower means faster',
       sounds: 'Sounds',
@@ -1283,6 +1283,28 @@
   function getUser() {
     try { return normalizeStoredUser(JSON.parse(localStorage.getItem(USER_KEY) || 'null')); }
     catch { return null; }
+  }
+  // A local preference of this player, never a shared room or invitation option.
+  function turnConfirmationKey() {
+    const id = getUser()?.id;
+    return id ? `narduh-confirm-turn:${id}` : null;
+  }
+  function getTurnConfirmation() {
+    const key = turnConfirmationKey();
+    try { return Boolean(key) && localStorage.getItem(key) === '1'; }
+    catch { return false; }
+  }
+  function setTurnConfirmation(enabled) {
+    const key = turnConfirmationKey();
+    return Boolean(key) && safeStorageSet(key, enabled ? '1' : '0');
+  }
+  function watchTurnConfirmation(onChange) {
+    // Another tab of the same player must not run a stale auto-end timer.
+    const key = turnConfirmationKey();
+    if (!key) return;
+    window.addEventListener('storage', event => {
+      if (event.key === key && key === turnConfirmationKey()) onChange(getTurnConfirmation());
+    });
   }
   function ratingTierFor(rating) {
     const value = Number(rating);
@@ -1882,6 +1904,7 @@
     applyAccent, currentAccent,
     applyBoardStyle, currentBoardStyle,
     applyCheckerStyle, currentCheckerStyle,
+    getTurnConfirmation, setTurnConfirmation, watchTurnConfirmation,
     applyLang, currentLang, dicts,
     getUser, setUser, beginGuestSession, logout, requireAuth, requireGuest,
     ratingTierFor, isRegisteredUser, isRatedUser, assignProfileRating, tierLabel, formatRating,

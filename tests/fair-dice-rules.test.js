@@ -242,6 +242,45 @@ test('auto-ended last move is lawful but an opponent cannot fabricate moves', ()
   assertCode(() => validateTransition(beforeLast, next, { actorColor: 'dark' }), 'fair_actor_forbidden');
 });
 
+test('only the mover can pass a played turn to the opponent, including the opening pair', () => {
+  const Opening = require('../opening-turn.js');
+  for (const variant of ['long', 'short']) {
+    const opened = opening(Opening.initialize(initial(variant)), [1, 6]).next;
+    opened.history[0].openingMove = true;
+    let state = clone(opened);
+    Opening.start(state, rules);
+    assert.equal(validateTransition(opened, state, { actorColor: 'white' }), true);
+    assert.equal(state.turn, 'dark');
+    for (const move of rules.bestMoveSequences(clone(state), state.turn)[0]) state = moved(state, move);
+    const next = clone(state);
+    rules.endTurn(next);
+    assertCode(() => validateTransition(state, next, { actorColor: 'white' }), 'fair_actor_forbidden');
+    assert.equal(validateTransition(state, next, { actorColor: 'dark' }), true);
+    state.mode = next.mode = 'bot';
+    assert.equal(validateTransition(state, next, { actorColor: 'white', botOwner: true }), true);
+  }
+});
+
+test('one blocked die after a move still requires the mover, including after a cube offer', () => {
+  const Cube = require('../doubling-cube.js');
+  const before = Cube.initialize(ready('short'));
+  before.points = { 23: { color: 'dark', count: 15 } };
+  before.bar.white = 15;
+  const state = moved(roll(before, [2, 4]).next);
+  assert.deepEqual(state.dice, [2]);
+  assert.equal(rules.hasAnyMoves(clone(state)), false);
+  const offered = clone(state);
+  Cube.apply(offered, 'offer', 'dark');
+  assert.equal(validateTransition(state, offered, { actorColor: 'dark' }), true);
+  const taken = clone(offered);
+  Cube.apply(taken, 'take', 'white');
+  assert.equal(validateTransition(offered, taken, { actorColor: 'white' }), true);
+  const next = clone(taken);
+  rules.endTurn(next);
+  assertCode(() => validateTransition(taken, next, { actorColor: 'dark' }), 'fair_actor_forbidden');
+  assert.equal(validateTransition(taken, next, { actorColor: 'white' }), true);
+});
+
 test('blocked bar dice can be finalized by either participant, never replaced', () => {
   const state = initial('short');
   state.points = Object.fromEntries([19, 20, 21, 22, 23, 24].map(point => [point, { color: 'dark', count: 2 }]));
@@ -356,7 +395,7 @@ test('undo remains deterministic after both sides have completed multiple authen
     }
     const next = clone(state);
     rules.endTurn(next);
-    assert.equal(validateTransition(state, next, { actorColor: rules.opponentOf(actorColor) }), true);
+    assert.equal(validateTransition(state, next, { actorColor }), true);
     state = next;
   }
   const current = roll(state, [3, 2]).next;

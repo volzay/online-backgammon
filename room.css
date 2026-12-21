@@ -553,6 +553,8 @@ html[data-board-style="wood"]:not([data-dark-checker="black"]) {
 .centered-room .layout .action-controls > button { height: 44px; border-radius: 11px; font-size: 14px; padding: 0 12px; }
 .centered-room .layout .action-controls .action-exit-focus { padding: 0; }
 .centered-room.board-focus .layout .action-controls button:not(.action-roll) { width: 44px; padding: 0; }
+.centered-room .layout .action-confirm { background: var(--room-link); color: var(--bg); justify-content: center; gap: 7px; }
+.centered-room.board-focus .action-confirm [data-i18n] { display: none; }
 .centered-room .layout .action-roll:disabled { display: none; }
 .centered-room .layout .action-roll { background: #eeb45b; color: #271806; }
 .centered-room .layout .action-undo .kbd, .centered-room .action-main .dice-wait { display: none; }
@@ -624,8 +626,8 @@ html[data-board-style="wood"]:not([data-dark-checker="black"]) {
   .centered-room .layout .action-main { gap: 6px; padding: 3px 4px 3px 10px; }
   .centered-room .layout .game-turn-status { font-size: 12px; gap: 7px; }
   .centered-room .layout .action-controls > button { justify-content: center; padding: 0 9px; font-size: 13px; }
-  .centered-room .layout .action-controls :is(.action-undo, .action-bear) { width: 44px; padding: 0; }
-  .centered-room .layout .action-controls :is(.action-undo, .action-bear) [data-i18n] { display: none; }
+  .centered-room .layout .action-controls :is(.action-undo, .action-bear, .action-confirm) { width: 44px; padding: 0; }
+  .centered-room .layout .action-controls :is(.action-undo, .action-bear, .action-confirm) [data-i18n] { display: none; }
   .centered-room .layout .action-controls { gap: 4px; }
   .centered-room .layout .action-tray .die { width: 26px; height: 26px; padding: 3px; border-radius: 6px; }
   .centered-room .layout .action-tray .dice-row { gap: 3px; }
@@ -723,17 +725,17 @@ html[data-board-style="wood"]:not([data-dark-checker="black"]) {
   .centered-room .layout .action-roll svg { display: none; }
   .centered-room .layout .action-controls .action-roll { min-width: 44px; font-size: 12px; }
   .centered-room .layout .action-main:has(.die:nth-child(4)) .game-turn-status-dot { display: none; }
-  .centered-room .layout .action-main:has(.action-bear:not([hidden])) .action-undo:disabled,
+  .centered-room .layout .action-main:has(:is(.action-bear, .action-confirm):not([hidden])) .action-undo:disabled,
   .centered-room .layout .action-main:has(.action-roll:enabled:not([hidden])) .action-undo:disabled { display: none; }
-  .centered-room .layout .action-main:has(.die:nth-child(4)):has(.action-bear:not([hidden])) .game-turn-status { font-size: 11px; }
-  .centered-room .layout .action-main:has(.die:nth-child(4)):has(.action-bear:not([hidden])) .die { width: 21px; height: 21px; padding: 2px; }
-  .centered-room .layout .action-main:has(.die:nth-child(4)):has(.action-bear:not([hidden])) .pip { width: 3px; height: 3px; }
+  .centered-room .layout .action-main:has(.die:nth-child(4)):has(:is(.action-bear, .action-confirm):not([hidden])) .game-turn-status { font-size: 11px; }
+  .centered-room .layout .action-main:has(.die:nth-child(4)):has(:is(.action-bear, .action-confirm):not([hidden])) .die { width: 21px; height: 21px; padding: 2px; }
+  .centered-room .layout .action-main:has(.die:nth-child(4)):has(:is(.action-bear, .action-confirm):not([hidden])) .pip { width: 3px; height: 3px; }
   .centered-room #network-panel { flex-wrap: wrap; gap: 5px; }
   .centered-room #network-panel button { width: 100%; }
 }
 @media (max-width: 410px) and (orientation: portrait) {
   /* Keep the prompt readable alongside four dice, exit, undo and bear off. */
-  .centered-room.board-focus .action-main:has(.action-bear:not([hidden])) .dice-row:has(.die:nth-child(4)) {
+  .centered-room.board-focus .action-main:has(:is(.action-bear, .action-confirm):not([hidden])) .dice-row:has(.die:nth-child(4)) {
     flex-wrap: wrap;
     width: 44px;
     gap: 2px;

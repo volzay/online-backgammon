@@ -45,6 +45,7 @@ window.NarduController = (function () {
   let individualAnimationPromise = Promise.resolve();
   let individualAnimationPending = false;
   let autoEndTimer = null;
+  let turnConfirmation = false;
   let onRender = null;           /* the existing renderQuad-chain renderer */
   let timers = [];
   let statTimer = null;
@@ -234,7 +235,7 @@ window.NarduController = (function () {
       roll_dice_busy: 'Бросаем…',
       room_settings_failed: 'Не удалось загрузить настройки партии',
       retry_settings: 'Повторить',
-      practice_confirm: 'Подтвердите ход',
+      turn_confirm: 'Подтвердите ход',
       practice_paused: 'Пауза · пробная партия',
       dice_done: 'Ход завершён',
       dice_no_moves: 'Нет доступных ходов',
@@ -353,7 +354,7 @@ window.NarduController = (function () {
       roll_dice_busy: 'Rolling…',
       room_settings_failed: 'Could not load match settings',
       retry_settings: 'Retry',
-      practice_confirm: 'Confirm your turn',
+      turn_confirm: 'Confirm your turn',
       practice_paused: 'Practice game paused',
       dice_done: 'Move finished',
       dice_no_moves: 'No available moves',
@@ -1170,6 +1171,9 @@ window.NarduController = (function () {
     mode = practiceMode ? 'bot' : opts.mode || url.searchParams.get('mode') || 'bot';
     const roomCode = practiceMode ? '' : opts.roomCode || url.searchParams.get('room') || url.searchParams.get('game') || '';
     spectatorMode = !practiceMode && Boolean(opts.spectator || url.searchParams.get('role') === 'spectator' || url.searchParams.get('spectator') === '1');
+    turnConfirmation = !practiceMode && !spectatorMode && window.NarduApp?.getTurnConfirmation?.() === true;
+    const preference = document.getElementById('turn-confirmation');
+    if (preference) preference.checked = turnConfirmation;
     if (!freshGame || mode !== 'remote' || remoteCode !== roomCode) cardRoom = null;
     const waitingForOpponent = !practiceMode && (opts.waiting || url.searchParams.get('waiting') === '1');
     opponentName = opts.opponent || url.searchParams.get('opp') || (waitingForOpponent ? tr('waiting_opponent') : (mode === 'bot' ? tr('bot_hard') : tr('opponent')));
@@ -3098,6 +3102,12 @@ window.NarduController = (function () {
   }
 
   function renderUndo() {
+    const confirm = document.getElementById('confirm-turn-btn');
+    if (confirm) {
+      const ready = canConfirmTurn();
+      confirm.hidden = !ready;
+      confirm.disabled = !ready;
+    }
     const btn = document.getElementById('undo-btn');
     if (!btn) return;
     const canUndo = undoStack.length > 0 && !isAnimating && !isRolling && !isChainingMove
@@ -3179,7 +3189,7 @@ window.NarduController = (function () {
     });
 
     if (state.dice.length === 0) {
-      if (!practiceMode) addDiceMessage(row, tr('dice_done'));
+      if (!practiceMode && !turnConfirmation) addDiceMessage(row, tr('dice_done'));
     } else if (!hasCurrentMoves()) {
       addDiceMessage(row, tr('dice_no_moves'));
     }
@@ -3320,6 +3330,9 @@ window.NarduController = (function () {
     if (spectatorMode) {
       return { text: tr('turn_watching', { name: activeName }), tone: 'watching' };
     }
+    if ((practiceMode && canConfirmPracticeTurn()) || canConfirmTurn()) {
+      return { text: tr('turn_confirm'), tone: 'active' };
+    }
     if (mode === 'hotseat') {
       return {
         text: tr(state.phase === 'move' ? 'turn_move_for' : 'turn_roll_for', { name: activeName }),
@@ -3335,7 +3348,6 @@ window.NarduController = (function () {
     if (state.phase === 'roll' || isRolling) {
       return { text: tr(manualRollMode() && !isRolling ? 'turn_your_manual_roll' : 'turn_your_roll'), tone: 'active' };
     }
-    if (practiceMode && canConfirmPracticeTurn()) return { text: tr('practice_confirm'), tone: 'active' };
     if (state.phase === 'move' && !hasCurrentMoves()) {
       return { text: tr('turn_no_moves'), tone: 'waiting' };
     }
@@ -4892,6 +4904,7 @@ window.NarduController = (function () {
     if (!btn) return;
     const canShow = state.phase === 'move'
       && isMyTurn()
+      && !canConfirmTurn()
       && (state.turn === 'white' || state.turn === 'dark')
       && NarduGame.homeReady(state, state.turn);
     btn.hidden = !canShow;
@@ -5359,24 +5372,55 @@ window.NarduController = (function () {
     maybeScheduleAutoEndTurn();
   }
 
+  // The choice is private. A peer can only pass a completely blocked roll,
+  // never finish someone else's checker moves while they are reviewing them.
+  function turnCompletion() {
+    if (practiceMode || spectatorMode || state?.phase !== 'move' || state.winner
+      || isRolling || isAnimating || isChainingMove || cubeBusy || state.cube?.pending
+      || roomSettingsPending || remoteResignation || fairDiceError) return null;
+    const own = isMyTurn();
+    const moved = state.turnMoves?.length > 0;
+    if (!own && (mode !== 'remote' || state.turn === playerColor || moved)) return null;
+    if (state.dice.length > 0 && hasCurrentMoves()) return null;
+    if (!own) return 'pass';
+    return moved && turnConfirmation ? 'confirm' : 'auto';
+  }
+
+  function canConfirmTurn() {
+    return turnConfirmation && turnCompletion() === 'confirm';
+  }
+
+  function confirmTurn() {
+    if (!canConfirmTurn()) return;
+    NarduSound.click();
+    endTurnUser();
+  }
+
+  function changeTurnConfirmation(enabled) {
+    if (practiceMode || spectatorMode || enabled === turnConfirmation) return;
+    turnConfirmation = enabled;
+    const preference = document.getElementById('turn-confirmation');
+    if (preference) preference.checked = enabled;
+    if (!state?.turnMoves?.length || !isMyTurn() || !turnCompletion()) return;
+    // A player can opt in during the short automatic undo window, or switch
+    // back to the normal timer while the confirmation button is visible.
+    render();
+    maybeScheduleAutoEndTurn();
+  }
+
   function maybeScheduleAutoEndTurn() {
     if (autoEndTimer) clearTimeout(autoEndTimer);
     autoEndTimer = null;
-    if (practiceMode && isMyTurn()) return;
-    if (state.phase !== 'move' || state.winner) return;
-    const canFinalizeTurn = isMyTurn() || (mode === 'remote' && !isMyTurn());
-    if (!canFinalizeTurn) return;
-    if (state.dice.length > 0 && hasCurrentMoves()) return;
+    const action = turnCompletion();
+    if (!action || action === 'confirm') return;
 
     const undoStart = globalThis.NarduRollTiming?.now();
     autoEndTimer = schedule(() => {
       autoEndTimer = null;
-      const canFinalizeNow = isMyTurn() || (mode === 'remote' && !isMyTurn());
-      if (state.phase !== 'move' || state.winner || !canFinalizeNow) return;
-      if (state.dice.length > 0 && NarduGame.hasAnyMoves(state)) return;
+      if (turnCompletion() !== action) return;
       globalThis.NarduRollTiming?.record(remoteCode, 'wait.endTurn', undoStart);
       endTurnUser();
-    }, isMyTurn() && mode === 'bot' ? PLAYER_AUTO_END_UNDO_MS : isMyTurn() ? 1200 : 1800);
+    }, action === 'pass' ? 1800 : mode === 'bot' ? PLAYER_AUTO_END_UNDO_MS : 1200);
   }
 
   function pushUndoSnapshot() {
@@ -7353,6 +7397,13 @@ window.NarduController = (function () {
   document.getElementById('undo-btn')?.addEventListener('click', undoLastMove);
   document.getElementById('resign-btn')?.addEventListener('click', resignGame);
   document.getElementById('practice-confirm')?.addEventListener('click', confirmPracticeTurn);
+  document.getElementById('turn-confirmation')?.addEventListener('change', event => {
+    const enabled = event.currentTarget.checked;
+    changeTurnConfirmation(enabled);
+    window.NarduApp?.setTurnConfirmation?.(enabled);
+  });
+  window.NarduApp?.watchTurnConfirmation?.(changeTurnConfirmation);
+  document.getElementById('confirm-turn-btn')?.addEventListener('click', confirmTurn);
 
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'u' && e.key !== 'U' && e.key !== 'г' && e.key !== 'Г') return;

@@ -141,3 +141,27 @@ test('a missing Supabase session clears the false login and preserves the re-log
   assert.equal(JSON.parse(sessionStorage.getItem('narduh-reauth-context')).identifier, 'warlord');
   assert.equal(context.location.href, 'login.html?reason=session-expired');
 });
+
+test('turn confirmation is opt-in, shared across tabs and scoped to the current player', () => {
+  const account = id => JSON.stringify({ id, name: 'Tester' });
+  const storage = quotaStorage({ 'narduh-user': account('one') });
+  const { app, context } = loadApp(storage, { withContext: true });
+  const otherTab = loadApp(storage);
+  let onStorage;
+  context.window.addEventListener = (name, handler) => { if (name === 'storage') onStorage = handler; };
+  const updates = [];
+  app.watchTurnConfirmation(value => updates.push(value));
+  assert.equal(app.getTurnConfirmation(), false);
+  assert.equal(otherTab.setTurnConfirmation(true), true);
+  onStorage({ key: 'narduh-confirm-turn:one' });
+  assert.equal(app.getTurnConfirmation(), true);
+  storage.setItem('narduh-user', account('two'));
+  assert.equal(app.getTurnConfirmation(), false);
+  otherTab.setTurnConfirmation(true);
+  onStorage({ key: 'narduh-confirm-turn:two' });
+  storage.setItem('narduh-user', account('one'));
+  assert.equal(otherTab.setTurnConfirmation(false), true);
+  onStorage({ key: 'narduh-confirm-turn:one' });
+  assert.deepEqual(updates, [true, false]);
+  assert.equal(loadApp(storage).getTurnConfirmation(), false);
+});

@@ -237,6 +237,9 @@
         </div>
       </div>
 
+      <label class="turn-preference" data-i18n-title="move_confirm_hint">
+        <input type="checkbox" /><span data-i18n="move_confirm">Подтверждать ход</span>
+      </label>
       <div class="create-summary">
         <span id="create-game-summary">Игрок · Длинные нарды · Открытая</span>
       </div>
@@ -268,6 +271,9 @@
         <label for="join-password" data-i18n="password">Пароль</label>
         <input id="join-password" name="password" type="password" autocomplete="off" placeholder="Если комната закрытая" data-i18n-ph="room_password_ph" />
       </div>
+      <label class="turn-preference" data-i18n-title="move_confirm_hint">
+        <input type="checkbox" /><span data-i18n="move_confirm">Подтверждать ход</span>
+      </label>
       <div class="create-actions">
         <p class="create-error" id="join-code-error" role="alert"></p>
         <button class="joinbtn create-submit" type="submit" data-i18n="join">Войти</button>
@@ -341,6 +347,9 @@
       <label><input type="radio" name="allowSpectators" value="no" checked> <span data-i18n="spectators_denied">Запретить</span></label>
       <label><input type="radio" name="allowSpectators" value="yes"> <span data-i18n="spectators_allowed">Разрешить</span></label>
     </fieldset>
+    <label class="turn-preference" data-i18n-title="move_confirm_hint">
+      <input type="checkbox" /><span data-i18n="move_confirm">Подтверждать ход</span>
+    </label>
     <p class="create-error" id="game-invitation-error" role="status" hidden></p>
     <div class="game-invitation-actions">
       <button type="submit" class="joinbtn" data-i18n="invite">Пригласить</button>
@@ -358,6 +367,19 @@
 <script>
   NarduApp.requireAuth();
   const tt = (key) => NarduApp.t(key);
+
+  const turnPreferences = document.querySelectorAll('.turn-preference input');
+  function syncTurnPreferences() {
+    const enabled = NarduApp.getTurnConfirmation();
+    turnPreferences.forEach(input => { input.checked = enabled; });
+  }
+  turnPreferences.forEach(input => input.addEventListener('change', () => {
+    NarduApp.setTurnConfirmation(input.checked);
+    syncTurnPreferences();
+  }));
+  syncTurnPreferences();
+  window.addEventListener('pageshow', syncTurnPreferences);
+  NarduApp.watchTurnConfirmation(syncTurnPreferences);
 
   Object.assign(NarduApp.dicts.ru, {
     play_nav: 'Играть', history_nav: 'История', lobby_menu: 'Меню', new_game: 'Новая партия',
@@ -1819,6 +1841,7 @@
     invitationTargetName.textContent = nickname;
     invitationError.hidden = true;
     invitationForm.reset();
+    syncTurnPreferences();
     invitationForm.elements.variant.value = lobbyVariant;
     invitationDialog.showModal();
   }

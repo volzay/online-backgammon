@@ -95,6 +95,8 @@ function evaluateTurnStatus(state, flags = {}, language = 'ru') {
   const sources = [
     extractFunction(controller, 'function turnName'),
     extractFunction(controller, 'function isMyTurn'),
+    extractFunction(controller, 'function turnCompletion'),
+    extractFunction(controller, 'function canConfirmTurn'),
     extractFunction(controller, 'function manualRollMode'),
     extractFunction(controller, 'function cubeRollChoiceRequired'),
     extractFunction(controller, 'function currentTurnStatus'),
@@ -102,7 +104,8 @@ function evaluateTurnStatus(state, flags = {}, language = 'ru') {
   const evaluate = new Function('state', 'flags', 'lang', 'window', 'tr', 'sideName', 'localizedName', 'opponentName', 'NarduGame', `
     const {
       spectatorMode = false, mode = 'remote', playerColor = 'white',
-      isRolling = false, botAnalysisRestorePending = false, botAnalysisRestoreError = '',
+      isRolling = false, isAnimating = false, isChainingMove = false, turnConfirmation = false,
+      botAnalysisRestorePending = false, botAnalysisRestoreError = '',
       fairDiceError = '', fairDiceInFlight = false, remoteResignation = null, remoteResignationFailed = false,
       cubeBusy = false, botPlannerError = '', practiceMode = false, roomSettingsPending = false, roomDiceRollMode = 'auto',
     } = flags;
