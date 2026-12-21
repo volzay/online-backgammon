@@ -579,3 +579,56 @@ test('reloading the final checker restores confirmation and undo only for its ow
   assert.equal(h.controller.getState().dice.length, 1);
   assert.ok(h.confirmButton.hidden || h.confirmButton.disabled);
 });
+
+for (const variant of ['short', 'long']) {
+  test(`${variant}: a late checker animation cannot revert a confirmed remote turn`, async () => {
+    const h = harness();
+    const turn = position(h, { variant, rolled: [2, 4] });
+    const moves = h.game.bestMoveSequences(turn)[0];
+    acceptedMoves(h, turn, [moves[0]]);
+    enterTurn(h, turn, 'remote', 'dark');
+    let complete;
+    h.context.NarduBoardEngine.animateCheckerMove = () => new Promise(resolve => { complete = resolve; });
+    acceptedMoves(h, turn, [moves[1]]);
+    h.controller.receiveRemoteState(turn, 2);
+    await new Promise(setImmediate);
+    assert.equal(typeof complete, 'function');
+    const sent = clone(turn);
+    h.game.endTurn(sent);
+    assert.equal(h.controller.receiveRemoteState(sent, 3), true);
+    assert.equal(h.controller.getState().turn, 'dark');
+    complete();
+    await new Promise(setImmediate);
+    for (const [id, timer] of h.pending) {
+      if (timer.ms === 60 && h.pending.delete(id)) timer.callback();
+    }
+    const current = h.controller.getState();
+    assert.equal(current.turn, 'dark');
+    assert.equal(current.phase, 'roll');
+    assert.deepEqual(clone(current.points), sent.points);
+    assert.equal([...h.pending.values()].filter(t => t.ms === 650).length, 1, 'one next roll is scheduled');
+  });
+
+  test(`${variant}: an older animation cannot drop the second checker while awaiting confirmation`, async () => {
+    const h = harness();
+    const turn = position(h, { variant, rolled: [2, 4] });
+    const moves = h.game.bestMoveSequences(turn)[0];
+    enterTurn(h, turn, 'remote', 'dark');
+    acceptedMoves(h, turn, [moves[0]]);
+    h.controller.receiveRemoteState(turn, 2);
+    await new Promise(setImmediate);
+    const first = [...h.pending.values()].find(timer => timer.ms === 60);
+    assert.ok(first);
+    acceptedMoves(h, turn, [moves[1]]);
+    h.controller.receiveRemoteState(turn, 3);
+    await new Promise(setImmediate);
+    const second = [...h.pending.values()].find(timer => timer.ms === 60 && timer !== first);
+    assert.ok(second);
+    second.callback();
+    first.callback();
+    assert.equal(h.controller.getState().turnMoves.length, 2);
+    assert.deepEqual(clone(h.controller.getState().dice), []);
+    assert.deepEqual(clone(h.controller.getState().points), clone(turn.points));
+    assert.equal(h.confirmButton.hidden, true);
+  });
+}
