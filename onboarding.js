@@ -69,13 +69,17 @@
       ['Видимость рейтинга', 'В разделе «Приватность» можно выбрать, увидят ли другие игроки ваш рейтинг.'],
       ['Rating visibility', 'Use Privacy to choose whether other players can see your rating.']],
   ];
-  // The actual chat controls belong to live rooms. Preview their icons here without opening a room.
+  // Preview room controls in the lobby without opening a game.
   const chatStep = [lobby, '[data-room-tool="chat"]',
     ['Чат в игровой комнате', 'Чат доступен зарегистрированным игрокам в партии с человеком. Нажмите «Чат» рядом с «Проверкой». На телефоне в вертикальном режиме эти кнопки под доской.\n\nВведите сообщение и нажмите «Отправить» (самолётик) или Enter. В пробной партии чата нет.'],
     ['Game chat', 'Chat is available to registered players in games against another person. Select Chat next to Verify. On a phone in portrait mode, these buttons are below the board.\n\nType a message and select Send (the paper plane) or press Enter. Chat is unavailable in practice.']];
   const voiceStep = [lobby, '#mic-btn',
     ['Голосовые сообщения', 'Кнопка записи слева в чате. Если браузер запросит доступ к микрофону, разрешите его.\n\nНа телефоне удерживайте кнопку, пока говорите. Отпустите, чтобы отправить запись.\n\nНа компьютере нажмите на микрофон для записи, затем на красную кнопку с квадратом для отправки.\n\nДля отмены закройте чат кнопкой × во время записи. На телефоне при этом не отпускайте микрофон.'],
     ['Voice messages', 'Look for the microphone on the left in chat. Allow microphone access if prompted.\n\nOn a phone, hold the button while speaking. Release to send.\n\nOn a computer, click the microphone to record. Click the red button with a square to send.\n\nTo cancel, close the chat with × while recording. On a phone, keep holding the microphone as you do this.']];
+  const liveStep = [lobby, '.room-menu .live-options',
+    ['Живые нарды', 'В игровой комнате откройте меню «⋯» и выберите «Живые нарды».\n\nПоставьте одну или обе галочки.\n«Кубики с ручками» — кубики машут и показывают большой палец вверх.\n«Шашки с лапками» — шашки бегут и запрыгивают на нужный пункт.\n\n«Фон доски» — выберите «Море», «Мельница», «Закат» или «Обычный» без фото.'],
+    ['Playful backgammon', 'In the game room, open the ⋯ menu and select Playful backgammon.\n\nCheck either or both boxes.\nWaving dice — one die waves and the other gives a thumbs-up.\nRunning checkers — checkers run and jump onto their destination point.\n\nUnder Board background, choose Sea, Windmill, Sunset or Classic (no picture).']];
+  const roomTips = [chatStep, voiceStep, liveStep];
   const practiceStep = [lobby, '#start-onboarding',
       ['Пробная партия с ботом', 'Попробуйте длинные нарды без рейтинга и куба удвоения. Сыграйте два хода белыми и проверьте бросок. Чтобы снять шашку, выберите её и нажмите на свой лоток для сброса.'],
       ['Practice with a bot', 'Try an unrated game of long backgammon without the doubling cube. Play two turns as White and check a roll. To bear off a checker, select it and then click or tap your tray.'],
@@ -163,7 +167,7 @@
       '.topnav a[href="settings.html#account"], .user-chip[data-go="settings.html"]': '.user-chip',
     };
     const target = renamedTargets[saved.target] ?? saved.target
-      ?? steps.filter(step => !setupSteps.includes(step) && ![appearanceStep, newGameStep, chatStep, voiceStep].includes(step))[saved.step]?.[1];
+      ?? steps.filter(step => !setupSteps.includes(step) && ![appearanceStep, newGameStep, ...roomTips].includes(step))[saved.step]?.[1];
     return { ...saved, step: steps.findIndex(step => step[1] === target) };
   }
 
@@ -204,6 +208,9 @@
           <span class="onboarding-room-icon onboarding-mic" aria-hidden="true" hidden>
             <svg viewBox="0 0 24 24"><rect x="9" y="1" width="6" height="14" rx="3"/><path d="M19 10v2a7 7 0 0 1-14 0v-2M12 19v4M8 23h8"/></svg>
           </span>
+          <span class="onboarding-room-icon onboarding-live" aria-hidden="true" hidden>
+            <svg viewBox="0 0 24 24"><path d="M10 3c1 7 2 8 9 9-7 1-8 2-9 9-1-7-2-8-9-9 7-1 8-2 9-9Z"/><path d="M19 1v6m-3-3h6m-2 13v4m-2-2h4"/></svg>
+          </span>
           <div>
             <p class="onboarding-progress"></p>
             <h2 id="onboarding-title" class="onboarding-title" tabindex="-1"></h2>
@@ -223,7 +230,7 @@
     const part = name => dialog.querySelector(`.onboarding-${name}`);
     view = {
       card: part('card'), shades: [...dialog.querySelectorAll('.onboarding-shade')], spotlight: part('spotlight'),
-      guide: part('guide'), chat: part('chat'), mic: part('mic'),
+      guide: part('guide'), chat: part('chat'), mic: part('mic'), live: part('live'),
       progress: part('progress'), title: part('title'), text: part('text'),
       preference: part('preference'), optOut: part('opt-out'), optOutLabel: part('opt-out-label'),
       skip: part('skip'), back: part('back'), next: part('next'),
@@ -296,10 +303,11 @@
     const pending = state.status === 'pending';
     const step = pending ? null : steps[state.step];
     const [title, text] = step ? step[lang === 'ru' ? 2 : 3] : [copy.title, guest ? copy.guestIntro : copy.intro];
-    const roomTip = step === chatStep || step === voiceStep;
+    const roomTip = roomTips.includes(step);
     view.guide.hidden = roomTip;
     view.chat.hidden = step !== chatStep;
     view.mic.hidden = step !== voiceStep;
+    view.live.hidden = step !== liveStep;
     view.title.textContent = title;
     view.text.textContent = text;
     view.preference.hidden = !pending;
@@ -449,7 +457,7 @@
       || typeof document.createElement('dialog').showModal !== 'function') return;
     player = user;
     guest = user.guest === true;
-    steps = [...lobbySteps, ...(guest ? [] : [...accountSteps, chatStep, voiceStep]), practiceStep];
+    steps = [...lobbySteps, ...(guest ? [] : [...accountSteps, chatStep, voiceStep]), liveStep, practiceStep];
     progressKey = keyFor(user);
     const localize = () => {
       for (const button of buttons) button.textContent = labels[language()].launch;
