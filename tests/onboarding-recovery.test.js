@@ -382,8 +382,8 @@ test('guest tours cover setup and practice without account, chat or voice contro
     assert.match(copy[9], lang === 'ru' ? /Игроки.*Пригласить.*зрителей/ : /Players.*Invite.*spectator/);
     assert.equal(titles[10], lang === 'ru' ? 'Живые нарды' : 'Playful backgammon');
     assert.match(copy[10], lang === 'ru'
-      ? /меню «⋯».*Живые нарды.*Кубики с ручками.*Шашки с лапками.*Фон доски.*Море.*Мельница.*Закат.*Обычный/s
-      : /⋯ menu.*Playful backgammon.*Waving dice.*Running checkers.*Board background.*Sea.*Windmill.*Sunset.*Classic/s);
+      ? /меню «⋯».*Живые нарды.*Кубики с ручками.*Шашки с лапками.*Фон доски.*восьми фото.*Обычный/s
+      : /⋯ menu.*Playful backgammon.*Waving dice.*Running checkers.*Board background.*eight photos.*Classic/s);
     assert.match(copy[11], lang === 'ru' ? /длинные нарды без рейтинга/ : /unrated game of long backgammon/);
     assert.match(copy[11], lang === 'ru' ? /выберите её и нажмите на свой лоток/ : /select it and then click or tap your tray/);
     assert.deepEqual(page.visits, ['room.html?practice=1']);

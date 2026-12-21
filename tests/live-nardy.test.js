@@ -6,6 +6,8 @@ const vm = require('node:vm');
 
 const read = file => fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
 
+const scenes = [...read('room.html').matchAll(/data-live-background="([^"]+)"/g)].map(([, name]) => name);
+
 function fixture() {
   const handlers = new Map();
   const element = () => ({
@@ -15,7 +17,7 @@ function fixture() {
     emit(type, e) { handlers.get(this)[type](e); },
   });
   const actions = [];
-  const buttons = ['plain', 'sea', 'mill', 'sunset'].map(name => {
+  const buttons = scenes.map(name => {
     const button = element();
     button.dataset.liveBackground = name;
     return button;
@@ -52,6 +54,35 @@ function fixture() {
   return { window, document, media, note, saved, localStorage, board, dice, checkers, buttons, actions, animate };
 }
 
+test('all eight photos have local previews and both board sizes', () => {
+  assert.deepEqual(scenes, ['plain', 'palms', 'sun', 'dusk', 'beach', 'tower', 'lights', 'arch', 'liner']);
+  const css = read('room.css');
+  const { board, buttons, saved } = fixture();
+  for (const button of buttons.slice(1)) {
+    const scene = button.dataset.liveBackground;
+    button.emit('click');
+    assert.equal(board.dataset.liveScene, scene);
+    assert.equal(JSON.parse(saved.get('narduh-live:player-1')).scene, scene);
+    for (const suffix of ['', '-small', '-thumb']) {
+      const file = 'board-photos/' + scene + suffix + '.webp';
+      assert.ok(css.includes(file), file);
+      assert.equal(fs.readFileSync(path.join(__dirname, '..', file)).toString('ascii', 8, 12), 'WEBP', file);
+    }
+  }
+});
+
+test('retired photos revert to the classic board without disabling live animations', () => {
+  const { window, saved, board, buttons, animate } = fixture();
+  const key = 'narduh-live:player-1';
+  for (const scene of ['sea', 'mill', 'sunset']) {
+    saved.set(key, JSON.stringify({ scene, dice: true, checkers: true }));
+    window.emit('storage', { key });
+    assert.equal(board.dataset.liveScene, undefined);
+    assert.equal(buttons[0]['aria-pressed'], 'true');
+    assert.deepEqual(animate(), ['wave', 'run']);
+  }
+});
+
 test('live visuals default off, save independently and follow the current player', () => {
   const { window, board, dice, checkers, buttons, saved, animate } = fixture();
   assert.deepEqual(animate(), []);
@@ -64,12 +95,12 @@ test('live visuals default off, save independently and follow the current player
   checkers.checked = true;
   checkers.emit('change');
   assert.deepEqual(animate(), ['wave', 'run']);
-  assert.deepEqual(buttons.map(b => b['aria-pressed']), ['false', 'false', 'true', 'false']);
-  assert.equal(board.dataset.liveScene, 'mill');
+  assert.deepEqual(buttons.filter(b => b['aria-pressed'] === 'true'), [buttons[2]]);
+  assert.equal(board.dataset.liveScene, 'sun');
   dice.checked = false;
   dice.emit('change');
   assert.deepEqual(animate(), ['run']);
-  assert.deepEqual(JSON.parse(saved.get('narduh-live:player-1')), { scene: 'mill', dice: false, checkers: true });
+  assert.deepEqual(JSON.parse(saved.get('narduh-live:player-1')), { scene: 'sun', dice: false, checkers: true });
   window.userId = 'player-2';
   window.emit('storage', { key: 'narduh-user' });
   assert.deepEqual(animate(), []);
@@ -77,7 +108,7 @@ test('live visuals default off, save independently and follow the current player
   window.userId = 'player-1';
   window.emit('pageshow', { persisted: true });
   assert.deepEqual(animate(), ['run']);
-  assert.equal(board.dataset.liveScene, 'mill');
+  assert.equal(board.dataset.liveScene, 'sun');
   buttons[0].emit('click');
   assert.equal(board.dataset.liveScene, undefined);
 });
@@ -85,7 +116,7 @@ test('live visuals default off, save independently and follow the current player
 test('motion reduction, rotation and backgrounding clean up temporary effects without losing choices', () => {
   const { window, document, media, note, saved, dice, checkers, board, actions, animate } = fixture();
   const key = 'narduh-live:player-1';
-  saved.set(key, JSON.stringify({ dice: true, checkers: true, scene: 'sea' }));
+  saved.set(key, JSON.stringify({ dice: true, checkers: true, scene: 'palms' }));
   window.emit('storage', { key });
   assert.deepEqual(animate(), ['wave', 'run']);
   actions.length = 0;
@@ -101,7 +132,7 @@ test('motion reduction, rotation and backgrounding clean up temporary effects wi
   media.emit('change');
   assert.ok(dice.disabled && checkers.disabled && !note.hidden);
   assert.deepEqual(animate(), []);
-  assert.equal(board.dataset.liveScene, 'sea');
+  assert.equal(board.dataset.liveScene, 'palms');
   media.matches = false;
   media.emit('change');
   assert.deepEqual(animate(), ['wave', 'run']);
@@ -121,7 +152,7 @@ test('corrupt preferences never select an external scene and storage failure per
   checkers.checked = true;
   checkers.emit('change');
   assert.deepEqual(animate(), ['run']);
-  assert.equal(board.dataset.liveScene, 'sunset');
+  assert.equal(board.dataset.liveScene, 'dusk');
 });
 
 test('running checkers use the same duration and landing coordinates as classic checkers', async () => {

@@ -35,15 +35,9 @@ const STATIC_FILES = [
   "live-effects.css",
   "live-effects.js",
   "live-nardy.js",
-  "board-mill-small.webp",
-  "board-mill-thumb.webp",
-  "board-mill.webp",
-  "board-sea-small.webp",
-  "board-sea-thumb.webp",
-  "board-sea.webp",
-  "board-sunset-small.webp",
-  "board-sunset-thumb.webp",
-  "board-sunset.webp",
+  ...["palms", "sun", "dusk", "beach", "tower", "lights", "arch", "liner"].flatMap(scene =>
+    ["", "-small", "-thumb"].map(suffix => "board-photos/" + scene + suffix + ".webp")
+  ),
   "lobby.css",
   "register.css",
   "lobby-long.webp",
