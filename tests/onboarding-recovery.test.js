@@ -369,7 +369,7 @@ test('guest tours cover setup and practice without account, chat or voice contro
       } else assert.equal(page.panel.hidden, true);
       page.part('.onboarding-next').click();
     }
-    assert.equal(titles.length, 11);
+    assert.equal(titles.length, 12);
     assert.doesNotMatch([...titles, ...copy].join(' '), /личный кабинет|чат|микрофон|голосовые|account|chat|microphone|voice messages/i);
     assert.match(copy[0], lang === 'ru' ? /длинные или короткие.*Продолжить/ : /long or short.*Continue/);
     assert.match(copy[1], lang === 'ru' ? /Войти.*В игре.*Смотреть/ : /Join.*In game.*Watch/);
@@ -380,8 +380,12 @@ test('guest tours cover setup and practice without account, chat or voice contro
     assert.match(copy[6], lang === 'ru' ? /соперник получит 1 очко/ : /opponent gets 1 point/);
     assert.match(copy[7], lang === 'ru' ? /от 1 до 100.*пустым/ : /1 to 100.*blank/);
     assert.match(copy[9], lang === 'ru' ? /Игроки.*Пригласить.*зрителей/ : /Players.*Invite.*spectator/);
-    assert.match(copy[10], lang === 'ru' ? /длинные нарды без рейтинга/ : /unrated game of long backgammon/);
-    assert.match(copy[10], lang === 'ru' ? /выберите её и нажмите на свой лоток/ : /select it and then click or tap your tray/);
+    assert.equal(titles[10], lang === 'ru' ? 'Живые нарды' : 'Playful backgammon');
+    assert.match(copy[10], lang === 'ru'
+      ? /меню «⋯».*Живые нарды.*Кубики с ручками.*Шашки с лапками.*Фон доски.*Море.*Мельница.*Закат.*Обычный/s
+      : /⋯ menu.*Playful backgammon.*Waving dice.*Running checkers.*Board background.*Sea.*Windmill.*Sunset.*Classic/s);
+    assert.match(copy[11], lang === 'ru' ? /длинные нарды без рейтинга/ : /unrated game of long backgammon/);
+    assert.match(copy[11], lang === 'ru' ? /выберите её и нажмите на свой лоток/ : /select it and then click or tap your tray/);
     assert.deepEqual(page.visits, ['room.html?practice=1']);
   }
 });
@@ -426,10 +430,18 @@ test('room tips resume for registered players without opening chat or starting a
   assert.equal(voice.part('.onboarding-title').textContent, 'Game chat');
   voice.part('.onboarding-next').click();
   voice.part('.onboarding-next').click();
-  assert.equal(voice.part('.onboarding-guide').hidden, false);
+  assert.equal(voice.part('.onboarding-title').textContent, 'Playful backgammon');
   assert.equal(voice.part('.onboarding-mic').hidden, true);
-  assert.equal(voice.part('.onboarding-title').textContent, 'Practice with a bot');
   assert.deepEqual(voice.visits, []);
+  const live = browser.openPage();
+  assert.equal(live.part('.onboarding-title').textContent, 'Живые нарды');
+  assert.equal(live.part('.onboarding-live').hidden, false);
+  assert.equal(live.part('.onboarding-spotlight').hidden, true);
+  live.part('.onboarding-next').click();
+  assert.equal(live.part('.onboarding-guide').hidden, false);
+  assert.equal(live.part('.onboarding-live').hidden, true);
+  assert.equal(live.part('.onboarding-title').textContent, 'Пробная партия с ботом');
+  assert.deepEqual(live.visits, []);
   assert.doesNotMatch(source('onboarding.js'), /getUserMedia|MediaRecorder|sendChatMessage/);
 });
 
