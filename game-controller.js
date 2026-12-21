@@ -55,6 +55,7 @@ window.NarduController = (function () {
   let isChainingMove = false;
   let remoteCode = '';
   let remoteVersion = 0;
+  let incomingMoveTarget = null;
   let remotePublishQueue = Promise.resolve();
   let remotePollTimer = null;
   let remoteResignation = null;
@@ -1259,6 +1260,8 @@ window.NarduController = (function () {
       window.NarduStrongBot?.syncLocalExperience?.();
     }
     remoteVersion = 0;
+    incomingMoveTarget = null;
+    isAnimating = false;
     remoteResignation = null;
     remoteResignationFailed = false;
     if (typeof retryDiceNow === 'function') retryDiceNow();
@@ -2753,9 +2756,9 @@ window.NarduController = (function () {
   }
 
   async function pollRemoteState(options = {}) {
-    const visualBusy = isRolling || isAnimating || isChainingMove;
+    const visualBusy = () => isRolling || isAnimating || isChainingMove;
     const interruptible = window.NarduCube?.uses(state) && !manualRollMode();
-    if (mode !== 'remote' || !remoteCode || state.phase === 'waiting' || (!options.force && visualBusy && !interruptible)) return;
+    if (mode !== 'remote' || !remoteCode || state.phase === 'waiting' || (!options.force && visualBusy() && !interruptible)) return;
     const knownVersion = !options.force && remoteVersion > 0 ? remoteVersion : undefined;
     try {
       if (window.NarduRooms?.configured?.()) {
@@ -2764,7 +2767,7 @@ window.NarduController = (function () {
           rematchStartedAt: state.phase === 'over' && state.winner ? state.startedAt : undefined,
         });
         if (data.state && Number.isFinite(data.version) && data.version > remoteVersion
-          && (!visualBusy || options.force || data.state.winner
+          && (!visualBusy() || options.force || data.state.winner
             || JSON.stringify(data.state.cube) !== JSON.stringify(state.cube))) applyRemoteState(data.state, data.version);
         receiveRemoteRematch(data.rematchControl);
         return;
@@ -2780,7 +2783,7 @@ window.NarduController = (function () {
       }
       if (!response.ok) return;
       if (data.state && Number.isFinite(data.version) && data.version > remoteVersion
-          && (!visualBusy || options.force || data.state.winner
+          && (!visualBusy() || options.force || data.state.winner
             || JSON.stringify(data.state.cube) !== JSON.stringify(state.cube))) applyRemoteState(data.state, data.version);
       receiveRemoteRematch(data.rematchControl);
     } catch (err) {
@@ -2792,6 +2795,13 @@ window.NarduController = (function () {
   function applyRemoteState(nextState, version) {
     isApplyingRemote = true;
     remoteVersion = version;
+    // A presence heartbeat can overtake the checker animation from a poll.
+    // Start the next update from the last accepted board, not the partial replay.
+    if (incomingMoveTarget) {
+      state = incomingMoveTarget;
+      incomingMoveTarget = null;
+      isAnimating = false;
+    }
     let previousStateForAnimation = state;
     const cubeChanged = Boolean(state?.cube && nextState.cube
       && JSON.stringify(state.cube) !== JSON.stringify(nextState.cube));
@@ -2945,11 +2955,14 @@ window.NarduController = (function () {
 
   function animateRemoteIncomingMoves(moves, remoteState) {
     const generation = botAnalysisStartupGeneration;
+    incomingMoveTarget = remoteState;
+    const isCurrent = () => generation === botAnalysisStartupGeneration && incomingMoveTarget === remoteState;
     isAnimating = true;
     let index = 0;
 
     function finish() {
-      if (generation !== botAnalysisStartupGeneration) return;
+      if (!isCurrent()) return;
+      incomingMoveTarget = null;
       isAnimating = false;
       state = remoteState;
       render();
@@ -2958,7 +2971,7 @@ window.NarduController = (function () {
     }
 
     function step() {
-      if (generation !== botAnalysisStartupGeneration) return;
+      if (!isCurrent()) return;
       if (index >= moves.length) {
         finish();
         return;
@@ -2976,7 +2989,7 @@ window.NarduController = (function () {
         color: move.color,
         destinationCount: landingStackSize(to, move.color),
       }), CHECKER_VISUAL_TIMEOUT_MS, 'Incoming checker animation').then(() => {
-        if (generation !== botAnalysisStartupGeneration) return;
+        if (!isCurrent()) return;
         const applied = NarduGame.applyMove(state, from, move.die, { autoEnd: false });
         if (!applied) {
           finish();

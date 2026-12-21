@@ -43,6 +43,7 @@ test('spectator receives a finished remote position without playing terminal ani
     playerColor: 'white',
     viewColor: 'white',
     remoteCode: 'Q3PL-JF26',
+    incomingMoveTarget: null,
     remoteVersion: 0,
     autoRollTimer: null,
     autoEndTimer: null,

@@ -29,6 +29,7 @@ function controllerHarness(options = {}) {
     mode: 'remote',
     practiceMode: false,
     remoteCode: roomCode,
+    incomingMoveTarget: null,
     remoteVersion: 1,
     playerColor: 'dark',
     viewColor: 'dark',
