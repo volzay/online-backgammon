@@ -1,0 +1,35 @@
+.live-die-arm,
+.live-checker-feet {
+  position: absolute;
+  overflow: visible;
+  pointer-events: none;
+  user-select: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.live-checker-feet {
+  inset: 0;
+  z-index: -1;
+}
+
+.live-arm-pop { animation: live-arm-pop 850ms ease-out both; }
+.live-palm { animation: live-palm 850ms ease-in-out both; }
+.live-thumb { animation: live-thumb 850ms ease-in-out both; }
+
+@keyframes live-arm-pop {
+  0%, 100% { transform: scale(0); opacity: 0; }
+  18% { transform: scale(1.05); opacity: 1; }
+  27%, 83% { transform: scale(1); opacity: 1; }
+}
+
+@keyframes live-palm {
+  0%, 44%, 74% { transform: rotate(-17deg); }
+  28%, 59% { transform: rotate(17deg); }
+  87%, 100% { transform: rotate(0); }
+}
+
+@keyframes live-thumb {
+  0%, 42%, 76%, 100% { transform: rotate(7deg); }
+  25%, 60% { transform: rotate(-9deg) translateY(-4px); }
+}

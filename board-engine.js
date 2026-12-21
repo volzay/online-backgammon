@@ -100,6 +100,7 @@ window.NarduBoardEngine = (function () {
     canvas.__diceRedraw = () => renderBoardDice(layer, faces, usedMask);
     sizeCanvas(canvas);
 
+    if (!faces.length || usedMask.some(Boolean)) window.NarduLive?.clearDice();
     if (!faces.length) {
       clearCanvas(canvas);
       return;
@@ -108,6 +109,7 @@ window.NarduBoardEngine = (function () {
     const geometry = diceGeometry();
     if (!geometry) return;
     if (!placement?.dice || placement.dice.length !== faces.length || placement.geometryKey !== geometry.key) {
+      window.NarduLive?.clearDice();
       placement = pickDicePlacement(placementColor, faces.length);
     }
 
@@ -134,6 +136,13 @@ window.NarduBoardEngine = (function () {
     if (!openingPlacement || openingPlacementToken !== token || openingPlacement.geometryKey !== geometry.key) {
       openingPlacement = pickOpeningPlacement(opening);
       openingPlacementToken = token;
+      // The second individual die is replaced by the pair after settling.
+      // Anchor its gesture to the final pair, without replaying on ordinary redraws.
+      if (window.NarduLive?.showingSingleDie) {
+        window.NarduLive.wave(layer, openingPlacement.dice, currentDieSize());
+      } else {
+        window.NarduLive?.clearDice();
+      }
     }
 
     const bodies = openingPlacement.dice.map((spot, i) => ({
@@ -172,6 +181,7 @@ window.NarduBoardEngine = (function () {
     const geometry = diceGeometry();
     if (!placement || placementToken !== token || placement.dice?.length !== diceCount
         || placement.geometryKey !== geometry?.key) {
+      window.NarduLive?.clearDice();
       placement = pickDicePlacement(placementColor, diceCount);
       placementToken = token;
     }
@@ -196,6 +206,7 @@ window.NarduBoardEngine = (function () {
     const duration = opts.duration || DICE_ROLL_MS;
     const blockers = checkerBlockers();
     layer.classList.add('tumbling');
+    window.NarduLive?.clearDice();
     layer.dataset.diceEngineState = 'rolling';
 
     if (window.NarduDiceEngine?.roll) {
@@ -236,6 +247,7 @@ window.NarduBoardEngine = (function () {
         placementToken = opts.token || `${placementColor}:${faces.join(',')}:${Date.now()}`;
         renderBoardDice(layer, faces, []);
         diceHit(0.62);
+        window.NarduLive?.wave(layer, placement.dice, currentDieSize());
 
         return new Promise(resolve => {
           setTimeout(() => {
@@ -290,6 +302,7 @@ window.NarduBoardEngine = (function () {
         placementToken = opts.token || `${placementColor}:${faces.join(',')}:${Date.now()}`;
         renderBoardDice(layer, faces, []);
         diceHit(0.62);
+        window.NarduLive?.wave(layer, placement.dice, currentDieSize());
 
         setTimeout(() => {
           layer.classList.remove('tumbling');
@@ -306,6 +319,7 @@ window.NarduBoardEngine = (function () {
     const layer = opts.layer;
     const opening = opts.opening;
     if (!layer || !opening?.host || !opening?.guest) return Promise.resolve();
+    window.NarduLive?.clearDice();
 
     const canvas = ensureDiceCanvas(layer);
     if (!canvas) return Promise.resolve();
@@ -377,6 +391,7 @@ window.NarduBoardEngine = (function () {
         openingPlacementToken = opts.token || `opening:${opening.at || ''}:${opening.host.die}:${opening.guest.die}`;
         renderOpeningDice(layer, opening, { token: openingPlacementToken });
         diceHit(0.72);
+        window.NarduLive?.wave(layer, openingPlacement.dice, currentDieSize());
 
         setTimeout(() => {
           layer.classList.remove('tumbling', 'opening-roll-active');
@@ -1038,24 +1053,52 @@ window.NarduBoardEngine = (function () {
       x: target.x,
       y: target.y,
     };
+    window.NarduLive?.clearDice();
+    const dx = end.x - start.x;
+    const dy = end.y - start.y;
+    // A checker already dragged to its destination only needs to settle.
+    let feet = Math.hypot(dx, dy) >= source.width * .45 && window.NarduLive?.attachFeet(clone, dx, dy);
     const control = checkerArcControlPoint(source, target);
+    const top = feet ? document.getElementById('board')?.getBoundingClientRect().top || 0 : 0;
+    if (feet) clone.style.filter = 'drop-shadow(0 3px 3px rgba(0,0,0,.32))';
     const landingScale = target.diameter && source.width ? target.diameter / source.width : 1;
     const startedAt = performance.now();
 
     return new Promise(resolve => {
       function frame(now) {
-        const t = Math.min(1, (now - startedAt) / duration);
-        const eased = easeInOutCubic(t);
-        const x = quadraticPoint(start.x, control.x, end.x, eased);
-        const y = quadraticPoint(start.y, control.y, end.y, eased);
-        const lift = Math.sin(Math.PI * eased);
-        const scale = 1 + (landingScale - 1) * eased + lift * 0.14;
-        clone.style.transform = `translate3d(${x - start.x}px, ${y - start.y}px, 0) scale(${scale})`;
-        clone.style.filter = `drop-shadow(0 ${Math.round(8 + lift * 18)}px ${Math.round(16 + lift * 24)}px oklch(0 0 0 / ${0.5 - lift * 0.08})) brightness(${1 + lift * 0.08})`;
+        const t = clamp((now - startedAt) / duration, 0, 1);
+        if (feet) {
+          try { feet.step(t); } catch {
+            // A decorative failure must not block a legal move.
+            feet.remove();
+            feet = null;
+          }
+        }
+        if (feet) {
+          // Share the original move clock. Short strides, then a single hop into the point.
+          const progress = t - Math.sin(2 * Math.PI * t) * .08;
+          const stride = Math.min(1, t * 8, (1 - t) * 7);
+          const hop = t > .61 ? Math.sin(Math.PI * (1 - t) / .39) : 0;
+          // A run along the upper rail bends into the field, away from the player strip.
+          const roomAbove = Math.max(0, start.y + dy * progress - top);
+          const lift = Math.min(source.height * .61, roomAbove - source.height * .55) * stride;
+          const y = dy * progress - lift - source.height * .42 * hop;
+          const scale = 1 + (landingScale - 1) * progress + .06 * hop;
+          clone.style.transform = `translate3d(${dx * progress}px, ${y}px, 0) scale(${scale})`;
+        } else {
+          const eased = easeInOutCubic(t);
+          const x = quadraticPoint(start.x, control.x, end.x, eased);
+          const y = quadraticPoint(start.y, control.y, end.y, eased);
+          const lift = Math.sin(Math.PI * eased);
+          const scale = 1 + (landingScale - 1) * eased + lift * 0.14;
+          clone.style.transform = `translate3d(${x - start.x}px, ${y - start.y}px, 0) scale(${scale})`;
+          clone.style.filter = `drop-shadow(0 ${Math.round(8 + lift * 18)}px ${Math.round(16 + lift * 24)}px oklch(0 0 0 / ${0.5 - lift * 0.08})) brightness(${1 + lift * 0.08})`;
+        }
         if (t < 1) {
           requestAnimationFrame(frame);
           return;
         }
+        if (feet) feet.remove();
         resolve();
       }
       requestAnimationFrame(frame);
