@@ -317,11 +317,14 @@ test('bot player auto-end keeps a brief undo opportunity inside the 1.5 second r
   const scheduled = [];
   const context = { state: { phase: 'move', dice: [] }, autoEndTimer: null,
     mode: 'bot', practiceMode: false, isMyTurn: () => true, clearTimeout() {},
+    spectatorMode: false, turnConfirmation: false, isRolling: false, isAnimating: false, isChainingMove: false,
+    roomSettingsPending: false, remoteResignation: null, fairDiceError: '',
     PLAYER_AUTO_END_UNDO_MS: 550,
     NarduGame: { hasAnyMoves: () => false },
     schedule(callback, ms) { scheduled.push(ms); return scheduled.length; }, endTurnUser() {} };
   Object.assign(context, { cubeBusy: false, cubeRollChoiceRequired: () => false });
   vm.createContext(context);
+  vm.runInContext(extractFunction('function turnCompletion('), context);
   vm.runInContext(extractFunction('function maybeScheduleAutoEndTurn('), context);
   context.maybeScheduleAutoEndTurn();
   assert.equal(scheduled.at(-1), 550);

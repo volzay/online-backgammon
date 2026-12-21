@@ -210,6 +210,13 @@ html:has(.lobby dialog[open]:not(.onboarding-dialog)) { overflow: hidden; }
 .lobby .choice-btn:disabled { opacity: .48; }
 .lobby .create-field small { display: block; font-size: 12px; line-height: 1.4; margin-top: 7px; color: var(--ink-2); }
 .lobby .create-field input { font-size: 16px; min-height: 46px; }
+.lobby .turn-preference {
+  display: flex; align-items: center; gap: 10px; align-self: center;
+  min-height: 44px; width: fit-content; color: var(--ink); font-size: 14px; cursor: pointer;
+}
+.lobby .turn-preference input {
+  width: 17px; height: 17px; min-height: 0; padding: 0; accent-color: var(--play); cursor: pointer;
+}
 .lobby .create-summary { font-size: 13px; font-weight: 450; overflow-wrap: anywhere; }
 .lobby .create-actions {
   position: sticky; bottom: -22px; margin-bottom: -22px; padding: 12px 0 20px;

@@ -2870,11 +2870,13 @@ async function handleApi(req, res, url) {
         sendJson(res, 409, { error: "Эта игровая сессия уже завершена.", version: Number(room.gameVersion) || 0 });
         return;
       }
-      if (isBotAnalysisRoom(room) && !requestCanAccessBotRoom(req, room, body.ownerToken)) {
+      const botRoom = isBotAnalysisRoom(room);
+      if (botRoom && !requestCanAccessBotRoom(req, room, body.ownerToken)) {
         sendJson(res, 403, { error: "Нет доступа к этой бот-партии." });
         return;
       }
-      if (!isBotAnalysisRoom(room) && !requestRoomParticipantColor(req, room)) {
+      const actorColor = botRoom ? "" : requestRoomParticipantColor(req, room);
+      if (!botRoom && !actorColor) {
         sendJson(res, 403, { error: "Обновлять партию могут только её участники." });
         return;
       }
@@ -2890,7 +2892,12 @@ async function handleApi(req, res, url) {
         });
         return;
       }
-      if (room.gameState?.winner && body.state.startedAt !== room.gameState.startedAt && !isBotAnalysisRoom(room)) {
+      if (!botRoom && room.gameState?.phase === "move" && room.gameState.turnMoves?.length
+        && body.state.phase === "roll" && actorColor !== room.gameState.turn) {
+        sendJson(res, 403, { error: "Завершить ход может только сделавший его игрок.", version: currentVersion });
+        return;
+      }
+      if (room.gameState?.winner && body.state.startedAt !== room.gameState.startedAt && !botRoom) {
         const control = roomRematchControl(room);
         if (!control.available || (room.rematchControl && control.rematch?.status !== 'accepted')) {
           sendJson(res, 409, { code: 'REMATCH_UNAVAILABLE', error: "Повторная игра недоступна.", version: currentVersion }); return;

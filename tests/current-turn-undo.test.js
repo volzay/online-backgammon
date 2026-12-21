@@ -16,7 +16,7 @@ function storage() {
     removeItem: key => values.delete(key) };
 }
 
-function harness() {
+function harness({ confirmTurn = false } = {}) {
   const pending = new Map();
   let timerId = 0;
   const setTimer = (callback, ms) => { const id = ++timerId; pending.set(id, { callback, ms }); return id; };
@@ -26,19 +26,23 @@ function harness() {
   }
   const math = Object.create(Math);
   math.random = () => { throw new Error('Undo must not generate any dice or random value'); };
-  const undoButton = { disabled: true, title: '', addEventListener() {} };
+  const undoButton = Object.assign(new EventTarget(), { disabled: true });
+  const confirmButton = Object.assign(new EventTarget(), { hidden: true });
+  const preference = Object.assign(new EventTarget(), { checked: false });
+  const controls = { 'undo-btn': undoButton, 'confirm-turn-btn': confirmButton, 'turn-confirmation': preference };
   const calls = { published: [] };
   const turnLabel = { textContent: '' };
   const turnStatus = { dataset: {}, querySelector: () => turnLabel };
   const window = { addEventListener() {}, setTimeout: setTimer,
-    NarduApp: { getUser: () => ({ id: 'undo-user', name: 'Tester' }), paintUser() {}, formatRating: () => '1500' },
-    NarduSound: { click() {} } };
+    NarduApp: { getUser: () => ({ id: 'undo-user', name: 'Tester' }), paintUser() {}, formatRating: () => '1500',
+      getTurnConfirmation: () => confirmTurn, setTurnConfirmation(enabled) { confirmTurn = enabled; return true; } },
+    NarduSound: { click() {}, prime() {}, move() {}, bearOff() {} } };
   const context = { window, Date: FixedDate, Math: math, JSON, URL, Uint8Array, TextEncoder,
     console: { warn() {}, log() {} }, localStorage: storage(), sessionStorage: storage(),
     setTimeout: setTimer, clearTimeout: id => pending.delete(id), setInterval: () => 1, clearInterval() {},
     requestAnimationFrame: callback => callback(),
     document: { hidden: false, visibilityState: 'visible', addEventListener() {},
-      getElementById: id => id === 'undo-btn' ? undoButton : null,
+      getElementById: id => controls[id] || null,
       querySelector: selector => selector === '[data-turn-status]' ? turnStatus : null,
       querySelectorAll: () => [], body: { classList: { remove() {}, add() {} } } },
     location: { href: 'https://example.test/room.html?mode=bot&game=QM5N-CCQG&variant=long&difficulty=easy',
@@ -50,11 +54,13 @@ function harness() {
   vm.runInContext(fs.readFileSync(path.join(ROOT, 'game.js'), 'utf8'), context);
   context.NarduGame = window.NarduGame;
   context.NarduSound = window.NarduSound;
+  context.NarduApp = window.NarduApp;
+  context.NarduBoardEngine = { animateCheckerMove: async () => {} };
   const marker = '    preferredMoveAction,\n  };';
   const source = fs.readFileSync(path.join(ROOT, 'game-controller.js'), 'utf8');
   assert.ok(source.includes(marker));
   vm.runInContext(source.replace(marker, `    preferredMoveAction,
-    __undoTest: { restoreCurrentTurnUndo, cloneStateForUndo, undoLastMove, applyRemoteState,
+    __undoTest: { ensureAutoProgress, restoreCurrentTurnUndo, cloneStateForUndo, undoLastMove, applyRemoteState,
       getUndo: () => undoStack, startup: () => botAnalysisStartupPromise,
       setState(next, ownColor = next.turn, playMode = 'hotseat') { state = next; variant = next.variant; mode = playMode;
         botDifficulty = next.botDifficulty;
@@ -64,7 +70,7 @@ function harness() {
       onPointerUp, diceUsageAlternative },
   };`), context);
   return { context, window, game: window.NarduGame, controller: window.NarduController,
-    api: window.NarduController.__undoTest, pending, undoButton, calls, turnLabel };
+    api: window.NarduController.__undoTest, pending, undoButton, confirmButton, preference, calls, turnLabel };
 }
 
 function position(h, { variant = 'long', color = 'white', points, bar = { white: 0, dark: 0 },
@@ -418,3 +424,158 @@ for (const variant of ['long', 'short']) {
     assert.deepEqual(clone(h.controller.getState().points), clone(moved.points));
   });
 }
+
+function changeConfirmation(h, enabled) {
+  h.preference.checked = enabled;
+  h.preference.dispatchEvent(new Event('change'));
+  assert.equal(h.window.NarduApp.getTurnConfirmation(), enabled);
+}
+
+function runPendingTimers(h) {
+  for (const [id, timer] of [...h.pending]) {
+    if (h.pending.delete(id)) timer.callback();
+  }
+}
+
+function enterTurn(h, roll, mode, playerColor = roll.turn) {
+  h.controller.init({ mode, variant: roll.variant, playerColor, roomCode: roll.roomCode,
+    skipAutoStart: true, skipRemoteSync: true });
+  if (mode === 'remote') {
+    h.window.NarduRooms = { configured: () => true,
+      putGameState: async (code, payload, version) => {
+        h.calls.published.push(payload);
+        return { version: version + 1 };
+      } };
+    h.controller.getState().rollToken = roll.rollToken; // already saw the roll
+    h.controller.receiveRemoteState(roll, 1);
+  } else {
+    h.api.setState(roll, playerColor, mode);
+    h.controller.render();
+  }
+  return h.controller.getState();
+}
+
+async function playChecker(h, move) {
+  h.controller.onPointClick(move.from);
+  h.controller.onPointClick(move.to);
+  await new Promise(setImmediate); // let the checker animation and publication settle
+}
+
+for (const mode of ['bot', 'remote']) for (const variant of ['long', 'short']) {
+  test(`${variant} ${mode}: the lobby choice lets the player undo and replay before confirming once`, async () => {
+    const h = harness({ confirmTurn: true });
+    const color = mode === 'bot' ? 'white' : 'dark';
+    const roll = position(h, { variant, color, rolled: [2, 4] });
+    const state = enterTurn(h, roll, mode);
+    assert.equal(h.preference.checked, true);
+    const moves = h.game.bestMoveSequences(state)[0];
+    assert.equal(moves.length, 2);
+    await playChecker(h, moves[0]);
+    assert.ok(h.confirmButton.hidden || h.confirmButton.disabled);
+    h.confirmButton.dispatchEvent(new Event('click')); // a stale action cannot skip a playable die
+    assert.deepEqual(clone(state.dice), [moves[1].die]);
+    await playChecker(h, moves[1]);
+    h.api.ensureAutoProgress();
+    runPendingTimers(h);
+    assert.equal(state.phase, 'move');
+    assert.equal(state.dice.length, 0);
+    assert.equal(h.confirmButton.hidden, false);
+    assert.match(h.turnLabel.textContent, /подтверд/i);
+    assert.ok(!h.confirmButton.disabled);
+    assert.equal(h.undoButton.disabled, false);
+    assert.ok(h.calls.published.every(payload => payload.phase === 'move'));
+
+    h.undoButton.dispatchEvent(new Event('click'));
+    const replay = h.controller.getState();
+    assert.deepEqual(clone(replay.dice), [moves[1].die]);
+    assert.ok(h.confirmButton.hidden || h.confirmButton.disabled);
+    await playChecker(h, moves[1]);
+    assert.deepEqual(clone(replay.points), clone(state.points));
+    assert.equal(replay.history.at(-1).fairDiceProof.request.id, 'issued-roll');
+    h.confirmButton.dispatchEvent(new Event('click'));
+    h.confirmButton.dispatchEvent(new Event('click'));
+    assert.equal(replay.phase, 'roll');
+    assert.equal(replay.turn, h.game.opponentOf(color));
+    if (mode === 'remote') {
+      await new Promise(setImmediate);
+      assert.equal(h.calls.published.filter(payload => payload.phase === 'roll').length, 1);
+    }
+    assert.equal(h.undoButton.disabled, true);
+    assert.ok(h.confirmButton.hidden || h.confirmButton.disabled);
+  });
+
+  test(`${variant} ${mode}: enabling confirmation cancels the grace timer, disabling resumes auto-end`, async () => {
+    const h = harness();
+    const state = enterTurn(h, position(h, { variant, rolled: [2, 4] }), mode);
+    assert.equal(h.preference.checked, false);
+    const moves = h.game.bestMoveSequences(state)[0];
+    for (const move of moves) await playChecker(h, move);
+    assert.ok(h.pending.size > 0);
+    assert.ok(h.confirmButton.hidden || h.confirmButton.disabled);
+    changeConfirmation(h, true);
+    runPendingTimers(h);
+    assert.equal(state.turn, 'white');
+    assert.equal(h.confirmButton.hidden, false);
+    changeConfirmation(h, false);
+    if (state.phase === 'move') runPendingTimers(h);
+    assert.equal(state.turn, 'dark');
+    assert.equal(state.phase, 'roll');
+    assert.ok(h.confirmButton.hidden || h.confirmButton.disabled);
+  });
+}
+
+test('one playable die needs confirmation, but a completely blocked roll still passes automatically', async () => {
+  for (const blocked of [true, false]) {
+    const h = harness({ confirmTurn: true });
+    const points = { 24: { color: 'white', count: 15 }, 12: { color: 'dark', count: 13 } };
+    if (blocked) {
+      for (const point of [21, 22]) points[point] = { color: 'dark', count: 1 };
+    } else {
+      points[19] = { color: 'dark', count: 2 };
+    }
+    const state = enterTurn(h, position(h, { points, rolled: [2, 3] }), 'bot');
+    if (!blocked) await playChecker(h, { from: 24, to: 21 });
+    assert.equal(h.game.hasAnyMoves(state), false);
+    h.controller.render();
+    h.api.ensureAutoProgress();
+    runPendingTimers(h);
+    assert.equal(state.turn, blocked ? 'dark' : 'white');
+    assert.equal(h.confirmButton.hidden, blocked);
+    if (!blocked) {
+      assert.deepEqual(clone(state.dice), [2]);
+      h.confirmButton.dispatchEvent(new Event('click'));
+      assert.equal(state.turn, 'dark');
+    }
+  }
+});
+
+test('the other browser cannot auto-end an unconfirmed turn even with its own preference off', async () => {
+  const h = harness();
+  const state = position(h, { variant: 'short', rolled: [3, 3, 3, 3] });
+  acceptedMoves(h, state, h.game.bestMoveSequences(state)[0]);
+  assert.equal(state.turnMoves.length, 4);
+  enterTurn(h, state, 'remote', 'dark');
+  runPendingTimers(h);
+  assert.equal(h.controller.getState().turn, 'white');
+  changeConfirmation(h, true);
+  h.confirmButton.dispatchEvent(new Event('click'));
+  runPendingTimers(h);
+  await new Promise(setImmediate);
+  assert.equal(h.confirmButton.hidden, true);
+  assert.equal(h.controller.getState().turn, 'white');
+  assert.equal(h.calls.published.length, 0);
+});
+
+test('reloading the final checker restores confirmation and undo only for its owner', () => {
+  const h = harness({ confirmTurn: true });
+  const state = position(h, { variant: 'short', rolled: [2, 4] });
+  acceptedMoves(h, state, h.game.bestMoveSequences(state)[0]);
+  enterTurn(h, state, 'remote');
+  runPendingTimers(h);
+  assert.equal(h.controller.getState().turn, 'white');
+  assert.equal(h.confirmButton.hidden, false);
+  assert.equal(h.undoButton.disabled, false);
+  h.undoButton.dispatchEvent(new Event('click'));
+  assert.equal(h.controller.getState().dice.length, 1);
+  assert.ok(h.confirmButton.hidden || h.confirmButton.disabled);
+});

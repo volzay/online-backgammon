@@ -1080,6 +1080,7 @@ body::before {
 .die[data-face="6"] .pip:nth-child(6) { grid-area: 3 / 3; }
 
 /* Big primary action buttons */
+.action-confirm,
 .action-roll,
 .action-undo,
 .action-bear,
@@ -1125,10 +1126,10 @@ body::before {
 }
 .action-undo .kbd { display: none; }
 .action-roll[hidden] { display: none; }
-.action-roll:hover { transform: translateY(-1px); }
-.action-roll:active { transform: translateY(0); }
+.action-confirm:hover, .action-roll:hover { transform: translateY(-1px); }
+.action-confirm:active, .action-roll:active { transform: translateY(0); }
 .action-roll:disabled { opacity: 0.45; cursor: not-allowed; transform: none; }
-.action-roll:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
+.action-confirm:focus-visible, .action-roll:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
 @media (max-width: 600px) {
   .action-main { flex-wrap: wrap; }
   .action-controls { flex: 1 1 100%; max-width: 100%; }
@@ -2005,6 +2006,7 @@ body.board-focus .action-roll {
   padding: 8px 12px;
   white-space: normal;
 }
+body.board-focus .action-confirm,
 body.board-focus .action-undo {
   order: 2;
 }

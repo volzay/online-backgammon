@@ -268,6 +268,34 @@ async function chatAccount(nickname) {
   return { cookie: response.headers.get("set-cookie").split(";")[0], "content-type": "application/json" };
 }
 
+test("only the mover can pass a played turn, but either player can pass a fully blocked roll", async () => {
+  const code = await createRoom();
+  const room = BASE + "/api/rooms/" + code;
+  const dark = await chatAccount("TurnOpponent");
+  const joined = await fetch(room + "/join", { method: "POST", headers: dark, body: "{}" });
+  assert.equal(joined.status, 200);
+  const state = game.initialState("long");
+  const saveAsDark = version => fetch(room + "/game", {
+    method: "PUT", headers: dark, body: JSON.stringify({ state, version }),
+  });
+  state.turn = "white";
+  state.points[24].count = 13;
+  for (const point of [11, 10]) state.points[point] = { color: "white", count: 1 };
+  game.applyRoll(state, [1, 2]);
+  assert.ok(game.applyMove(state, 24, 1, { autoEnd: false }));
+  assert.ok(game.applyMove(state, 23, 2, { autoEnd: false }));
+  assert.equal((await putGame(code, state)).status, 200);
+  game.endTurn(state);
+  assert.equal((await saveAsDark(1)).status, 403);
+  assert.equal((await putGame(code, state, 1)).status, 200);
+
+  game.applyRoll(state, [1, 2]);
+  assert.equal(game.hasAnyMoves(state), false);
+  assert.equal((await saveAsDark(2)).status, 200);
+  game.endTurn(state);
+  assert.equal((await putGame(code, state, 3)).status, 200);
+});
+
 test("a guest can play but cannot read or send messages, even with a stale account cookie", async () => {
   const code = await createRoom();
   const { guestId, guestProof } = roomGuestCredentials.get(code);
