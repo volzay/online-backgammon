@@ -26,6 +26,18 @@ const report = { version: 1, engineVersion: 'long-analytic-v35', policyId: '4'.r
   decisions: 240, changedDecisions: 6, winsOnlyWith: 2, winsOnlyWithout: 1,
   changedPairs: 4, generatedAt: '2026-12-22T13:00:00Z' };
 
+test('paired score includes opponent points and validates both margins', () => {
+  const c = runtime();
+  const data = { ...report, withExperience:{...report.withExperience, opponentPoints:7},
+    withoutExperience:{...report.withoutExperience, opponentPoints:8} };
+  c.state.pairedReport = data;
+  assert.match(c.learningHtml(), /очки 6:7 · разница -1/);
+  c.state.lang = 'en';
+  assert.match(c.learningHtml(), /points 4:8 · margin -4/);
+  assert.equal(c.validPairedReport({...data, withoutExperience:report.withoutExperience}), false);
+  assert.equal(c.validPairedReport({...data, withExperience:{...data.withExperience, opponentPoints:4}}), false);
+});
+
 test('live counts distinguish exposure, lessons, executed changes and missing comparisons', () => {
   const c = runtime();
   c.state.learningEffects = summary;

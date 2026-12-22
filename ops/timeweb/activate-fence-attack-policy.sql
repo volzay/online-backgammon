@@ -20,7 +20,7 @@ lock table public.rooms in share mode;
 do $release$
 declare
  old_policy constant text:='1dbe3f84b75dce57245c658c81e86775aa27666c473710692ffcd1c10906c1ca';
- new_policy constant text:='c6797faba07434d239dc4a1f68519e3d4f88248750ee76a1da6b470765af9b57';
+ new_policy constant text:='70cabec12b48dce6a587e06906052e85dd7e24ff2ce7ea2b03cc1d7b441b9410';
  old_library constant text:='4c99d4450a0c56cd310452653c4c165349fa8f40f5f6ebb62f1e4f7e3f984160';
  native_digest text:=current_setting('nardu.fence_attack_runtime');
  library_digest text:=current_setting('nardu.fence_attack_library');
@@ -32,8 +32,8 @@ declare
 begin
  if native_digest!~'^[0-9a-f]{64}$'or library_digest!~'^[0-9a-f]{64}$'
   or native_digest=library_digest then raise exception 'Distinct server-attested identities required';end if;
- if native_digest<>'ac879f8c15bfb7318267c7a11a3e4fcdcb3264aaa2cfb2716c774b87584f9a46'
-  or library_digest<>'279b4dac7320241aad7e06e14a5608dcb9bb0ea763c226947d184d67197d2061'
+ if native_digest<>'4c20445b9827e366480dae412bd3c67bbde22632f367a3c95c34e3ff65d44af4'
+  or library_digest<>'551cee2f2f3e2c27806045d36570776a7041104ddd03645f2a9a7406f0f064f6'
   then raise exception 'Runtime differs from the reviewed immutable source tuple';end if;
  select * into serving from private.long_bot_causal_serving_runtime();
  if serving.explicitly_approved is distinct from true or serving.policy_implementation_id is distinct from old_policy

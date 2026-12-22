@@ -121,7 +121,7 @@ function boardModelCompatibility(entries = readPolicySourceEntries()) {
   const metricReusePolicy = '2cf2a28743ea7c8cbfaa111418fe04bef5604ad98aa419ac2eb6292a36cad888';
   const raceBalancePolicy = 'e6d29ccbe50e39cab1e6a4b79e9d7487f960f8ae2fe10ee2478f3714f4c8423d';
   const raceBalanceSafetyPolicy = '1dbe3f84b75dce57245c658c81e86775aa27666c473710692ffcd1c10906c1ca';
-  const fenceAttackPolicy = 'c6797faba07434d239dc4a1f68519e3d4f88248750ee76a1da6b470765af9b57';
+  const fenceAttackPolicy = '70cabec12b48dce6a587e06906052e85dd7e24ff2ce7ea2b03cc1d7b441b9410';
   const raceBalanceGuard = id === raceBalancePolicy || id === raceBalanceSafetyPolicy || id === fenceAttackPolicy;
   const legalReplyGuard = id === legalRepliesPolicy || id === deepLessonPolicy || id === homeFencePolicy || id === metricReusePolicy || raceBalanceGuard;
   const defensiveTransferPolicy = 'd8cfc3442dd5c9e81a8f13bfe34052a86aa6df4bbf3fe9b7e3aca780161dece9';

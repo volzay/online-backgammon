@@ -4,7 +4,7 @@
 // Each pair keeps the tested color (dark in live games), the opponent and
 // both dice streams fixed. Unlike a color-swapped league, only advice changes.
 // node scripts/compare-long-bot-experience.js --experience private.jsonl \
-//   --pairs 12 --workers 4 --seed 20261222 --output long-bot-paired-results.json
+//   --pairs 12 --workers 4 --seeds 20261222,20261223 --output long-bot-paired-results.json
 const fs = require('node:fs');
 const { compileFunction } = require('node:vm');
 const { Worker, isMainThread, workerData, parentPort } = require('node:worker_threads');
@@ -69,6 +69,7 @@ function runGame(factory, experience, seed, index) {
   return {
     win: result.botWon,
     points: result.botWon ? score : 0,
+    opponentPoints: result.botWon ? 0 : score,
     // Swapping the order of the same two steps is not a different position.
     trajectory: JSON.stringify(decisions.map(d => d.selected.after)),
     decisions: decisions.length,
@@ -83,18 +84,28 @@ function comparePair(factory, experience, seed, index) {
   const warm = runGame(factory, experience, seed, index);
   const cold = runGame(factory, undefined, seed, index);
   const changed = warm.trajectory !== cold.trajectory;
-  if (!changed && (warm.win !== cold.win || warm.points !== cold.points)) {
+  if (!changed && (warm.win !== cold.win || warm.points !== cold.points
+    || warm.opponentPoints !== cold.opponentPoints)) {
     throw Error('Different results with identical treatment moves');
   }
   return { changed, warm: warm.points, cold: cold.points,
+    warmAgainst: warm.opponentPoints, coldAgainst: cold.opponentPoints,
     decisions: warm.decisions, changedDecisions: warm.changedDecisions };
 }
 
 function aggregate(pairs) {
-  const totals = key => ({
-    wins: pairs.filter(p => p[key] > 0).length,
-    points: pairs.reduce((sum, p) => sum + p[key], 0),
-  });
+  const totals = key => {
+    const result = {
+      wins: pairs.filter(p => p[key] > 0).length,
+      points: pairs.reduce((sum, p) => sum + p[key], 0),
+    };
+    // Older pair logs contain only points won. Never infer the margin of a loss.
+    const against = key + 'Against';
+    if (pairs.every(p => Number.isInteger(p[against]))) {
+      result.opponentPoints = pairs.reduce((sum, p) => sum + p[against], 0);
+    }
+    return result;
+  };
   return {
     pairs: pairs.length, withExperience: totals('warm'), withoutExperience: totals('cold'),
     decisions: pairs.reduce((sum, p) => sum + p.decisions, 0),
@@ -106,28 +117,40 @@ function aggregate(pairs) {
   };
 }
 
+// --pairs applies to each seed. Restart the pair index for every series so
+// a seed produces exactly the same games alone and in a combined report.
+function seriesPlan(values, pairs) {
+  if (values.has('seed') && values.has('seeds')) throw Error('Use either --seed or --seeds');
+  const seeds = (values.get('seeds') ?? values.get('seed') ?? '20261222').split(',').map(Number);
+  if ((values.has('seed') && seeds.length !== 1)
+    || seeds.some(n => !Number.isSafeInteger(n) || n < 1 || n > 0xffffffff)) throw Error('Invalid seed');
+  const total = pairs * seeds.length;
+  if (total > 100000) throw Error('Too many pairs');
+  validateDerivedStreamSeeds(seeds, pairs);
+  return { seeds, total, metadata:seeds.length === 1 ? {seed:seeds[0]} : {seeds, pairsPerSeed:pairs} };
+}
+
 async function main(argv) {
   const { values } = parseCliTokens(argv,
-    new Set(['experience', 'seed', 'pairs', 'workers', 'output']), new Set());
+    new Set(['experience', 'seed', 'seeds', 'pairs', 'workers', 'output']), new Set());
   function positive(name, fallback, max) {
     const n = Number(values.get(name) ?? fallback);
     if (!Number.isSafeInteger(n) || n < 1 || n > max) throw Error('Invalid --' + name);
     return n;
   }
-  const seed = positive('seed', 20261222, 0xffffffff);
   const pairs = positive('pairs', 1, 100000);
-  const workers = Math.min(pairs, positive('workers', 1, 32));
-  validateDerivedStreamSeeds([seed], pairs);
+  const { seeds, total, metadata } = seriesPlan(values, pairs);
+  const workers = Math.min(total, positive('workers', 1, 32));
   if (!values.get('experience')) throw Error('Expected --experience <snapshot.json or journal.jsonl>');
   const experience = readExperience(values.get('experience'));
   const runtime = readRuntimeSnapshot();
   const { engine, frozen } = createRuntimeFactory(runtime)(experience);
   const cohort = { version: 1, engineVersion: engine.version, policyId: engine.policyImplementationId,
     experienceSize: frozen.size, fingerprint: frozen.fingerprint, opponent: 'hard-cold',
-    budget: 'production', seed };
+    budget: 'production', ...metadata };
   console.error(JSON.stringify(cohort));
   const jobs = Array.from({ length: workers }, (_, start) => new Worker(__filename,
-    { workerData: { runtime, experience, seed, pairs, workers, start } }));
+    { workerData: { runtime, experience, seeds, pairs, workers, start } }));
   const results = [];
   try {
     await Promise.all(jobs.map(worker => new Promise((resolve, reject) => {
@@ -141,7 +164,9 @@ async function main(argv) {
   } finally {
     await Promise.all(jobs.map(worker => worker.terminate()));
   }
-  if (new Set(results.map(r => r.index)).size !== pairs) throw Error('Incomplete series');
+  if (results.length !== total || new Set(results.map(r => r.seed + '/' + r.index)).size !== total) {
+    throw Error('Incomplete series');
+  }
   const summary = { ...cohort, ...aggregate(results), generatedAt: new Date().toISOString() };
   const json = JSON.stringify(summary, null, 2);
   if (values.has('output')) fs.writeFileSync(values.get('output'), json + '\n');
@@ -154,12 +179,13 @@ if (require.main === module) {
     process.exitCode = 1;
   });
   else {
-    const { runtime, experience, seed, pairs, workers, start } = workerData;
+    const { runtime, experience, seeds, pairs, workers, start } = workerData;
     const factory = createRuntimeFactory(runtime);
-    for (let index = start; index < pairs; index += workers) {
-      parentPort.postMessage({ index, ...comparePair(factory, experience, seed, index) });
+    for (let job = start; job < seeds.length * pairs; job += workers) {
+      const seed = seeds[Math.floor(job / pairs)], index = job % pairs;
+      parentPort.postMessage({ seed, index, ...comparePair(factory, experience, seed, index) });
     }
   }
 }
 
-module.exports = { aggregate, readExperience, createRuntimeFactory, comparePair };
+module.exports = { aggregate, readExperience, createRuntimeFactory, comparePair, seriesPlan };

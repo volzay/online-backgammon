@@ -1470,13 +1470,16 @@ function trainingLibraryHtml() {
 function validPairedReport(r) {
   const count = n => Number.isSafeInteger(n) && n >= 0;
   const outcome = o => count(o?.wins) && o.wins <= r.pairs
-    && count(o.points) && o.points >= o.wins && o.points <= 3 * o.wins;
+    && count(o.points) && o.points >= o.wins && o.points <= 3 * o.wins
+    && (o.opponentPoints === undefined || (count(o.opponentPoints)
+      && o.opponentPoints >= r.pairs - o.wins && o.opponentPoints <= 3 * (r.pairs - o.wins)));
   return r?.version === 1 && r.opponent === "hard-cold"
     && ["production", "reduced"].includes(r.budget)
     && typeof r.engineVersion === "string" && /^[a-f0-9]{64}$/.test(r.policyId)
     && typeof r.fingerprint === "string" && Number.isFinite(Date.parse(r.generatedAt))
     && count(r.experienceSize) && r.experienceSize > 0 && count(r.pairs) && r.pairs > 0
     && outcome(r.withExperience) && outcome(r.withoutExperience)
+    && (r.withExperience.opponentPoints === undefined) === (r.withoutExperience.opponentPoints === undefined)
     && (r.changedDecisions == null || (count(r.decisions) && r.decisions >= r.pairs
       && count(r.changedDecisions) && r.changedDecisions <= r.decisions))
     && count(r.changedPairs) && r.changedPairs <= r.pairs
@@ -1509,7 +1512,12 @@ function learningHtml() {
   if (validPairedReport(r)) {
     const mode = r.budget === "reduced" ? (ru ? "Сокращённая глубина поиска" : "Reduced search depth")
       : (ru ? "Обычная глубина поиска" : "Production search depth");
-    const score = o => ru ? `побед ${o.wins} из ${r.pairs} · очки ${o.points}` : `wins ${o.wins}/${r.pairs} · points ${o.points}`;
+    const score = o => {
+      const wins = ru ? `побед ${o.wins} из ${r.pairs} · очки ${o.points}` : `wins ${o.wins}/${r.pairs} · points ${o.points}`;
+      if (o.opponentPoints === undefined) return wins;
+      const margin = o.points - o.opponentPoints;
+      return `${wins}:${o.opponentPoints} · ${ru ? "разница" : "margin"} ${margin > 0 ? "+" : ""}${margin}`;
+    };
     pairs = `<strong>${ru ? "С опытом" : "With experience"} · ${score(r.withExperience)}</strong>
       <p>${ru ? "Без опыта" : "Without experience"} · ${score(r.withoutExperience)}</p>
       <p>${ru ? "Пары с разными ходами" : "Pairs with different moves"} · ${r.changedPairs}/${r.pairs}</p>

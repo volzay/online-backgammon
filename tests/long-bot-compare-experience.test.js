@@ -5,8 +5,20 @@ const path = require('node:path');
 const test = require('node:test');
 const { readRuntimeSnapshot } = require('../scripts/simulate-long-bot-regression');
 const {
-  aggregate, comparePair, createRuntimeFactory, readExperience,
+  aggregate, comparePair, createRuntimeFactory, readExperience, seriesPlan,
 } = require('../scripts/compare-long-bot-experience');
+
+test('paired series repeat the original seed and reject overlapping dice streams', () => {
+  const plan = options => seriesPlan(new Map(Object.entries(options)), 12);
+  assert.deepEqual(plan({}).metadata, { seed:20261222 });
+  assert.equal(plan({ seed:'20261223' }).total, 12);
+  const combined = plan({ seeds:'20261222,20261223' });
+  assert.equal(combined.total, 24);
+  assert.deepEqual(combined.metadata, { seeds:[20261222,20261223], pairsPerSeed:12 });
+  assert.throws(() => plan({ seed:'1', seeds:'2,3' }), /either/);
+  assert.throws(() => plan({ seeds:'2,2' }), /collision/);
+  assert.throws(() => plan({ seeds:'2,,3' }), /Invalid/);
+});
 
 test('experience comparison distinguishes moves, totals and paired wins', () => {
   const results = aggregate([
@@ -19,6 +31,15 @@ test('experience comparison distinguishes moves, totals and paired wins', () => 
     pairs: 4, withExperience: { wins: 2, points: 4 }, withoutExperience: { wins: 2, points: 3 },
     changedPairs: 3, winsOnlyWith: 1, winsOnlyWithout: 1, decisions: 170, changedDecisions: 4,
   });
+});
+
+test('a mars gained and a mars conceded leave the same paired margin', () => {
+  const pairs = [
+    { warm:2, cold:1, warmAgainst:0, coldAgainst:0, changed:true, decisions:44, changedDecisions:1 },
+    { warm:0, cold:0, warmAgainst:2, coldAgainst:1, changed:true, decisions:42, changedDecisions:1 },
+  ];
+  assert.deepEqual(aggregate(pairs).withExperience, { wins:1, points:2, opponentPoints:2 });
+  assert.deepEqual(aggregate(pairs).withoutExperience, { wins:1, points:1, opponentPoints:1 });
 });
 
 test('journal import strips unrelated data and rejects mixed cohorts and incompatible lessons', t => {
@@ -69,6 +90,8 @@ test('independent dispatchers replay the same seeded complete game when both set
   assert.deepEqual(tapes[1], tapes[3]);
   assert.equal(result.changed, false);
   assert.equal(result.warm, result.cold);
+  assert.equal(result.warmAgainst, result.coldAgainst);
+  assert.ok(result.warm + result.warmAgainst >= 1);
   assert.equal(result.decisions, tapes[0].length);
   assert.equal(result.changedDecisions, 0);
 });

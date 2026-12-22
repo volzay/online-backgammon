@@ -294,7 +294,7 @@ const BOARD_MODEL_LEARNING_NATIVE_CACHE_POLICY = Object.freeze({
   const raceBalanceSafetyReference = '  RACE_BALANCE_SAFETY_NATIVE_CACHE_POLICY,\n';
   assert.equal(paired.split(raceBalanceSafetyRegistration).length - 1, 1);
   assert.equal(paired.split(raceBalanceSafetyReference).length - 1, 2);
-  const fenceAttackRegistration = "// Fence candidates have a separate native cache. Model transfer does not\n// authorize historical rollouts or terminal outcomes under this policy.\nconst FENCE_ATTACK_NATIVE_CACHE_POLICY = Object.freeze({\n  policyImplementationId: 'c6797faba07434d239dc4a1f68519e3d4f88248750ee76a1da6b470765af9b57',\n  gameBytesDigest: '6561996b3d148e0a10a972347474c7be4332a891437e3d6565d36020f7520623',\n  runtimeBytesDigest: 'af6d26f8396bf1b1912e840ba5069a3787cade0dc4c40235fff01324f01b5883',\n});\n";
+  const fenceAttackRegistration = "// Fence candidates have a separate native cache. Model transfer does not\n// authorize historical rollouts or terminal outcomes under this policy.\nconst FENCE_ATTACK_NATIVE_CACHE_POLICY = Object.freeze({\n  policyImplementationId: '70cabec12b48dce6a587e06906052e85dd7e24ff2ce7ea2b03cc1d7b441b9410',\n  gameBytesDigest: '6561996b3d148e0a10a972347474c7be4332a891437e3d6565d36020f7520623',\n  runtimeBytesDigest: '041c4fdf4e59239fbc251c77e1c06265156aa824e7da431d0f9496065b84d546',\n});\n";
   const fenceAttackReference = '  FENCE_ATTACK_NATIVE_CACHE_POLICY,\n';
   assert.equal(paired.split(fenceAttackRegistration).length - 1, 1);
   assert.equal(paired.split(fenceAttackReference).length - 1, 2);

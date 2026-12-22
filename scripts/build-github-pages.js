@@ -112,8 +112,8 @@ function copyFile(file) {
     const report = JSON.parse(fs.readFileSync(source, "utf8"));
     if (report.policyId !== verifiedPolicy.policyImplementationId) return;
     const fields = ["version", "engineVersion", "policyId", "experienceSize", "fingerprint", "opponent",
-      "budget", "seed", "pairs", "withExperience", "withoutExperience", "wins", "points", "winsOnlyWith",
-      "winsOnlyWithout", "changedPairs", "decisions", "changedDecisions", "generatedAt"];
+      "budget", "seed", "seeds", "pairsPerSeed", "pairs", "withExperience", "withoutExperience", "wins", "points", "winsOnlyWith",
+      "opponentPoints", "winsOnlyWithout", "changedPairs", "decisions", "changedDecisions", "generatedAt"];
     fs.writeFileSync(target, JSON.stringify(report, fields, 2) + "\n");
     return;
   }
