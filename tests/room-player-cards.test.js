@@ -54,8 +54,96 @@ function setup({ host = true, user, getRoom = async () => ({ room }) } = {}) {
     await new Promise(resolve => setImmediate(resolve));
   };
   const field = key => elements['[data-' + key + ']'];
-  return { init, game, field, lang, button, status, userProfile };
+  return { init, game, field, lang, button, status, userProfile, ctx };
 }
+
+function waitingHostURL(variant, doublingCube, returning) {
+  const lobby = read('index.html');
+  const from = returning ? lobby.indexOf('function goToExistingPlayerRoom(')
+    : lobby.indexOf('markLobbyRoomActive(room);', lobby.indexOf('await NarduRooms.createRoom('));
+  const to = lobby.indexOf(returning ? 'function goToExistingBotRoom(' : '\n  });', from);
+  const context = {
+    room: { code: room.code, hostUserId: 'host', status: 'waiting', variant, doublingCube },
+    location: {}, URLSearchParams, tt: key => key, userId: () => 'host', markLobbyRoomActive() {},
+    ACTIVE_ROOM_KEY: 'active', CREATE_GAME_KEY: 'created', NarduApp: { safeStorageSet() {} },
+  };
+  vm.runInNewContext(lobby.slice(from, to) + (returning ? '\ngoToExistingPlayerRoom(room, { invitation: true });' : ''), context);
+  return new URL(context.location.href, 'https://example.test/');
+}
+
+function openWaitingBoard(url, storedRoom = null) {
+  const { ctx, game } = setup();
+  vm.runInContext(read('doubling-cube.js'), ctx);
+  let cube = null;
+  const bar = {
+    querySelector: selector => selector === '.doubling-cube' ? cube : null,
+    appendChild(node) { cube = node; },
+  };
+  const board = {
+    classList: { toggle() {} },
+    querySelector: selector => selector === ':scope > .bar' ? bar : null,
+  };
+  const get = ctx.document.getElementById;
+  ctx.document.getElementById = id => id === 'board' ? board : get(id);
+  ctx.document.createElement = () => ({
+    dataset: {}, style: { setProperty(key, value) { this[key] = value; } },
+    addEventListener() {}, setAttribute() {}, remove() { cube = null; },
+  });
+  const roomCode = url.searchParams.get('room');
+  Object.assign(ctx, {
+    location: url, roomUrl: url, roomCode, displayRoomCode: roomCode, localPlayerColor: 'white',
+    isWaitingHost: url.searchParams.get('waiting') === '1' && url.searchParams.get('host') === '1',
+    isSpectatorRoom: false, practiceRoom: false, waitingRoomExitStarted: false,
+    ACTIVE_ROOM_KEY: 'active', CREATE_GAME_KEY: 'created',
+    localStorage: { getItem: key => key === 'active' ? JSON.stringify(storedRoom) : null },
+  });
+  vm.runInContext(roomMarkup.slice(roomMarkup.indexOf('function storedActiveRoom()'), roomMarkup.indexOf('function readStaleRoomCodes()')), ctx);
+  vm.runInContext(roomMarkup.slice(roomMarkup.indexOf('NarduController.init({'), roomMarkup.indexOf('watchWaitingRoom();')), ctx);
+  return { game, cube: () => cube, poll(room) {
+    ctx.NarduRooms.getRoom = async () => ({ room });
+    return ctx.activeRoom();
+  } };
+}
+
+for (const variant of ['short', 'long']) {
+  test(`${variant}: both lobby paths show the optional centered cube immediately while waiting`, () => {
+    for (const returning of [false, true]) for (const enabled of [true, false]) {
+      const url = waitingHostURL(variant, enabled, returning);
+      assert.equal(url.searchParams.get('doublingCube'), String(enabled));
+      const { game, cube } = openWaitingBoard(url, { code: room.code, doublingCube: !enabled });
+      assert.equal(game.getState().phase, 'waiting');
+      assert.equal(game.getState().turn, null);
+      if (!enabled) {
+        assert.equal(cube(), null);
+        continue;
+      }
+      assert.equal(cube().textContent, '64');
+      assert.equal(cube().dataset.owner, 'center');
+      assert.equal(cube().style['--cube-position'], '50%');
+      assert.equal(cube().disabled, true);
+    }
+  });
+}
+
+test('waiting cube falls back to storage and only accepts a matching waiting room with a boolean setting', async () => {
+  const url = waitingHostURL('long', true, false);
+  url.searchParams.delete('doublingCube');
+  const waiting = { code: room.code, status: 'waiting', doublingCube: true };
+  assert.equal(openWaitingBoard(url, { ...waiting, code: 'OTHER-ROOM' }).cube(), null);
+  const { game, cube, poll } = openWaitingBoard(url, waiting);
+  const initial = cube();
+  assert.equal(initial.textContent, '64');
+  for (const patch of [{ code: 'OTHER-ROOM' }, { status: 'joined' }, { doublingCube: undefined }, { doublingCube: 'false' }]) {
+    await poll({ ...waiting, doublingCube: false, ...patch });
+    assert.equal(cube(), initial);
+  }
+  await poll({ ...waiting, doublingCube: false });
+  assert.equal(cube(), null);
+  await poll(waiting);
+  assert.equal(cube().textContent, '64');
+  assert.equal(cube().disabled, true);
+  assert.equal(game.getState().phase, 'waiting');
+});
 
 test('the roles of host and joining player show the correct public opponent and own profile', async () => {
   for (const host of [true, false]) {

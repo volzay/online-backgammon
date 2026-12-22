@@ -145,6 +145,11 @@ test('practice rolls automatically on both player turns and waits for manual con
   assert.equal(controller.getState().turnMoves.length, 0);
   assert.equal(undo.disabled, true);
   while (confirm.disabled) await playPracticeMove(practice);
+  assert.equal(confirm.hidden, false);
+  click('undo-btn');
+  assert.equal(confirm.hidden, true);
+  assert.equal(confirm.disabled, true);
+  while (confirm.disabled) await playPracticeMove(practice);
   await new Promise(resolve => setTimeout(resolve, 15));
   assert.equal(controller.getState().turn, 'white', 'the player may undo before manually confirming');
   click('practice-confirm');

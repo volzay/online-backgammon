@@ -21,6 +21,18 @@ function extractFunction(source, signature) {
   throw new Error(`Could not extract ${signature}`);
 }
 
+test('confirmation belongs to the board, with undo highlighted in the tray only during review', () => {
+  const board = room.slice(room.indexOf('id="board"'), room.indexOf('id="board-dice-layer"'));
+  const roomStyles = fs.readFileSync(path.join(ROOT, 'room.css'), 'utf8');
+  for (const id of ['confirm-turn-btn', 'practice-confirm']) {
+    assert.equal(room.split('id="' + id + '"').length, 2);
+    assert.match(board, new RegExp('<button[^>]+id="' + id + '"[^>]+hidden disabled'));
+  }
+  assert.ok(room.indexOf('id="undo-btn"') > room.indexOf('id="board-dice-layer"'));
+  assert.ok(roomStyles.includes('.board > .action-confirm[data-side="left"]'));
+  assert.ok(roomStyles.includes(':has(.action-confirm:not([hidden])) .action-undo:enabled'));
+});
+
 test('the game screen exposes an assertive visual status backed by engine state', () => {
   assert.match(room, /class="game-turn-status"[^>]*data-turn-status[^>]*role="status"[^>]*aria-live="polite"/);
   assert.match(controller, /function currentTurnStatus\(\)/);

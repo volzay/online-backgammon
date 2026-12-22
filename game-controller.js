@@ -1375,6 +1375,19 @@ window.NarduController = (function () {
     botAnalysisEnsurePromise = null;
   }
 
+  // Reconcile old waiting links with the room returned by the existing lobby poll.
+  function syncWaitingCube(room) {
+    if (mode !== 'remote' || state?.phase !== 'waiting' || !remoteCode || room?.code !== remoteCode
+      || room.status !== 'waiting' || typeof room.doublingCube !== 'boolean'
+      || window.NarduCube.uses(state) === room.doublingCube) return;
+    if (room.doublingCube) window.NarduCube.initialize(state);
+    else {
+      delete state.cube;
+      delete state.cubeMode;
+    }
+    render();
+  }
+
   async function loadRoomRollMode(generation = botAnalysisStartupGeneration, skipAutoStart = false) {
     const code = remoteCode;
     roomSettingsPending = true;
@@ -3119,6 +3132,8 @@ window.NarduController = (function () {
     const confirm = document.getElementById('confirm-turn-btn');
     if (confirm) {
       const ready = canConfirmTurn();
+      // Match the dice half even when the dark player sees a rotated board.
+      if (ready) confirm.dataset.side = state.turn === viewColor ? 'right' : 'left';
       confirm.hidden = !ready;
       confirm.disabled = !ready;
     }
@@ -4695,7 +4710,7 @@ window.NarduController = (function () {
     const detail = getPracticeStatus();
     const confirm = document.getElementById('practice-confirm');
     if (confirm) {
-      confirm.hidden = practiceBearOff;
+      confirm.hidden = !detail.canConfirm;
       confirm.disabled = !detail.canConfirm;
     }
     window.dispatchEvent(new CustomEvent('nardu:practicechange', { detail }));
@@ -7430,6 +7445,7 @@ window.NarduController = (function () {
   return {
     init,
     getState,
+    syncWaitingCube,
     getPracticeStatus,
     setPracticeGuideActive,
     resumePracticeGuide,
