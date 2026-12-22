@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "engineVersion": "long-analytic-v35",
+  "policyId": "c6797faba07434d239dc4a1f68519e3d4f88248750ee76a1da6b470765af9b57",
+  "experienceSize": 23,
+  "fingerprint": "lbe8-4bedc624",
+  "opponent": "hard-cold",
+  "budget": "production",
+  "seed": 20261222,
+  "pairs": 12,
+  "withExperience": {
+    "wins": 7,
+    "points": 9
+  },
+  "withoutExperience": {
+    "wins": 7,
+    "points": 9
+  },
+  "decisions": 558,
+  "changedDecisions": 0,
+  "winsOnlyWith": 0,
+  "winsOnlyWithout": 0,
+  "changedPairs": 0,
+  "generatedAt": "2026-12-22T11:45:46.158Z"
+}

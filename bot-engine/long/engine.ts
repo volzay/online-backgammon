@@ -7,6 +7,7 @@ import {
   createAnalysisBudget,
   experienceAdjustment,
   experienceDescriptor,
+  fenceLanes,
   normalizeExperiencePatterns,
 } from './analysis.ts';
 import {
@@ -266,6 +267,10 @@ export function createLongBotEngine(adapter, options = {}) {
           candidate => Number(candidate.features.outsideReduction) === maxEntry,
         )
         : strategicallyRanked;
+    // Keep a way to challenge the head rule, without reviving a discarded
+    // forced race or an unsafe tower. Evidence is compared after search.
+    const fencePlans = situation
+      ? findFencePlans(state, color, strategicallyEligible) : [];
     const headRemaining = headCheckers(state, color);
     const maxHeadRelease = Math.max(...strategicallyEligible.map(
       candidate => Number(candidate.features.headGain) || 0,
@@ -327,6 +332,10 @@ export function createLongBotEngine(adapter, options = {}) {
     if (situation) {
       tacticalPool = reserveNeutralHomeProgress(state, color, tacticalPool, strategicallyEligible,
         runtimeOptions.maxTacticalCandidates);
+      if (fencePlans.length) {
+        tacticalPool[0].features.fencePlanReservation = 1;
+        tacticalPool = uniqueCandidatePositions([tacticalPool[0], ...fencePlans, ...tacticalPool]);
+      }
     }
     const advancedTacticallyAdjusted = new Set();
     const applyAdvancedTacticalAdjustment = (candidate) => {
@@ -501,6 +510,9 @@ export function createLongBotEngine(adapter, options = {}) {
       coldRanked = prioritizeAdaptiveCounterplay(state, color, coldRanked, tacticalPool, situation);
     }
     if (situation) coldRanked = prioritizeNeutralHomeProgress(state, color, coldRanked);
+    if (situation && !opponentOff && !homeReady(state, color)) {
+      coldRanked = prioritizeFencePlans(state, color, coldRanked, fencePlans);
+    }
     annotateAvoidableProspectiveFenceInterruptions(state, color, coldRanked);
     annotateAvoidableProspectiveFenceAnchorMisses(state, color, coldRanked);
     const coldSelected = coldRanked[0];
@@ -529,6 +541,9 @@ export function createLongBotEngine(adapter, options = {}) {
         coldSelected, selectedExperiencePatterns, adapter, weights, situation);
       if (!exactLesson) applyTransferredBoardModelLesson(state, color, finalRanked, ranked,
         coldSelected, selectedExperiencePatterns, adapter, weights, situation);
+      finalRanked[0].features.experienceChangedDecision = Number(
+        candidatePositionKey(finalRanked[0]) !== candidatePositionKey(coldSelected),
+      );
     }
     finalRanked.forEach((candidate) => {
       candidate.features.analysisNodesUsed = budget.used;
@@ -667,6 +682,7 @@ function compareBoardModelPair(adapter, color, baseline, preferred, weights, sit
 
 export function preservesBoardModelDeepSafety(candidate, baseline) {
   if (!hasBoundedFourPlyTactical(candidate) || !hasBoundedFourPlyTactical(baseline)) return false;
+  if (candidate.tactical.fenceClosureWeight > baseline.tactical.fenceClosureWeight) return false;
   // Match the established route-continuity safety envelope. A short-term
   // equity improvement cannot buy a materially worse recovery or deep tail.
   return [
@@ -1242,8 +1258,11 @@ function advancedStrategyAdjustment(state, color, features, after = null, adapti
   const sustainabilityScale = primeRunAfter >= 4
     ? 0.16 + primeSustainabilityAfter * 0.84
     : 1;
+  // Give a developing block credit while it still has real targets.
+  const earlyPressure = adaptive && ownHead > 0 && opponentHead > 0
+    ? (primeRunAfter === 3 ? 0.8 : primeRunAfter === 2 ? 0.5 : 0.18) : 0.18;
   const constructivePressure = attackPressure
-    * (establishedPrime ? 1 : 0.18)
+    * (establishedPrime ? 1 : earlyPressure)
     * (safetyCompatible ? 1 : 0.12)
     * sustainabilityScale;
   const preservationPressure = attackPressure
@@ -1705,6 +1724,88 @@ function isSafeTransitionBearOffAlternative(state, color, candidate, selected) {
     && Number(candidate.tactical.worstImpact || 0)
       >= Number(selected.tactical.worstImpact || 0) - 15000000
     && continuationIsComparable;
+}
+
+// Reserve an attack against live opponents and a way to interrupt a
+// developing prime. A six with two holes is dangerous even before either
+// hole has been filled. Retaining a point inside it is a defensive move.
+function findFencePlans(state, color, candidates) {
+  const opponent = opponentOf(color);
+  if (candidates.length < 2 || homeReady(state, color)
+    || offCount(state, opponent) || homeReady(state, opponent)) return [];
+  const lanes = fenceLanes(state, color);
+  const opening = headCheckers(state, color) && headCheckers(state, opponent);
+  if (!opening && !lanes.some(lane => lane.occupied >= 4)) return [];
+  const best = candidates[0];
+  let attack, defense, attackValue = 0, defenseValue = 0;
+  for (const candidate of candidates) {
+    const f = candidate.features;
+    if (f.resultSafetyAfter < best.features.resultSafetyAfter
+      || f.maxRouteTowerAfter >= 7 || f.homeShuffleMoves > 0) continue;
+    const run = f.primeRunAfter;
+    if (opening && run >= 2 && (run > f.primeRunBefore || (run === 3 && f.primeRunBefore === 3))) {
+      const value = run * run + Math.min(1, Math.max(0, f.opponentMoveBlockGain) / 100);
+      if (value > attackValue) { attackValue = value; attack = candidate; }
+    }
+    let safety = 0;
+    for (const lane of lanes) {
+      if (lane.points.some(point => colorAt(candidate.after, point) === color)) {
+        safety += (lane.occupied === 5 ? 16 : lane.occupied === 4 ? 4 : 1)
+          * Math.min(6, lane.rear);
+      }
+    }
+    f.fencePlanCoverage = safety;
+    if (safety > defenseValue) { defenseValue = safety; defense = candidate; }
+  }
+  if (defense && candidates.every(c => (c.features.fencePlanCoverage ?? defenseValue) === defenseValue)) defense = null;
+  if (attack) attack.features.fencePlanAttack = 1;
+  if (defense) defense.features.fencePlanDefense = 1;
+  const plans = [...new Set([defense, attack].filter(Boolean))];
+  plans.forEach(c => { c.features.fencePlanReservation = 1; });
+  return plans;
+}
+
+function prioritizeFencePlans(state, color, ranked, plans) {
+  const selected = ranked[0], base = selected?.tactical;
+  if (!base?.distributionComplete || selected.after.winner) return ranked;
+  // Once a head is clear, the length of a weak row alone must not
+  // override advancing a straggler. Concrete threats still count.
+  const opening = headCheckers(state, color) > 0 && headCheckers(state, opponentOf(color)) > 0;
+  // Prefer a concrete reduction in legal closures. Look one further opponent
+  // turn ahead only with comparable recovery evidence and a sound lower tail.
+  const safe = [...new Set([...ranked, ...plans])].filter(c => {
+    const t = c.tactical;
+    return c !== selected && t?.distributionComplete && t.plies === base.plies
+      && (ranked.includes(c) || isAdaptiveStructuralAlternative(state, color, c, selected)
+        || t.fenceClosureWeight < base.fenceClosureWeight)
+      && c.features.resultSafetyAfter >= selected.features.resultSafetyAfter
+      && c.features.missedKoksRescue <= selected.features.missedKoksRescue
+      && t.expectedEquity >= base.expectedEquity - 0.015
+      && t.lowerTailEquity >= base.lowerTailEquity - 0.025
+      && t.fenceClosureWeight <= base.fenceClosureWeight;
+  });
+  const value = c => {
+    const t = c.tactical;
+    const prevented = base.fenceClosureWeight - t.fenceClosureWeight;
+    const future = (base.continuationFenceWeight || 0) - (t.continuationFenceWeight || 0);
+    const built = base.fenceBuildWeight - t.fenceBuildWeight;
+    const run = c.features.primeRunAfter - selected.features.primeRunAfter;
+    const gain = t.expectedEquity - base.expectedEquity;
+    // A one-outcome difference alone is too small to overrule the escape
+    // policy. Require both adverse tails and the mean to favour the block.
+    if (prevented > 0 && gain >= 0.025 && future >= 0 && built >= 0
+      && t.lowerTailEquity >= base.lowerTailEquity
+      && t.recoveryTailRisk >= base.recoveryTailRisk
+      && t.continuationTailRisk >= base.continuationTailRisk) return 1 + prevented / 36 + gain;
+    if (prevented >= 2 && !isDeepFenceSafetyRegression(c, selected)) return 1 + prevented / 36;
+    if (gain < 0.025 || future < -2 || built < -2 || isDeepFenceSafetyRegression(c, selected)) return 0;
+    if (prevented > 0 || future >= 4 || built >= 4 || (opening && run > 0 && c.features.primeRunAfter >= 3)
+      || (c.features.fencePlanCoverage > selected.features.fencePlanCoverage)) return gain;
+    return 0;
+  };
+  const alternative = safe.sort((a, b) => value(b) - value(a))[0];
+  return alternative && value(alternative) > 0
+    ? promoteCandidate(ranked, alternative, 'fencePlanPriorityAdjustment') : ranked;
 }
 
 function criticalFenceGatewayPoints(state, color) {

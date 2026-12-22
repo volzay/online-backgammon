@@ -834,7 +834,9 @@ test('lobby re-entry restores only compact native decisions committed to the ser
   const game = first.window.NarduGame;
   const state = first.controller.getState();
   const controls = first.controller.__restoreSafetyTest;
+  engine.setExperience(require('./fixtures/long-bot-live-transfer.json').lessons, 'server');
   const frozen = engine.freezeExperience('SAFE-BOT');
+  assert.ok(frozen.size > 0);
   state.analysis = { botMemory: { engineVersion: engine.version,
     experienceLoad: { fingerprint: frozen.fingerprint }, decisions: [] } };
   state.firstMoveDone = { white: true, dark: true };
@@ -868,6 +870,11 @@ test('lobby re-entry restores only compact native decisions committed to the ser
   assert.equal(await controls.publishBotAnalysisState(), true);
   assert.deepEqual(Array.from(remote.analysis.botMemory.decisions), []);
   const uncommitted = play([3, 2], 'b'.repeat(64));
+  // Exercise an applied lesson on the uncommitted row only. It must not
+  // contribute a changed move when the authoritative server history resumes.
+  const pending = state.analysis.botMemory.decisions.findIndex(row => row.id === uncommitted.id);
+  state.analysis.botMemory.decisions[pending] = { ...uncommitted, selected: { ...uncommitted.selected,
+    features: { ...uncommitted.selected.features, boardModelLessonApplied: 1, experienceChangedDecision: 1 } } };
   state.analysis.botMemory.decisions.push({ ...committed, id: 'oversized',
     selected: { ...committed.selected, experience: { ...committed.selected.experience,
       contextKey: 'ж'.repeat(8192) } } },
@@ -875,6 +882,8 @@ test('lobby re-entry restores only compact native decisions committed to the ser
   assert.equal(controls.persistRoomSnapshot(), true);
   const saved = JSON.parse(first.localStorage.getItem(SNAPSHOT_KEY)).state.analysis.botMemory;
   assert.deepEqual(saved.decisions.map(row => row.id), [committed.id, uncommitted.id]);
+  assert.equal(saved.decisions[1].selected.features.boardModelLessonApplied, 1);
+  assert.equal(saved.decisions[1].selected.features.experienceChangedDecision, 1);
   assert.equal(Object.hasOwn(saved.decisions[0], 'alternatives'), false);
   assert.deepEqual(saved.decisions[0].stateSnapshotV2, JSON.parse(JSON.stringify(committed.stateSnapshotV2)));
   assert.deepEqual(saved.decisions[0].execution.executed, JSON.parse(JSON.stringify(committed.execution.executed)));
@@ -900,6 +909,16 @@ test('lobby re-entry restores only compact native decisions committed to the ser
   assert.equal(actual.history.length, remote.history.length);
   assert.deepEqual(JSON.parse(JSON.stringify(actual.points)), JSON.parse(JSON.stringify(remote.points)));
   assert.deepEqual(Array.from(actual.analysis.botMemory.decisions, row => row.id), [committed.id]);
+  const retained = actual.analysis.botMemory.decisions[0];
+  assert.equal(retained.source, 'engine');
+  assert.equal(retained.color, 'dark');
+  assert.equal(retained.experienceSize, frozen.size);
+  assert.equal(retained.experienceFrozen, true);
+  assert.equal(retained.execution.complete, true);
+  assert.equal(retained.execution.selectedMatchesExecuted, true);
+  assert.equal(retained.execution.fallback, false);
+  assert.equal(retained.execution.substituted, false);
+  assert.equal(retained.selected.features.experienceChangedDecision, 0);
   assert.equal(actual.analysis.botMemory.telemetryRestore.trustedEvidence, false);
   assert.equal(await resumed.controller.__restoreSafetyTest.publishBotAnalysisState(), true);
   assert.deepEqual(Array.from(resumedPayload.analysis.botMemory.decisions), [],

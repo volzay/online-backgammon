@@ -132,6 +132,7 @@ window.NarduController = (function () {
     'homeShuffleMoves', 'koksRescueOpportunity', 'missedKoksRescue',
     'offGain', 'homeGain', 'pipGain', 'headGain', 'outsideReduction', 'startZoneBefore',
     'startZoneAfter', 'startZoneReduction', 'bearOffMoves',
+    'boardModelLessonApplied', 'experienceChangedDecision',
   ];
   const longBotLocalDecisionCache = new WeakMap();
   const LONG_BOT_REPLAY_EXPERIENCE_MAX_PATTERNS = 1024;

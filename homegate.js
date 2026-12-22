@@ -29,6 +29,8 @@ const state = {
   usersError: "",
   archiveCleanupWarning: "",
   trainingLibrary: null,
+  learningEffects: undefined,
+  pairedReport: undefined,
   selectedMessagePlayerId: "",
   adminMessages: [],
   unreadAdminMessagesByPlayer: {},
@@ -1437,6 +1439,7 @@ function dashboardView() {
       ${state.notice ? `<p class="notice">${escapeHtml(state.notice)}</p>` : ""}
       ${state.archiveCleanupWarning ? `<p class="notice" role="status">${escapeHtml(state.archiveCleanupWarning)}</p>` : ""}
       ${trainingLibraryHtml()}
+      ${state.adminTab === "rooms" ? `<section class="admin-panel admin-learning" data-learning>${learningHtml()}</section>` : ""}
       ${state.adminTab === "players" ? playersDashboardHtml() : state.adminTab === "messages" ? messagesDashboardHtml() : roomsDashboardHtml()}
     </div>`;
 }
@@ -1464,8 +1467,94 @@ function trainingLibraryHtml() {
     </tr></thead><tbody>${rows}</tbody></table></div></details></section>`;
 }
 
+function validPairedReport(r) {
+  const count = n => Number.isSafeInteger(n) && n >= 0;
+  const outcome = o => count(o?.wins) && o.wins <= r.pairs
+    && count(o.points) && o.points >= o.wins && o.points <= 3 * o.wins;
+  return r?.version === 1 && r.opponent === "hard-cold"
+    && ["production", "reduced"].includes(r.budget)
+    && typeof r.engineVersion === "string" && /^[a-f0-9]{64}$/.test(r.policyId)
+    && typeof r.fingerprint === "string" && Number.isFinite(Date.parse(r.generatedAt))
+    && count(r.experienceSize) && r.experienceSize > 0 && count(r.pairs) && r.pairs > 0
+    && outcome(r.withExperience) && outcome(r.withoutExperience)
+    && (r.changedDecisions == null || (count(r.decisions) && r.decisions >= r.pairs
+      && count(r.changedDecisions) && r.changedDecisions <= r.decisions))
+    && count(r.changedPairs) && r.changedPairs <= r.pairs
+    && count(r.winsOnlyWith) && r.winsOnlyWith <= r.withExperience.wins
+    && count(r.winsOnlyWithout) && r.winsOnlyWithout <= r.withoutExperience.wins
+    && r.winsOnlyWith + r.winsOnlyWithout <= r.changedPairs
+    && r.withExperience.wins - r.winsOnlyWith === r.withoutExperience.wins - r.winsOnlyWithout
+    && r.withExperience.wins + r.winsOnlyWithout <= r.pairs;
+}
+
+function learningHtml() {
+  const ru = state.lang === "ru";
+  const s = state.learningEffects;
+  const r = state.pairedReport;
+  const loading = ru ? "Загрузка…" : "Loading…";
+  let live = s === undefined ? loading : (ru ? "Данные журнала недоступны" : "Decision log unavailable");
+  if (s && [s.games, s.decisions, s.available, s.applied, s.compared, s.changed, s.withoutExperience]
+    .every(n => Number.isSafeInteger(n) && n >= 0) && s.applied <= s.available
+    && s.changed <= s.compared && s.compared <= s.available && s.available + s.withoutExperience <= s.decisions) {
+    const unknown = s.decisions - s.withoutExperience - s.compared;
+    const effect = s.compared ? (ru ? `Опыт изменил решение · ${s.changed} из ${s.compared}`
+      : `Experience changed ${s.changed} of ${s.compared} compared moves`)
+      : (ru ? "Пока нет подтверждённых сравнений" : "No verified comparisons yet");
+    live = `<strong>${effect}</strong>
+      <p>${ru ? "Последние партии" : "Latest games"} · ${s.games} &nbsp; ${ru ? "Решения бота" : "Bot decisions"} · ${s.decisions}</p>
+      <p>${ru ? "Опыт доступен" : "Experience available"} · ${s.available} &nbsp; ${ru ? "Применено советов модели" : "Model lessons applied"} · ${s.applied}</p>
+      <p class="admin-empty">${ru ? "Без опыта" : "No experience"} · ${s.withoutExperience} &nbsp; ${ru ? "Без достоверного сравнения" : "Unverified"} · ${unknown}</p>`;
+  }
+  let pairs = r === undefined ? loading : (ru ? "Нет проверенного отчёта" : "No validated report available");
+  if (validPairedReport(r)) {
+    const mode = r.budget === "reduced" ? (ru ? "Сокращённая глубина поиска" : "Reduced search depth")
+      : (ru ? "Обычная глубина поиска" : "Production search depth");
+    const score = o => ru ? `побед ${o.wins} из ${r.pairs} · очки ${o.points}` : `wins ${o.wins}/${r.pairs} · points ${o.points}`;
+    pairs = `<strong>${ru ? "С опытом" : "With experience"} · ${score(r.withExperience)}</strong>
+      <p>${ru ? "Без опыта" : "Without experience"} · ${score(r.withoutExperience)}</p>
+      <p>${ru ? "Пары с разными ходами" : "Pairs with different moves"} · ${r.changedPairs}/${r.pairs}</p>
+      ${r.changedDecisions == null ? "" : `<p>${ru ? "Опыт изменил решение" : "Moves changed by experience"} · ${r.changedDecisions}/${r.decisions}</p>`}
+      <p>${ru ? "Победа только с опытом" : "Won only with experience"} · ${r.winsOnlyWith} · ${ru ? "только без него" : "only without"} · ${r.winsOnlyWithout}</p>
+      <p class="admin-empty">${ru ? "Одинаковые броски в паре. Соперник — сложный бот без опыта." : "Identical rolls in each pair against the hard bot without experience."} ${mode}.</p>
+      <p class="admin-empty">${fmtDate(r.generatedAt)} · ${escapeHtml(r.engineVersion)} · ${ru ? "советов" : "lessons"} ${r.experienceSize} · ${escapeHtml(r.fingerprint)}</p>
+      <p class="admin-empty">${ru ? "Версия стратегии" : "Policy ID"} · <code>${escapeHtml(r.policyId)}</code></p>`;
+  }
+  return `<div><h3>${ru ? "Сложный бот · длинные нарды" : "Hard bot · long backgammon"}</h3>${live}</div>
+    <div><h3>${ru ? "Контрольные пары · локальный тест" : "Paired games · local benchmark"}</h3>${pairs}</div>`;
+}
+
+// Keep optional metrics off the refresh critical path. Do not rescan large
+// game archives on the dashboard's five-second monitoring timer.
+function loadLearningEffects() {
+  const latest = state.trainingLibrary?.games?.[0]?.completed_at;
+  const admin = state.admin;
+  const update = (key, value) => {
+    if (state.admin !== admin || (key === "learningEffects" && state.lastLearningGame !== latest)) return;
+    state[key] = value;
+    const panel = app.querySelector("[data-learning]");
+    if (panel) panel.innerHTML = learningHtml();
+  };
+  if (state.pairedReport === undefined) {
+    state.pairedReport = null;
+    fetch("long-bot-paired-results.json", { cache: "no-cache" })
+      .then(resp => resp.ok ? resp.json() : null)
+      .then(report => update("pairedReport", report), () => update("pairedReport", null));
+  }
+  if (state.backend !== "supabase") {
+    if (state.learningEffects !== null) update("learningEffects", null);
+    return;
+  }
+  if (state.lastLearningGame === latest && Date.now() - state.learningCheckedAt < 60000) return;
+  state.lastLearningGame = latest;
+  state.learningCheckedAt = Date.now();
+  supabaseClient().then(client => client.rpc("admin_long_bot_learning_effects"))
+    .then(({ data, error }) => update("learningEffects", error ? null : data),
+      () => update("learningEffects", null));
+}
+
 function render() {
   app.innerHTML = state.admin ? dashboardView() : loginView();
+  if (state.admin && state.adminTab === "rooms") loadLearningEffects();
   window.NarduVerifyUI?.setGameContext(app.querySelector?.('.detail-room'), state.detail?.session?.game);
 }
 
@@ -2106,7 +2195,11 @@ document.addEventListener("click", async event => {
       await loadAdminThread();
       return;
     }
-    if (button.dataset.action === "refresh") await refresh();
+    if (button.dataset.action === "refresh") {
+      state.learningCheckedAt = 0;
+      state.pairedReport = undefined;
+      await refresh();
+    }
     if (button.dataset.action === "logout") {
       if (state.backend === "supabase") {
         const client = await supabaseClient();
@@ -2116,6 +2209,9 @@ document.addEventListener("click", async event => {
       }
       state.admin = null;
       state.detail = null;
+      state.learningEffects = undefined;
+      state.learningCheckedAt = 0;
+      state.pairedReport = undefined;
       render();
     }
     if (button.dataset.watch) {
