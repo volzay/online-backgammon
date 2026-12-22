@@ -703,8 +703,40 @@ html[data-board-style="wood"]:not([data-dark-checker="black"]) {
 .centered-room .layout .action-controls > button { height: 44px; border-radius: 11px; font-size: 14px; padding: 0 12px; }
 .centered-room .layout .action-controls .action-exit-focus { padding: 0; }
 .centered-room.board-focus .layout .action-controls button:not(.action-roll) { width: 44px; padding: 0; }
-.centered-room .layout .action-confirm { background: var(--room-link); color: var(--bg); justify-content: center; gap: 7px; }
-.centered-room.board-focus .action-confirm [data-i18n] { display: none; }
+/* Use the dice half of the grid, so bar width, rotation and fullscreen never
+   change the board geometry. The tray keeps the roll visible during review. */
+.game-room .board > .action-confirm {
+  position: absolute;
+  grid-area: 1 / 3 / -1 / 4;
+  inset: 0;
+  margin: auto;
+  z-index: 16;
+  width: max-content;
+  max-width: calc(100% - 12px);
+  height: clamp(44px, 5cqw, 50px);
+  padding: 0 clamp(9px, 1.8cqw, 18px);
+  justify-content: center;
+  gap: 6px;
+  border-radius: 12px;
+  background: var(--room-link);
+  color: var(--bg);
+  font-size: clamp(13px, 1.7cqw, 15px);
+  line-height: 1.15;
+  white-space: normal;
+  box-shadow: 0 3px 0 #09291e, 0 5px 12px #160c0555, inset 0 1px 0 #ffffff66;
+  touch-action: manipulation;
+}
+.game-room .board > .action-confirm[data-side="left"] { grid-column: 1 / 2; }
+.game-room .action-confirm:not([hidden]) ~ .board-dice-layer { visibility: hidden; }
+.game-room .center:has(.action-confirm:not([hidden])) .action-undo:enabled {
+  background: #eeb45b;
+  color: #271806;
+  border-color: #ffce80;
+  box-shadow: 0 0 0 2px #eeb45b44, inset 0 -2px 0 #673e1455;
+}
+@container (max-width: 410px) {
+  .game-room .board > .action-confirm svg { display: none; }
+}
 .centered-room .layout .action-roll:disabled { display: none; }
 .centered-room .layout .action-roll { background: #eeb45b; color: #271806; }
 .centered-room .layout .action-undo .kbd, .centered-room .action-main .dice-wait { display: none; }
@@ -755,6 +787,46 @@ html[data-board-style="wood"]:not([data-dark-checker="black"]) {
 .centered-room #network-panel .network-timer strong { font-size: 24px; }
 .centered-room #network-panel button { white-space: normal; font-size: 12px; height: auto; min-height: 44px; }
 
+/* Keep the middle of the bar in view while the invitation is on screen. */
+@media (max-width: 820px), (max-height: 800px) {
+  .centered-room .game-wait-panel {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+    margin: 0 0 4px;
+    padding: 10px;
+  }
+  .centered-room .game-wait-kicker, .centered-room .game-wait-invite-feedback:empty { display: none; }
+  .centered-room .game-wait-copy h2 { font-size: 18px; margin: 0 0 3px; }
+  .centered-room .game-wait-copy p { font-size: 12px; line-height: 1.3; }
+  .centered-room .game-wait-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+  .centered-room .game-wait-cell { min-height: 0; gap: 3px; padding: 6px 8px; }
+  .centered-room .game-wait-code { font-size: 16px !important; letter-spacing: .04em; }
+  .centered-room .game-wait-invite-link { min-width: 0; gap: 3px; }
+  .centered-room .game-wait-invite { gap: 4px; justify-content: center; }
+}
+@media (max-width: 820px) and (orientation: portrait) {
+  .centered-room [data-wait-password-row][hidden] + .game-wait-cell {
+    grid-column: 1 / -1;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+  }
+}
+@media (max-height: 650px) {
+  .centered-room .game-wait-panel:not([data-direct-game-invitation]) .game-wait-copy { display: none; }
+}
+@media (max-height: 800px) and (orientation: landscape) {
+  .centered-room .game-wait-panel { padding: 6px; }
+  .centered-room .game-wait-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .centered-room [data-wait-password-row][hidden] + .game-wait-cell { grid-column: span 2; }
+  .centered-room .game-wait-cell { min-width: 0; padding: 4px 6px; }
+  .centered-room .game-wait-cell strong { font-size: 12px; }
+  .centered-room .game-wait-invite-link { grid-column: 1 / 3; display: flex; align-items: center; }
+  .centered-room .game-wait-invite-link input { min-width: 0; }
+  .centered-room .game-wait-invite { grid-column: 3 / -1; flex-wrap: wrap; }
+  .centered-room .game-wait-invite-btn { white-space: normal; height: auto; min-height: 40px; padding: 4px 8px; }
+  .centered-room .game-wait-invite-feedback { min-width: 0; text-align: center; }
+}
 @media (max-width: 1030px), (max-height: 675px) {
   .centered-room .layout .player .meta, .centered-room .verify-long { display: none; }
   .centered-room .layout .player.dark { max-width: calc(100% - 315px); }
@@ -776,8 +848,8 @@ html[data-board-style="wood"]:not([data-dark-checker="black"]) {
   .centered-room .layout .action-main { gap: 6px; padding: 3px 4px 3px 10px; }
   .centered-room .layout .game-turn-status { font-size: 12px; gap: 7px; }
   .centered-room .layout .action-controls > button { justify-content: center; padding: 0 9px; font-size: 13px; }
-  .centered-room .layout .action-controls :is(.action-undo, .action-bear, .action-confirm) { width: 44px; padding: 0; }
-  .centered-room .layout .action-controls :is(.action-undo, .action-bear, .action-confirm) [data-i18n] { display: none; }
+  .centered-room .layout .action-controls :is(.action-undo, .action-bear) { width: 44px; padding: 0; }
+  .centered-room .layout .action-controls :is(.action-undo, .action-bear) [data-i18n] { display: none; }
   .centered-room .layout .action-controls { gap: 4px; }
   .centered-room .layout .action-tray .die { width: 26px; height: 26px; padding: 3px; border-radius: 6px; }
   .centered-room .layout .action-tray .dice-row { gap: 3px; }
@@ -875,17 +947,17 @@ html[data-board-style="wood"]:not([data-dark-checker="black"]) {
   .centered-room .layout .action-roll svg { display: none; }
   .centered-room .layout .action-controls .action-roll { min-width: 44px; font-size: 12px; }
   .centered-room .layout .action-main:has(.die:nth-child(4)) .game-turn-status-dot { display: none; }
-  .centered-room .layout .action-main:has(:is(.action-bear, .action-confirm):not([hidden])) .action-undo:disabled,
+  .centered-room .layout .action-main:has(.action-bear:not([hidden])) .action-undo:disabled,
   .centered-room .layout .action-main:has(.action-roll:enabled:not([hidden])) .action-undo:disabled { display: none; }
-  .centered-room .layout .action-main:has(.die:nth-child(4)):has(:is(.action-bear, .action-confirm):not([hidden])) .game-turn-status { font-size: 11px; }
-  .centered-room .layout .action-main:has(.die:nth-child(4)):has(:is(.action-bear, .action-confirm):not([hidden])) .die { width: 21px; height: 21px; padding: 2px; }
-  .centered-room .layout .action-main:has(.die:nth-child(4)):has(:is(.action-bear, .action-confirm):not([hidden])) .pip { width: 3px; height: 3px; }
+  .centered-room .layout .action-main:has(.die:nth-child(4)):has(.action-bear:not([hidden])) .game-turn-status { font-size: 11px; }
+  .centered-room .layout .action-main:has(.die:nth-child(4)):has(.action-bear:not([hidden])) .die { width: 21px; height: 21px; padding: 2px; }
+  .centered-room .layout .action-main:has(.die:nth-child(4)):has(.action-bear:not([hidden])) .pip { width: 3px; height: 3px; }
   .centered-room #network-panel { flex-wrap: wrap; gap: 5px; }
   .centered-room #network-panel button { width: 100%; }
 }
 @media (max-width: 410px) and (orientation: portrait) {
   /* Keep the prompt readable alongside four dice, exit, undo and bear off. */
-  .centered-room.board-focus .action-main:has(:is(.action-bear, .action-confirm):not([hidden])) .dice-row:has(.die:nth-child(4)) {
+  .centered-room.board-focus .action-main:has(.action-bear:not([hidden])) .dice-row:has(.die:nth-child(4)) {
     flex-wrap: wrap;
     width: 44px;
     gap: 2px;

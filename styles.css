@@ -2004,7 +2004,6 @@ body.board-focus .action-roll {
   padding: 8px 12px;
   white-space: normal;
 }
-body.board-focus .action-confirm,
 body.board-focus .action-undo {
   order: 2;
 }

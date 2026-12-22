@@ -810,7 +810,10 @@
     });
     if (isHost) params.set('host', '1');
     else params.set('guest', '1');
-    if (room.status === 'waiting' && isHost) params.set('waiting', '1');
+    if (room.status === 'waiting' && isHost) {
+      params.set('waiting', '1');
+      params.set('doublingCube', String(room.doublingCube === true));
+    }
     if (isHost && (invitation || pendingInvitationRoomCodes.has(room.code))) params.set('invitation', '1');
     NarduApp.safeStorageSet(ACTIVE_ROOM_KEY, JSON.stringify({ ...room, role: isHost ? 'host' : 'guest' }));
     if (isHost) NarduApp.safeStorageSet(CREATE_GAME_KEY, JSON.stringify(room));
@@ -1485,6 +1488,7 @@
       room: room.code,
       host: '1',
       waiting: '1',
+      doublingCube: String(room.doublingCube === true),
       color: 'white',
       opp: tt('opponent_waiting'),
       oppR: '0',

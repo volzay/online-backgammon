@@ -328,12 +328,6 @@
   text-decoration: none;
 }
 
-.practice-action {
-  min-height: 44px;
-  height: auto;
-  padding-block: 8px;
-}
-
 .practice-target {
   outline: 2px solid var(--accent);
   outline-offset: 3px;
@@ -443,7 +437,6 @@ body.practice-room .action-main {
   flex-wrap: wrap;
 }
 
-.practice-room .action-controls .practice-action,
 .practice-room .action-controls .action-undo {
   min-width: 0;
   max-width: 100%;

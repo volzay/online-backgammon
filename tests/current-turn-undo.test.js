@@ -27,7 +27,7 @@ function harness({ confirmTurn = false } = {}) {
   const math = Object.create(Math);
   math.random = () => { throw new Error('Undo must not generate any dice or random value'); };
   const undoButton = Object.assign(new EventTarget(), { disabled: true });
-  const confirmButton = Object.assign(new EventTarget(), { hidden: true });
+  const confirmButton = Object.assign(new EventTarget(), { hidden: true, dataset: {} });
   const preference = Object.assign(new EventTarget(), { checked: false });
   const controls = { 'undo-btn': undoButton, 'confirm-turn-btn': confirmButton, 'turn-confirmation': preference };
   const calls = { published: [] };
@@ -461,6 +461,20 @@ async function playChecker(h, move) {
   await new Promise(setImmediate); // let the checker animation and publication settle
 }
 
+test('confirmation follows the moving side on a shared board', async () => {
+  for (const color of ['white', 'dark']) {
+    const h = harness({ confirmTurn: true });
+    const state = enterTurn(h, position(h, { variant: 'long', color, rolled: [2, 4] }), 'hotseat');
+    for (const move of h.game.bestMoveSequences(state)[0]) await playChecker(h, move);
+    assert.equal(h.confirmButton.hidden, false);
+    assert.equal(h.confirmButton.dataset.side, color === 'white' ? 'right' : 'left');
+    assert.equal(h.undoButton.disabled, false);
+    h.undoButton.dispatchEvent(new Event('click'));
+    assert.equal(h.confirmButton.hidden, true);
+    assert.equal(h.confirmButton.disabled, true);
+  }
+});
+
 for (const mode of ['bot', 'remote']) for (const variant of ['long', 'short']) {
   test(`${variant} ${mode}: the lobby choice lets the player undo and replay before confirming once`, async () => {
     const h = harness({ confirmTurn: true });
@@ -480,6 +494,7 @@ for (const mode of ['bot', 'remote']) for (const variant of ['long', 'short']) {
     assert.equal(state.phase, 'move');
     assert.equal(state.dice.length, 0);
     assert.equal(h.confirmButton.hidden, false);
+    assert.equal(h.confirmButton.dataset.side, 'right', 'remote dark sees the board from its own side');
     assert.match(h.turnLabel.textContent, /подтверд/i);
     assert.ok(!h.confirmButton.disabled);
     assert.equal(h.undoButton.disabled, false);
@@ -488,8 +503,10 @@ for (const mode of ['bot', 'remote']) for (const variant of ['long', 'short']) {
     h.undoButton.dispatchEvent(new Event('click'));
     const replay = h.controller.getState();
     assert.deepEqual(clone(replay.dice), [moves[1].die]);
-    assert.ok(h.confirmButton.hidden || h.confirmButton.disabled);
+    assert.equal(h.confirmButton.hidden, true);
+    assert.equal(h.confirmButton.disabled, true);
     await playChecker(h, moves[1]);
+    assert.equal(h.confirmButton.hidden, false);
     assert.deepEqual(clone(replay.points), clone(state.points));
     assert.equal(replay.history.at(-1).fairDiceProof.request.id, 'issued-roll');
     h.confirmButton.dispatchEvent(new Event('click'));
@@ -577,7 +594,8 @@ test('reloading the final checker restores confirmation and undo only for its ow
   assert.equal(h.undoButton.disabled, false);
   h.undoButton.dispatchEvent(new Event('click'));
   assert.equal(h.controller.getState().dice.length, 1);
-  assert.ok(h.confirmButton.hidden || h.confirmButton.disabled);
+  assert.equal(h.confirmButton.hidden, true);
+  assert.equal(h.confirmButton.disabled, true);
 });
 
 for (const variant of ['short', 'long']) {
