@@ -744,18 +744,16 @@ body::before {
 }
 .bar-stack .stack {
   position: relative;
+  flex: none;
+  left: auto;
+  transform: none;
   width: var(--checker-size);
   min-height: calc(var(--checker-size) * 2.4);
+  /* Keep the point diameter. Only the gaps shrink to fit the stack's lane. */
+  --bar-step: clamp(0px, (100% - var(--checker-size)) / var(--bar-gaps, 1), 8px);
 }
-.bar-stack .chk {
-  position: absolute;
-  left: 50%;
-  transform: translateX(-50%);
-  width: var(--checker-size);
-  height: var(--checker-size);
-}
-.bar-stack.bar-top .chk { top: calc(var(--bar-index, 0) * 8px); }
-.bar-stack.bar-bottom .chk { bottom: calc(var(--bar-index, 0) * 8px); }
+.bar-stack.bar-top .chk { top: calc(var(--bar-index, 0) * var(--bar-step)); }
+.bar-stack.bar-bottom .chk { bottom: calc(var(--bar-index, 0) * var(--bar-step)); }
 .bar-stack.selected::before {
   content: "";
   position: absolute;
@@ -4443,12 +4441,9 @@ body.board-focus .game-turn-status {
 
 /* The cube has its own lane, separate from captured checker stacks. */
 .board.has-doubling-cube { --board-bar-width: 62px; grid-template-columns: 1fr var(--board-bar-width) 1fr; }
-.has-doubling-cube > .bar { padding: 18px 2px; }
-.has-doubling-cube .bar-stack { min-height: 0; height: 22%; }
+.has-doubling-cube > .bar { --bar-lane: 22%; padding: 18px 2px; }
+.has-doubling-cube .bar-stack { min-height: 0; height: var(--bar-lane); }
 .has-doubling-cube .bar-stack .stack { min-height: 0; height: 100%; }
-.has-doubling-cube .bar-stack .chk { width: min(var(--checker-size), 36px); height: min(var(--checker-size), 36px); }
-.has-doubling-cube .bar-top .chk { top: calc(var(--bar-index, 0) * var(--bar-step, 4px)); }
-.has-doubling-cube .bar-bottom .chk { bottom: calc(var(--bar-index, 0) * var(--bar-step, 4px)); }
 .doubling-cube { position: absolute; z-index: 5; top: var(--cube-position, 50%); left: 50%; transform: translate(-50%, -50%); width: 46px; height: 46px; padding: 0; border: 2px solid #806c45; border-radius: 9px; background: #fff3d4; color: #382a1a; font: 800 24px/1 system-ui; box-shadow: 0 3px 6px #0008, inset 0 1px 3px #fff; touch-action: manipulation; cursor: pointer; }
 .doubling-cube:disabled { opacity: 1; cursor: default; }
 .doubling-cube:enabled { outline: 2px solid var(--accent); outline-offset: 3px; }

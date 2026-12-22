@@ -126,6 +126,18 @@ test('every point on the live board has a recessed rim, including empty points',
   }
 });
 
+test('bar checkers use the same diameter as point checkers with or without the cube', () => {
+  const css = read('styles.css') + '\n' + read('room.css');
+  const checker = css.match(/^\.chk\s*\{([^}]+)\}/m)[1];
+  for (const axis of ['width', 'height']) {
+    assert.ok(checker.includes(axis + ': var(--checker-size)'));
+  }
+  // The bar may adjust stacking offsets, but must not cap the discs themselves.
+  for (const [, selector, body] of css.matchAll(/([^{}]*\.bar[\w-]*[^{}]*\s\.chk\s*)\{([^}]+)\}/g)) {
+    assert.doesNotMatch(body, /\b(?:width|height|--checker-size)\s*:/, selector.trim());
+  }
+});
+
 test('static checkers and landing animations leave opposing stacks separated', () => {
   const window = {};
   vm.runInNewContext(read('board-engine.js'), { window });
@@ -140,7 +152,7 @@ test('static checkers and landing animations leave opposing stacks separated', (
 
 test('dragged and bar checkers finish at the size and centre of the destination well', async () => {
   const diameter = 60, inset = 7.5;
-  for (const [bottom, size] of [[false, 36], [true, diameter * 1.06]]) {
+  for (const [bottom, size] of [[false, diameter], [true, diameter], [false, 36], [true, diameter * 1.06]]) {
     const movingChecker = {
       style: {}, classList: { add() {}, remove() {} }, remove() {},
       getBoundingClientRect: () => ({ left: 0, top: 0, width: size, height: size }),
