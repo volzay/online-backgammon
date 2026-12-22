@@ -7,6 +7,7 @@ import {
   createAnalysisBudget,
   experienceAdjustment,
   experienceDescriptor,
+  fenceLanes,
   normalizeExperiencePatterns,
 } from './analysis.ts';
 import {
@@ -29,6 +30,7 @@ import {
   lateEntryPressure,
   offCount,
   openingSupportProfile,
+  opponentFenceRun,
   opponentOf,
   opponentMoveBlockScore,
   opponentHeadFreedomMoveDelta,
@@ -266,6 +268,10 @@ export function createLongBotEngine(adapter, options = {}) {
           candidate => Number(candidate.features.outsideReduction) === maxEntry,
         )
         : strategicallyRanked;
+    // Keep a way to challenge the head rule, without reviving a discarded
+    // forced race or an unsafe tower. Evidence is compared after search.
+    const fencePlans = situation
+      ? findFencePlans(state, color, strategicallyEligible) : [];
     const headRemaining = headCheckers(state, color);
     const maxHeadRelease = Math.max(...strategicallyEligible.map(
       candidate => Number(candidate.features.headGain) || 0,
@@ -327,6 +333,10 @@ export function createLongBotEngine(adapter, options = {}) {
     if (situation) {
       tacticalPool = reserveNeutralHomeProgress(state, color, tacticalPool, strategicallyEligible,
         runtimeOptions.maxTacticalCandidates);
+      if (fencePlans.length) {
+        tacticalPool[0].features.fencePlanReservation = 1;
+        tacticalPool = uniqueCandidatePositions([tacticalPool[0], ...fencePlans, ...tacticalPool]);
+      }
     }
     const advancedTacticallyAdjusted = new Set();
     const applyAdvancedTacticalAdjustment = (candidate) => {
@@ -501,6 +511,9 @@ export function createLongBotEngine(adapter, options = {}) {
       coldRanked = prioritizeAdaptiveCounterplay(state, color, coldRanked, tacticalPool, situation);
     }
     if (situation) coldRanked = prioritizeNeutralHomeProgress(state, color, coldRanked);
+    if (situation && !opponentOff && !homeReady(state, color)) {
+      coldRanked = prioritizeFencePlans(state, color, coldRanked, fencePlans);
+    }
     annotateAvoidableProspectiveFenceInterruptions(state, color, coldRanked);
     annotateAvoidableProspectiveFenceAnchorMisses(state, color, coldRanked);
     const coldSelected = coldRanked[0];
@@ -529,6 +542,9 @@ export function createLongBotEngine(adapter, options = {}) {
         coldSelected, selectedExperiencePatterns, adapter, weights, situation);
       if (!exactLesson) applyTransferredBoardModelLesson(state, color, finalRanked, ranked,
         coldSelected, selectedExperiencePatterns, adapter, weights, situation);
+      finalRanked[0].features.experienceChangedDecision = Number(
+        candidatePositionKey(finalRanked[0]) !== candidatePositionKey(coldSelected),
+      );
     }
     finalRanked.forEach((candidate) => {
       candidate.features.analysisNodesUsed = budget.used;
@@ -667,6 +683,7 @@ function compareBoardModelPair(adapter, color, baseline, preferred, weights, sit
 
 export function preservesBoardModelDeepSafety(candidate, baseline) {
   if (!hasBoundedFourPlyTactical(candidate) || !hasBoundedFourPlyTactical(baseline)) return false;
+  if (candidate.tactical.fenceClosureWeight > baseline.tactical.fenceClosureWeight) return false;
   // Match the established route-continuity safety envelope. A short-term
   // equity improvement cannot buy a materially worse recovery or deep tail.
   return [
@@ -774,6 +791,7 @@ function hasCompleteModelTransferScreen(p) {
   const s = p.screening;
   return s?.schema === 'long-native-terminal-regression-screen-v1'
     && s.complete === true && s.accepted === true && s.comparison === 1
+    && s.sameFutureDice !== false
     && s.sampleCount === 1 && s.terminalOutcomeConfirmed === false
     && s.policyImplementationId === p.policyImplementationId
     && s.runtimeDigest === p.runtimeDigest && s.sourceFingerprint === p.sourceFingerprint;
@@ -806,72 +824,184 @@ export function boardModelDefensiveContext(lesson) {
   return lesson.defensiveContext === undefined || lesson.defensiveContext === context ? context : null;
 }
 
-function applyTransferredBoardModelLesson(state, color, ranked, eligible, baseline, patterns, adapter, weights, situation) {
-  if (!baseline || ranked[0] !== baseline || !situation) return;
-  const context = defensiveLearningContext(state, color);
-  // Old lessons predate defensiveContext. Recover it from their immutable
-  // source board instead of treating the missing field as universal scope.
-  const lessons = patterns.filter(validBoardModelLesson)
-    .filter(p => {
-      if (!hasCompleteModelTransferScreen(p)) return false;
-      const source = boardModelDefensiveContext(p);
-      if (source === context) return true;
-      // An old lesson may tolerate one neighboring opponent-approach bucket
-      // only while our rear army, start quarter, bridge, exit diversity and
-      // anchor status all match. Explicit new scopes remain exact.
-      return p.defensiveContext === undefined && source?.includes('a0')
-        && source.replace(/e[0-2]/, 'e') === context.replace(/e[0-2]/, 'e')
-        && Math.abs(Number(source.match(/e([0-2])/)[1]) - Number(context.match(/e([0-2])/)[1])) <= 1;
-    });
-  if (!lessons.length) return;
-  const baseDescriptor = baseline.experience;
-  if (patterns.some(p => p.creditVersion === 9 && p.contextKey === baseDescriptor?.contextKey)) return;
-  const baseFields = boardModelActionFields(baseDescriptor?.actionKey);
-  const contexts = lessons.map(lesson => {
-    const from = boardModelActionFields(lesson.actionKey), to = boardModelActionFields(lesson.preferredActionKey);
-    return { lesson, distance: boardModelContextDistance(baseDescriptor?.contextKey, lesson.contextKey),
-      contrasts: [...from].filter(([name, value]) => to.has(name) && to.get(name) !== value)
-        .map(([name, value]) => [name, value, to.get(name)]) };
-  }).filter(item => Number.isFinite(item.distance) && item.contrasts.length);
-  if (!contexts.length) return;
-  const proposals = [];
-  for (const candidate of eligible) {
-    if (candidate === baseline
-      || !isAdaptiveStructuralAlternative(state, color, candidate, baseline)
-      || Number(candidate.features.resultSafetyAfter || 0) < Number(baseline.features.resultSafetyAfter || 0)
-      || Number(candidate.features.missedKoksRescue || 0) > Number(baseline.features.missedKoksRescue || 0)) continue;
-    const descriptor = experienceDescriptor(state, color, candidate.features, candidate.tactical);
-    if (patterns.some(p => p.creditVersion === 9 && p.contextKey === descriptor.contextKey
-      && p.actionKey === descriptor.actionKey)) continue;
-    const fields = boardModelActionFields(descriptor.actionKey);
-    const support = contexts.map(item => ({ ...item, matches:item.contrasts.filter(([name, from, to]) =>
-      baseFields.get(name) === from && fields.get(name) === to).length }))
-      .filter(item => item.matches > 0)
-      .sort((a, b) => a.distance - b.distance || b.matches - a.matches
-        || b.lesson.utilityGain - a.lesson.utilityGain || a.lesson.aggregateId.localeCompare(b.lesson.aggregateId));
-    if (support.length) proposals.push({ candidate, descriptor, support });
+// Learn what the two plans change relative to one another. Point numbers
+// and the colour that played the example are deliberately not targets.
+function transferProfile(after, color) {
+  const enemy = opponentOf(color);
+  return {
+    run: blockingPrimeRun(after, color),
+    pressure: blockingPrimeScore(after, color),
+    blocked: opponentMoveBlockScore(after, color),
+    gates: headCheckers(after, enemy) ? pathFor(enemy).slice(1, 7)
+      .filter(p => colorAt(after, p) === color).length : 0,
+    start: startZoneCount(after, color),
+    gateway: escapeGatewayRisk(after, color),
+  };
+}
+
+export function transferGoals(base, proposed) {
+  const goals = [];
+  if (proposed.run >= 2 && proposed.pressure > base.pressure) {
+    if (proposed.run > base.run) goals.push('extend-prime');
+    if (proposed.blocked > base.blocked) goals.push('restrict-replies');
   }
-  proposals.sort((a, b) => a.support[0].distance - b.support[0].distance
-    || b.support[0].matches - a.support[0].matches
-    || b.support[0].lesson.utilityGain - a.support[0].lesson.utilityGain
-    || b.candidate.score - a.candidate.score);
-  const seen = new Set();
-  const position = c => JSON.stringify([Object.entries(c.after.points).sort(([a], [b]) => Number(a)-Number(b)), c.after.off]);
-  const selected = proposals.filter(item => {
-    const key = position(item.candidate);
-    if (seen.has(key)) return false;
-    seen.add(key); return true;
-  }).slice(0, 2).filter(item => {
-    if (!preservesBoardModelHeadEscape(state, color, item.candidate, baseline)) {
-      baseline.features.boardModelHeadEscapeVetoes = Number(baseline.features.boardModelHeadEscapeVetoes || 0) + 1;
-      return false;
+  if (proposed.gates > base.gates && proposed.blocked > base.blocked) goals.push('close-exit');
+  if (proposed.start < base.start && proposed.gateway < base.gateway) goals.push('escape-rear');
+  return goals;
+}
+
+// Reconstruct the *source* before comparing a screened example with another
+// position. A changed action label alone is insufficient to learn a goal.
+export function screenedPlanGoals(lesson, adapter, phase) {
+  const screen = lesson.screening;
+  if (screen?.sameFutureDice !== true || !Array.isArray(lesson.baselineMoves)
+    || lesson.baselineMoves.length !== lesson.preferredMoves.length
+    || !lesson.sourceFingerprint || !['head-development', 'route'].includes(phase)) return [];
+  try {
+    const [, color, stacks, , off, dice, rolled, first, head, moves] = JSON.parse(lesson.positionKey);
+    if (color !== screen.color || off.some(Boolean) || !Array.isArray(moves) || moves.length
+      || !Array.isArray(head) || head.length !== 2 || head.some(Boolean)
+      || !Array.isArray(first) || first.length !== 2 || !first.every(v => v === true)
+      || !Array.isArray(dice) || !Array.isArray(rolled) || dice.length !== rolled.length
+      || dice.length !== lesson.baselineMoves.length
+      || (dice.length === 2 ? dice[0] === dice[1] : dice.length !== 4 || !dice.every(d => d === dice[0]))
+      || dice.some((d, i) => !Number.isInteger(d) || d < 1 || d > 6 || d !== rolled[i])) return [];
+    const source = { variant:'long', phase:'move', turn:color, dice, rolled,
+      points:Object.fromEntries(stacks.map(([p, side, count]) => [p, { color:side, count }])),
+      firstMoveDone:{ white:true, dark:true }, headPlayedThisTurn:{ white:false, dark:false },
+      turnMoves:[], off:{ white:0, dark:0 }, bar:{ white:0, dark:0 } };
+    if ((phase === 'head-development') !== (headCheckers(source, color) > 0)
+      || outsideHomeCount(source, color) <= 4 || homeReady(source, opponentOf(color))) return [];
+    const profile = sequence => transferProfile(adapter.applySequence(source, sequence, color), color);
+    return transferGoals(profile(lesson.baselineMoves), profile(lesson.preferredMoves));
+  } catch {
+    return [];
+  }
+}
+
+// Keep the last-head anchor invariant. A nearby defence can contribute a
+// search idea only with independent corroboration, never an executable move.
+export function transferDistance(context, source) {
+  const parts = value => value?.match(/^cd1:r(\d)s(\d)b(\d)a(\d)e(\d)d(\d)$/)?.slice(1).map(Number);
+  const a = parts(context), b = parts(source);
+  if (!a || !b || a[3] !== b[3]) return Infinity;
+  const delta = a.map((v, i) => Math.abs(v - b[i]));
+  const distance = delta.reduce((sum, d) => sum + d, 0);
+  return Math.max(...delta) <= 1 && distance <= 2 ? distance : Infinity;
+}
+
+function transferExamples(patterns, descriptor, context, adapter, contact) {
+  const phase = descriptor.contextKey.split('|')[0];
+  const examples = [];
+  for (const lesson of patterns) {
+    if (!validBoardModelLesson(lesson) || !hasCompleteModelTransferScreen(lesson)
+      || lesson.contextKey.split('|')[0] !== phase) continue;
+    const source = boardModelDefensiveContext(lesson);
+    const distance = transferDistance(context, source);
+    if (!Number.isFinite(distance)) continue;
+    const near = boardModelContextDistance(descriptor.contextKey, lesson.contextKey);
+    const scoped = source === context || (lesson.defensiveContext === undefined
+      && source.includes('a0') && source.replace(/e[0-2]/, 'e') === context.replace(/e[0-2]/, 'e'));
+    const from = boardModelActionFields(lesson.actionKey), to = boardModelActionFields(lesson.preferredActionKey);
+    const contrasts = scoped && Number.isFinite(near)
+      ? [...from].filter(([name, value]) => to.has(name) && to.get(name) !== value)
+        .map(([name, value]) => [name, value, to.get(name)]) : [];
+    const goals = contact ? screenedPlanGoals(lesson, adapter, phase) : [];
+    if (!contrasts.length && !goals.length) continue;
+    examples.push({ lesson, contrasts, goals, distance, near });
+  }
+  return examples;
+}
+
+export function transferSupport(examples, goals, baseFields, fields) {
+  const support = [];
+  const voters = new Map();
+  for (const item of examples) {
+    const matches = item.contrasts.filter(([name, from, to]) =>
+      baseFields.get(name) === from && fields.get(name) === to).length;
+    const shared = item.goals.filter(goal => goals.includes(goal));
+    for (const goal of shared) {
+      if (!voters.has(goal)) voters.set(goal, new Set());
+      voters.get(goal).add(item.lesson.sourceFingerprint);
     }
-    if (!preservesContactDefense(state, color, item.candidate, baseline)) {
-      baseline.features.boardModelContactDefenseVetoes = Number(baseline.features.boardModelContactDefenseVetoes || 0) + 1;
-      return false;
-    }
+    if (matches || shared.length) support.push({ ...item, matches, shared });
+  }
+  // Two policies can review the same turn. They get just one vote. Only
+  // count support for the same goal, not unrelated aspects of a compound play.
+  const backed = support.map(s => ({ ...s, shared:s.shared.filter(goal =>
+    s.distance === 0 || voters.get(goal).size >= 2) })).filter(s => s.matches || s.shared.length);
+  backed.sort((a,b) => b.shared.length - a.shared.length || a.distance - b.distance
+    || b.matches - a.matches || a.near - b.near
+    || a.lesson.aggregateId.localeCompare(b.lesson.aggregateId));
+  const sources = new Set();
+  return backed.filter(item => {
+    const key = item.lesson.sourceFingerprint || item.lesson.positionKey;
+    if (sources.has(key)) return false;
+    sources.add(key);
     return true;
   });
+}
+
+export function preservesTransferredPlan(state, color, candidate, baseline, support) {
+  // The full move pool also contains plans discarded before tactical search.
+  // A lesson must not reopen an essential gate or delay an available entry.
+  if (opponentFenceRun(state, color) >= 5) {
+    if (candidate.features.outsideReduction < baseline.features.outsideReduction) return false;
+    if (criticalFenceGatewayPoints(state, color).some(point =>
+      colorAt(baseline.after, point) === color && colorAt(candidate.after, point) !== color)) return false;
+  }
+  // Two adjacent points may raise the heuristic without trapping anyone
+  // behind a meaningful blockade. For a generalised attack require a live
+  // target, using the same three-point threshold as the base evaluator.
+  return support.some(s => s.matches || s.shared.includes('close-exit') || s.shared.includes('escape-rear'))
+    || blockingPrimeTargetFraction(candidate.after, color) > 0;
+}
+
+function applyTransferredBoardModelLesson(state, color, ranked, eligible, baseline, patterns, adapter, weights, situation) {
+  if (!baseline || ranked[0] !== baseline || !situation || !patterns.length) return;
+  const baseDescriptor = baseline.experience;
+  if (patterns.some(p => p.creditVersion === 9 && p.contextKey === baseDescriptor?.contextKey)) return;
+  const contact = !state.turnMoves?.length && !state.headPlayedThisTurn?.[color]
+    && !homeReady(state, opponentOf(color)) && !offCount(state, color)
+    && !offCount(state, opponentOf(color)) && state.firstMoveDone?.[color] && state.firstMoveDone?.[opponentOf(color)];
+  const examples = transferExamples(patterns, baseDescriptor, defensiveLearningContext(state, color), adapter, contact);
+  if (!examples.length) return;
+  const baseFields = boardModelActionFields(baseDescriptor.actionKey);
+  const profile = examples.some(s => s.goals.length) ? transferProfile(baseline.after, color) : null;
+  const proposals = [];
+  for (const candidate of uniqueCandidatePositions([baseline, ...eligible]).slice(1)) {
+    const f = candidate.features, base = baseline.features;
+    if (!isAdaptiveStructuralAlternative(state, color, candidate, baseline)
+      || f.resultSafetyAfter < base.resultSafetyAfter || f.missedKoksRescue > base.missedKoksRescue
+      || f.offGain < base.offGain || f.avoidableHomeShuffleMoves > base.avoidableHomeShuffleMoves
+      || candidate.experienceAdjustment < 0) continue;
+    const descriptor = experienceDescriptor(state, color, f, candidate.tactical);
+    if (patterns.some(p => p.creditVersion === 9 && p.contextKey === descriptor.contextKey
+      && p.actionKey === descriptor.actionKey)) continue;
+    const goals = profile ? transferGoals(profile, transferProfile(candidate.after, color)) : [];
+    const support = transferSupport(examples, goals, baseFields, boardModelActionFields(descriptor.actionKey));
+    if (!support.length || !preservesTransferredPlan(state, color, candidate, baseline, support)) continue;
+    if (!preservesBoardModelHeadEscape(state, color, candidate, baseline)) {
+      baseline.features.boardModelHeadEscapeVetoes = Number(baseline.features.boardModelHeadEscapeVetoes || 0) + 1;
+      continue;
+    }
+    if (!preservesContactDefense(state, color, candidate, baseline)) {
+      baseline.features.boardModelContactDefenseVetoes = Number(baseline.features.boardModelContactDefenseVetoes || 0) + 1;
+      continue;
+    }
+    // Prefer promising evidence on this board, including a candidate that
+    // narrowly missed the original deep search. Keep the two-pair ceiling.
+    const tactical = candidate.tactical;
+    const gain = hasAdaptiveReplyEvidence(candidate) && hasAdaptiveReplyEvidence(baseline)
+      ? tactical.adaptiveUtility - baseline.tactical.adaptiveUtility
+      : f.positionEquityAfter - base.positionEquityAfter;
+    const direct = support.some(s => s.matches > 0);
+    if (!direct && gain < 0.025) continue;
+    proposals.push({ candidate, support, gain });
+  }
+  proposals.sort((a, b) => b.gain - a.gain || b.support.length - a.support.length
+    || b.support[0].matches - a.support[0].matches || b.candidate.score - a.candidate.score);
+  const selected = proposals.slice(0, 2);
   if (!selected.length) return;
   const utility = c => adaptiveReplyUtility(c.tactical, situation);
   const tailAllowance = 0.06 * situation.comebackPressure;
@@ -891,21 +1021,27 @@ function applyTransferredBoardModelLesson(state, color, ranked, eligible, baseli
       && item.evaluated.tactical.lowerTailEquity >= item.control.tactical.lowerTailEquity - tailAllowance)
     .sort((a,b) => utility(b.evaluated)-utility(a.evaluated));
   const best = improvements[0];
+  const diagnostics = (best?.candidate ?? baseline).features;
+  diagnostics.boardModelTransferProposals = proposals.length;
+  diagnostics.boardModelTransferCompared = selected.length;
+  diagnostics.boardModelLessonAnalysisNodesUsed = nodesUsed;
+  diagnostics.boardModelLessonAnalysisNodeBudget = selected.length * MODEL_LESSON_PAIR_NODE_BUDGET;
   if (!best) return;
   const preferred = best.candidate, source = best.support[0].lesson, tactic = best.evaluated.tactical;
   const control = best.control;
-  preferred.experience = best.descriptor;
   preferred.tactical = { ...tactic, evaluationSource:'live-learned-transfer-comparison-v1' };
+  preferred.experience = experienceDescriptor(state, color, preferred.features, preferred.tactical);
   preferred.features.boardModelLessonApplied = 1;
   preferred.features.boardModelLessonTransferred = 1;
   preferred.features.boardModelLessonUtilityGain = utility(best.evaluated)-utility(control);
-  preferred.features.boardModelLessonAnalysisNodesUsed = nodesUsed;
-  preferred.features.boardModelLessonAnalysisNodeBudget = selected.length * MODEL_LESSON_PAIR_NODE_BUDGET;
   preferred.boardModelLesson = { aggregateId:source.aggregateId, sourceRoom:source.sourceRoom,
     sourcePolicyImplementationId:source.policyImplementationId,
     supportingAggregateIds:best.support.slice(0,8).map(s => s.lesson.aggregateId),
     supportingSourceRooms:[...new Set(best.support.slice(0,8).map(s => s.lesson.sourceRoom))],
-    transferred:true, contextDistance:best.support[0].distance,
+    transferred:true, contextDistance:Number.isFinite(best.support[0].near) ? best.support[0].near : null,
+    defensiveDistance:best.support[0].distance,
+    transferGoals:[...new Set(best.support.flatMap(s => s.shared))],
+    independentSources:best.support.length,
     evaluationSource:'live-learned-transfer-comparison-v1', comparisonPlies:4,
     deepSafetyGuard:'bounded-recovery-continuation-v1',
     scoreSemantics:'heuristic-turn-equity-v1', terminalOutcomeConfirmed:false,
@@ -1242,8 +1378,11 @@ function advancedStrategyAdjustment(state, color, features, after = null, adapti
   const sustainabilityScale = primeRunAfter >= 4
     ? 0.16 + primeSustainabilityAfter * 0.84
     : 1;
+  // Give a developing block credit while it still has real targets.
+  const earlyPressure = adaptive && ownHead > 0 && opponentHead > 0
+    ? (primeRunAfter === 3 ? 0.8 : primeRunAfter === 2 ? 0.5 : 0.18) : 0.18;
   const constructivePressure = attackPressure
-    * (establishedPrime ? 1 : 0.18)
+    * (establishedPrime ? 1 : earlyPressure)
     * (safetyCompatible ? 1 : 0.12)
     * sustainabilityScale;
   const preservationPressure = attackPressure
@@ -1705,6 +1844,88 @@ function isSafeTransitionBearOffAlternative(state, color, candidate, selected) {
     && Number(candidate.tactical.worstImpact || 0)
       >= Number(selected.tactical.worstImpact || 0) - 15000000
     && continuationIsComparable;
+}
+
+// Reserve an attack against live opponents and a way to interrupt a
+// developing prime. A six with two holes is dangerous even before either
+// hole has been filled. Retaining a point inside it is a defensive move.
+function findFencePlans(state, color, candidates) {
+  const opponent = opponentOf(color);
+  if (candidates.length < 2 || homeReady(state, color)
+    || offCount(state, opponent) || homeReady(state, opponent)) return [];
+  const lanes = fenceLanes(state, color);
+  const opening = headCheckers(state, color) && headCheckers(state, opponent);
+  if (!opening && !lanes.some(lane => lane.occupied >= 4)) return [];
+  const best = candidates[0];
+  let attack, defense, attackValue = 0, defenseValue = 0;
+  for (const candidate of candidates) {
+    const f = candidate.features;
+    if (f.resultSafetyAfter < best.features.resultSafetyAfter
+      || f.maxRouteTowerAfter >= 7 || f.homeShuffleMoves > 0) continue;
+    const run = f.primeRunAfter;
+    if (opening && run >= 2 && (run > f.primeRunBefore || (run === 3 && f.primeRunBefore === 3))) {
+      const value = run * run + Math.min(1, Math.max(0, f.opponentMoveBlockGain) / 100);
+      if (value > attackValue) { attackValue = value; attack = candidate; }
+    }
+    let safety = 0;
+    for (const lane of lanes) {
+      if (lane.points.some(point => colorAt(candidate.after, point) === color)) {
+        safety += (lane.occupied === 5 ? 16 : lane.occupied === 4 ? 4 : 1)
+          * Math.min(6, lane.rear);
+      }
+    }
+    f.fencePlanCoverage = safety;
+    if (safety > defenseValue) { defenseValue = safety; defense = candidate; }
+  }
+  if (defense && candidates.every(c => (c.features.fencePlanCoverage ?? defenseValue) === defenseValue)) defense = null;
+  if (attack) attack.features.fencePlanAttack = 1;
+  if (defense) defense.features.fencePlanDefense = 1;
+  const plans = [...new Set([defense, attack].filter(Boolean))];
+  plans.forEach(c => { c.features.fencePlanReservation = 1; });
+  return plans;
+}
+
+function prioritizeFencePlans(state, color, ranked, plans) {
+  const selected = ranked[0], base = selected?.tactical;
+  if (!base?.distributionComplete || selected.after.winner) return ranked;
+  // Once a head is clear, the length of a weak row alone must not
+  // override advancing a straggler. Concrete threats still count.
+  const opening = headCheckers(state, color) > 0 && headCheckers(state, opponentOf(color)) > 0;
+  // Prefer a concrete reduction in legal closures. Look one further opponent
+  // turn ahead only with comparable recovery evidence and a sound lower tail.
+  const safe = [...new Set([...ranked, ...plans])].filter(c => {
+    const t = c.tactical;
+    return c !== selected && t?.distributionComplete && t.plies === base.plies
+      && (ranked.includes(c) || isAdaptiveStructuralAlternative(state, color, c, selected)
+        || t.fenceClosureWeight < base.fenceClosureWeight)
+      && c.features.resultSafetyAfter >= selected.features.resultSafetyAfter
+      && c.features.missedKoksRescue <= selected.features.missedKoksRescue
+      && t.expectedEquity >= base.expectedEquity - 0.015
+      && t.lowerTailEquity >= base.lowerTailEquity - 0.025
+      && t.fenceClosureWeight <= base.fenceClosureWeight;
+  });
+  const value = c => {
+    const t = c.tactical;
+    const prevented = base.fenceClosureWeight - t.fenceClosureWeight;
+    const future = (base.continuationFenceWeight || 0) - (t.continuationFenceWeight || 0);
+    const built = base.fenceBuildWeight - t.fenceBuildWeight;
+    const run = c.features.primeRunAfter - selected.features.primeRunAfter;
+    const gain = t.expectedEquity - base.expectedEquity;
+    // A one-outcome difference alone is too small to overrule the escape
+    // policy. Require both adverse tails and the mean to favour the block.
+    if (prevented > 0 && gain >= 0.025 && future >= 0 && built >= 0
+      && t.lowerTailEquity >= base.lowerTailEquity
+      && t.recoveryTailRisk >= base.recoveryTailRisk
+      && t.continuationTailRisk >= base.continuationTailRisk) return 1 + prevented / 36 + gain;
+    if (prevented >= 2 && !isDeepFenceSafetyRegression(c, selected)) return 1 + prevented / 36;
+    if (gain < 0.025 || future < -2 || built < -2 || isDeepFenceSafetyRegression(c, selected)) return 0;
+    if (prevented > 0 || future >= 4 || built >= 4 || (opening && run > 0 && c.features.primeRunAfter >= 3)
+      || (c.features.fencePlanCoverage > selected.features.fencePlanCoverage)) return gain;
+    return 0;
+  };
+  const alternative = safe.sort((a, b) => value(b) - value(a))[0];
+  return alternative && value(alternative) > 0
+    ? promoteCandidate(ranked, alternative, 'fencePlanPriorityAdjustment') : ranked;
 }
 
 function criticalFenceGatewayPoints(state, color) {

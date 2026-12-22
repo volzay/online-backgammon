@@ -34,6 +34,7 @@ const {
   METRIC_REUSE_NATIVE_CACHE_POLICY,
   RACE_BALANCE_NATIVE_CACHE_POLICY,
   RACE_BALANCE_SAFETY_NATIVE_CACHE_POLICY,
+  FENCE_ATTACK_NATIVE_CACHE_POLICY,
   AUDITED_NATIVE_CACHE_POLICIES,
   DEFAULT_ROLLOUT_LIMITS,
   NATIVE_CACHE_VERSION,
@@ -99,9 +100,9 @@ test('mandatory-reply identity enables a separately pinned cache without calling
   const native = loadRuntime();
   const cache = createNativeColdCohortCache(native, limits());
   assert.equal(cache.observation().enabled, true, cache.observation().bypassReason);
-  assert.equal(native.engine.policyImplementationId, RACE_BALANCE_SAFETY_NATIVE_CACHE_POLICY.policyImplementationId);
-  assert.equal(native.gameBytesDigest, RACE_BALANCE_SAFETY_NATIVE_CACHE_POLICY.gameBytesDigest);
-  assert.equal(native.runtimeBytesDigest, RACE_BALANCE_SAFETY_NATIVE_CACHE_POLICY.runtimeBytesDigest);
+  assert.equal(native.engine.policyImplementationId, FENCE_ATTACK_NATIVE_CACHE_POLICY.policyImplementationId);
+  assert.equal(native.gameBytesDigest, FENCE_ATTACK_NATIVE_CACHE_POLICY.gameBytesDigest);
+  assert.equal(native.runtimeBytesDigest, FENCE_ATTACK_NATIVE_CACHE_POLICY.runtimeBytesDigest);
   assert.deepEqual(AUDITED_NATIVE_CACHE_POLICIES, [
     AUDITED_NATIVE_CACHE_POLICY,
     HISTORY_FREE_NATIVE_CACHE_POLICY,
@@ -131,6 +132,7 @@ test('mandatory-reply identity enables a separately pinned cache without calling
   METRIC_REUSE_NATIVE_CACHE_POLICY,
   RACE_BALANCE_NATIVE_CACHE_POLICY,
   RACE_BALANCE_SAFETY_NATIVE_CACHE_POLICY,
+  FENCE_ATTACK_NATIVE_CACHE_POLICY,
   ]);
   assert.equal(Object.isFrozen(AUDITED_NATIVE_CACHE_POLICIES), true);
 });

@@ -49,6 +49,11 @@ test('model compatibility preserves old provenance without allowing old terminal
  const legalReplies='9417fd02f1f6957e878c0376aa00dbf91d2c6e3065269d27a3b2846b52e3ff13';
  assert.equal(engine.acceptsBoardModelPolicyImplementationId(legalReplies),true);
  assert.equal(engine.acceptsLearningPolicyImplementationId(legalReplies),false);
+ const raceSafety='1dbe3f84b75dce57245c658c81e86775aa27666c473710692ffcd1c10906c1ca';
+ assert.equal(engine.acceptsBoardModelPolicyImplementationId(raceSafety),true);
+ assert.equal(engine.acceptsLearningPolicyImplementationId(raceSafety),false);
+ assert.equal(engine.boardModelCompatibility.raceBalanceSafetyBundleSha256,
+   '8254ce72f3552238d1a7c88824882d11dbeee482b9a607d1b8bcfb33ff1f535f');
  assert.equal(engine.boardModelCompatibility.terminalEvidenceAlias,false);
  engine.setExperience([{...f.lessons[0],policyImplementationId:'0'.repeat(64)}],'server');assert.equal(engine.experienceSize(),0);
 });

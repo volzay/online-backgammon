@@ -92,6 +92,7 @@ const STATIC_FILES = [
   "sound.js",
   "rating.js",
   "admin-room-data.js",
+  "long-bot-paired-results.json",
   "homegate.js",
   "vendor/wildbg/wildbg_wasm_browser.js",
   "vendor/wildbg/wildbg_wasm_bg.wasm",
@@ -105,6 +106,17 @@ function copyFile(file) {
   if (!fs.existsSync(source)) return;
   const target = path.join(DIST, file);
   fs.mkdirSync(path.dirname(target), { recursive: true });
+  if (file === "long-bot-paired-results.json") {
+    // The local experiment may predate the current strategy. Only ship the
+    // aggregate result, never the source journals or per-game details.
+    const report = JSON.parse(fs.readFileSync(source, "utf8"));
+    if (report.policyId !== verifiedPolicy.policyImplementationId) return;
+    const fields = ["version", "engineVersion", "policyId", "experienceSize", "fingerprint", "opponent",
+      "budget", "seed", "seeds", "pairsPerSeed", "pairs", "withExperience", "withoutExperience", "wins", "points", "winsOnlyWith",
+      "opponentPoints", "winsOnlyWithout", "changedPairs", "decisions", "changedDecisions", "generatedAt"];
+    fs.writeFileSync(target, JSON.stringify(report, fields, 2) + "\n");
+    return;
+  }
   fs.copyFileSync(source, target);
 }
 
@@ -142,7 +154,7 @@ function writeRuntimeConfig() {
 buildLongBotEngine();
 // Never publish a performance-only rules change that drops existing lessons.
 // This preserves actual source identity and checks the explicit learning alias.
-verifyLongBotLearningCompatibility();
+const verifiedPolicy = verifyLongBotLearningCompatibility();
 buildShortBotEngine();
 buildFairDiceCrypto();
 buildLongNeuralV2PublicModel();

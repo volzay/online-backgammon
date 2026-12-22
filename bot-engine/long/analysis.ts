@@ -11,6 +11,7 @@ import {
   opponentFenceRun,
   opponentTrapRisk,
   outsideHomeCount,
+  pathFor,
   pipsFor,
   primeCrunchRisk,
   prospectiveFenceExtensionRisk,
@@ -139,6 +140,77 @@ function weightedLowerTailMean(outcomes, targetWeight = DICE_TAIL_WEIGHT) {
   return used ? total / used : 0;
 }
 
+// A lane exists only in front of actual runners. Keep gaps inside a six-point
+// window, including separated pairs like XX_X_X. Do not join the ends of a path.
+export function fenceLanes(state, defender, minimum = 3) {
+  const path = pathFor(defender);
+  const attacker = opponentOf(defender);
+  const points = state.points || {};
+  const lanes = [];
+  let rear = 0;
+  for (let i = 1; i <= path.length - 6; i += 1) {
+    const stack = points[path[i - 1]];
+    if (stack?.color === defender) rear += stack.count;
+    if (!rear) continue;
+    let occupied = 0, held = 0;
+    for (let j = i; j < i + 6; j += 1) {
+      const owner = points[path[j]]?.color;
+      if (owner === attacker) occupied++;
+      if (owner === defender) held++;
+    }
+    if (occupied >= minimum && occupied < 6 && held <= 1) {
+      lanes.push({ points: path.slice(i, i + 6), rear, occupied, held });
+    }
+  }
+  return lanes;
+}
+
+// Ordinary replies need at most two empty points. For doubles each newly
+// occupied point needs a distinct checker, so the sum of shortest distances
+// in steps of the die is a lower bound. Only expand the full legal tree if
+// the bounded search might have missed an immediate six-point blockade.
+function possibleFenceClosure(state, attacker, lanes) {
+  const { dice, points } = state;
+  const path = pathFor(attacker);
+  return lanes.some(lane => {
+    if (6 - lane.occupied > dice.length) return false;
+    if (dice.length === 2) return true;
+    let remaining = dice.length;
+    for (const point of lane.points) {
+      if (points[point]) continue;
+      const end = path.indexOf(point);
+      let n = 1;
+      while (n <= remaining && points[path[end - n * dice[0]]]?.color !== attacker) n++;
+      remaining -= n;
+      if (remaining < 0) return false;
+    }
+    return true;
+  });
+}
+
+// Inspect complete legal moves before reducing the replies to evaluation
+// samples. A checker that leaves its source can break the same fence it joins.
+// Each roll contributes at most once, even with multiple paths to closure.
+export function fenceReplyLevel(state, attacker, lanes, replies) {
+  if (!lanes.length || !replies.length) return 0;
+  const counts = new Int8Array(25);
+  for (const [point, stack] of Object.entries(state.points)) {
+    if (stack.color === attacker) counts[point] = stack.count;
+  }
+  let best = 0;
+  for (const moves of replies) {
+    for (const m of moves) { counts[m.from]--; if (m.to) counts[m.to]++; }
+    for (const lane of lanes) {
+      let n = 0;
+      for (const p of lane.points) if (counts[p] > 0) n++;
+      if (n === 6) return 6;
+      if (n > lane.occupied) best = Math.max(best, n);
+    }
+    for (const m of moves) { counts[m.from]++; if (m.to) counts[m.to]--; }
+  }
+  return best;
+}
+
 export function analyzeOpponentReplies(
   adapter,
   color,
@@ -188,6 +260,9 @@ export function analyzeOpponentReplies(
   const accumulators = tacticalCandidates.map(candidate => ({
     candidate,
     mandatoryLegalReplies,
+    openLanes: situation ? fenceLanes(candidate.after, color, 2).filter(lane => !lane.held) : [],
+    closureWeight: 0,
+    buildWeight: 0,
     fenceReplyCoverage: mandatoryLegalReplies && hasFenceReplyThreat(candidate.after, color),
     expandedReplyCoverage: primeCrunchRisk(candidate.after, color) >= 0.45
       || (mandatoryLegalReplies && hasFenceReplyThreat(candidate.after, color)),
@@ -225,11 +300,18 @@ export function analyzeOpponentReplies(
       const expandedDouble = expandDoubles
         && roll.dice.length === 2
         && roll.dice[0] === roll.dice[1];
-      const legalReplies = adapter.legalSequences(replyState, opponent, {
-        limit: accumulator.expandedReplyCoverage
-          ? (expandedDouble ? 24 : 0)
-          : (expandDoubles ? 18 : 0),
-      });
+      const limit = accumulator.expandedReplyCoverage
+        ? (expandedDouble ? 24 : 0)
+        : (expandDoubles ? 18 : 0);
+      const legalReplies = adapter.legalSequences(replyState, opponent, { limit });
+      const lanes = accumulator.openLanes;
+      let level = fenceReplyLevel(replyState, opponent, lanes, legalReplies);
+      if (limit && level < 6 && lanes.length && possibleFenceClosure(replyState, opponent, lanes)) {
+        level = fenceReplyLevel(replyState, opponent, lanes,
+          adapter.legalSequences(replyState, opponent, { limit: 0 }));
+      }
+      if (level === 6) accumulator.closureWeight += roll.weight;
+      if (level >= 5) accumulator.buildWeight += roll.weight;
       const replySequences = sampledSequenceResults(
         adapter,
         replyState,
@@ -349,6 +431,8 @@ export function analyzeOpponentReplies(
       const outcomes = accumulator.equityOutcomes;
       Object.assign(accumulator.candidate.tactical, {
         decisionModel: situation.model,
+        fenceClosureWeight: accumulator.closureWeight,
+        fenceBuildWeight: accumulator.buildWeight,
         selfEvaluation: evaluateState(accumulator.candidate.after, color, weights, mandatoryLegalReplies),
         opponentEvaluation: evaluateState(accumulator.candidate.after, opponent, weights, mandatoryLegalReplies),
         expectedSelfEvaluation: accumulator.selfEvaluation / accumulator.weight,
@@ -411,6 +495,7 @@ function propagateEquivalentPositionAnalysis(candidates, accumulators) {
   const analyzedByPosition = new Map();
   const reservationsByPosition = new Map();
   const reservationKeys = [
+    'fencePlanReservation',
     'structuralIntegrityTacticalReservation',
     'homeEntryTacticalReservation',
     'routeContinuityTacticalReservation',
@@ -638,6 +723,7 @@ export function selectDeepCandidates(rankedCandidates) {
 function tacticalReservationPriority(candidate) {
   const features = candidate?.features || {};
   if (Number(features.structuralIntegrityTacticalReservation || 0) > 0) return 0;
+  if (features.fencePlanReservation) return 0.5;
   if (Number(features.homeEntryTacticalReservation || 0) > 0) return 1;
   if (Number(features.primeSustainabilityTacticalReservation || 0) > 0) return 1.5;
   if (Number(features.counterplayTacticalReservation || 0) > 0) return 1.75;
@@ -650,7 +736,8 @@ function tacticalReservationPriority(candidate) {
 
 function hasTacticalReservation(candidate) {
   const features = candidate?.features || {};
-  return Number(features.structuralIntegrityTacticalReservation || 0) > 0
+  return Boolean(features.fencePlanReservation)
+    || Number(features.structuralIntegrityTacticalReservation || 0) > 0
     || Number(features.homeEntryTacticalReservation || 0) > 0
     || Number(features.routeContinuityTacticalReservation || 0) > 0
     || Number(features.startZoneEscapeTacticalReservation || 0) > 0
@@ -741,10 +828,13 @@ function analyzeContinuationReplies(
     let rolls = 0;
     const impactOutcomes = [];
     let coverageComplete = true;
+    let continuationClosureWeight = 0;
+    const replyLanes = continuationFrontiers.map(frontier => accumulator.mandatoryLegalReplies
+      ? fenceLanes(frontier.state, color).filter(lane => !lane.held) : []);
 
     for (const roll of CANONICAL_DICE_OUTCOMES) {
       const frontierImpacts = [];
-      for (const frontier of continuationFrontiers) {
+      for (const [frontierIndex, frontier] of continuationFrontiers.entries()) {
         if (!consumeAnalysisNode(budget)) {
           coverageComplete = false;
           break;
@@ -762,6 +852,10 @@ function analyzeContinuationReplies(
         const legalReplies = adapter.legalSequences(replyState, opponent, {
           limit: reserveFenceReply ? (expandedDouble ? 24 : 0) : expandDoubles ? 4 : 0,
         });
+        const lanes = replyLanes[frontierIndex];
+        if (fenceReplyLevel(replyState, opponent, lanes, legalReplies) === 6) {
+          continuationClosureWeight += roll.weight * frontier.proxyWeight;
+        }
         const replies = sampledSequenceResults(
           adapter,
           replyState,
@@ -801,6 +895,10 @@ function analyzeContinuationReplies(
     accumulator.candidate.score += continuationAdjustment;
     Object.assign(accumulator.candidate.tactical, {
       continuationExpected,
+      // Conditional on the modelled recovery frontiers, not a game win rate.
+      ...(accumulator.mandatoryLegalReplies ? {
+        continuationFenceWeight: continuationClosureWeight / CANONICAL_DICE_WEIGHT,
+      } : {}),
       continuationWorst: worstImpact,
       continuationTailRisk,
       continuationTailWeight: DICE_TAIL_WEIGHT,

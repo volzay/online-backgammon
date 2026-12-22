@@ -301,14 +301,14 @@ test("production entry points cache-bust every current bot dependency", () => {
   const settings = fs.readFileSync(path.join(ROOT, "settings.html"), "utf8");
   const homegate = fs.readFileSync(path.join(ROOT, "homegate.html"), "utf8");
   const version = "20260916-long-bot-v35-v37";
-  const botRuntimeVersion = "20261125-legal-replies-v1";
+  const botRuntimeVersion = "20261222-fence-attack-70cabec1";
 
   assert.match(room, new RegExp(`long-bot-engine\\.js\\?v=${botRuntimeVersion}`));
   assert.match(room, new RegExp(`strong-bot\\.js\\?v=${botRuntimeVersion}`));
   assert.match(room, new RegExp(`long-bot-worker-client\\.js\\?v=${botRuntimeVersion}`));
   assert.match(room, new RegExp(`rooms-client\\.js\\?v=${botRuntimeVersion}`));
   assert.match(room, new RegExp(`supabase-client\\.js\\?v=${version}`));
-  assert.match(room, /game-controller\.js\?v=20261117-long-move-hint"/);
+  assert.match(room, new RegExp("game-controller\\.js\\?v=" + botRuntimeVersion));
   const neuralVersion = "20260920-neuro-teacher-gate-v1";
   assert.match(room, new RegExp(`lib/long-bot-neural\\.js\\?v=${neuralVersion}`));
   assert.match(room, new RegExp(`lib/long-bot-neural-v2\\.js\\?v=${neuralVersion}`));
