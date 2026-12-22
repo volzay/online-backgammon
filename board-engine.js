@@ -1174,7 +1174,7 @@ window.NarduBoardEngine = (function () {
     const targetRect = targetPoint?.getBoundingClientRect();
     if (!targetRect) return null;
 
-    // A dragged checker is enlarged and one on the bar can be smaller.
+    // A dragged checker may be enlarged relative to its landing slot.
     // Aim its centre at the final stack slot and scale around that centre.
     const measure = document.getElementById('checker-measure')?.getBoundingClientRect?.();
     const diameter = measure?.width || opts.source.width;

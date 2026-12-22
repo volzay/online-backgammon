@@ -423,6 +423,7 @@ html[data-board-style="wood"]:not([data-dark-checker="black"]) {
   }
 }
 .centered-room #board .bar {
+  padding-block: var(--checker-seat-inset);
   background: var(--rail-mid);
   border: 0;
   box-shadow: 0 0 0 1px var(--rail-shadow);
@@ -453,6 +454,9 @@ html[data-board-style="wood"]:not([data-dark-checker="black"]) {
 .centered-room #board .bar:has(.bar-top .chk)::before,
 .centered-room #board .bar:has(.bar-bottom .chk)::after { display: none; }
 .centered-room .layout .doubling-cube {
+  /* Keep an owned cube clear of either full stack, even on a short board. */
+  --clearance: min(50%, var(--bar-lane) + var(--checker-seat-inset) + var(--board-bar-width) / 2 + 3px);
+  top: clamp(var(--clearance), var(--cube-position, 50%), 100% - var(--clearance));
   width: calc(100% - 5px);
   height: auto;
   aspect-ratio: 1;
@@ -526,17 +530,8 @@ html[data-board-style="wood"]:not([data-dark-checker="black"]) {
   width: var(--checker-size);
   height: var(--checker-seat-inset);
 }
-/* The bar centers its stack with flex, independently of the point width. */
-.centered-room .bar-stack .stack { left: auto; transform: none; }
-.centered-room #board:not(.has-doubling-cube) > .bar { padding-block: min(4cqw, 48px); }
 .centered-room #board:not(.has-doubling-cube) .bar-stack { min-height: 0; height: 40%; }
 .centered-room #board:not(.has-doubling-cube) .bar-stack .stack { min-height: 0; height: 100%; }
-.centered-room #board:not(.has-doubling-cube) .bar-stack .chk {
-  width: min(var(--checker-size), var(--board-bar-width) - 2px);
-  height: min(var(--checker-size), var(--board-bar-width) - 2px);
-}
-.centered-room .bar-stack.bar-top .chk { top: calc(var(--bar-index) * var(--bar-step)); }
-.centered-room .bar-stack.bar-bottom .chk { bottom: calc(var(--bar-index) * var(--bar-step)); }
 .centered-room .layout .player {
   display: flex;
   align-items: center;
@@ -981,12 +976,6 @@ html[data-board-style="wood"]:not([data-dark-checker="black"]) {
   .centered-room.board-focus .layout .action-main { margin-top: 0; padding-block: 0; border: 0; }
   .centered-room .layout .action-controls > button { flex-shrink: 0; }
   .centered-room .layout .action-main:has(.action-roll:enabled:not([hidden])) .action-undo:disabled { display: none; }
-  .centered-room #board.has-doubling-cube > .bar { padding-block: 3px; }
-  .centered-room #board.has-doubling-cube .doubling-cube {
-    /* Leave the entire 22% stack lane free when the cube has an owner. */
-    --clearance: min(50%, 22% + var(--board-bar-width) / 2 + 6px);
-    top: clamp(var(--clearance), var(--cube-position, 50%), 100% - var(--clearance));
-  }
   .centered-room .layout .bear-track .bear-stack {
     --off-size: 28px;
     grid-template-rows: none;

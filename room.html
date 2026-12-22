@@ -770,11 +770,11 @@ function fullBoardRender({ selectionOnly = false } = {}) {
   renderQuad('q-tr', shortDarkView ? SHORT_TR_DARK_VIEW : (darkView ? TR_DARK_VIEW : TR), false, geometry);
   renderQuad('q-bl', shortDarkView ? SHORT_BL_DARK_VIEW : (darkView ? BL_DARK_VIEW : BL), true, geometry);
   renderQuad('q-br', shortDarkView ? SHORT_BR_DARK_VIEW : (darkView ? BR_DARK_VIEW : BR), true, geometry);
-  renderBar(geometry);
+  renderBar();
   renderBearOff();
 }
 
-function renderBar(geometry) {
+function renderBar() {
   const bar = document.querySelector('#board > .bar');
   if (!bar) return;
   bar.querySelectorAll('.bar-stack').forEach(stack => stack.remove());
@@ -785,11 +785,7 @@ function renderBar(geometry) {
     const holder = document.createElement('div');
     holder.className = `bar-stack ${color} ${entries.indexOf(color) ? 'bar-bottom' : 'bar-top'}`;
     holder.dataset.point = point;
-    const cube = window.NarduCube?.uses(state);
-    // On a short landscape board the checkers are smaller than the bar.
-    const diameter = Math.min(geometry.checker, cube ? 36 : bar.clientWidth);
-    const available = bar.clientHeight * (cube ? .22 : .32) - diameter;
-    holder.style.setProperty('--bar-step', `${Math.min(8, Math.max(0, available / Math.max(1, count - 1)))}px`);
+    holder.style.setProperty('--bar-gaps', Math.max(1, count - 1));
     if (state.selected === point) holder.classList.add('selected');
 
     const stack = document.createElement('div');
