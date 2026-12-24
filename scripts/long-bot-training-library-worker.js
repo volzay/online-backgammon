@@ -18,16 +18,37 @@ function identity({production=false}={}){
  }
  return {runtimeDigest:h.digest('hex'),policyImplementationId:C.policyImplementationId()};
 }
+async function reviewClaim(s,id,store,analysisStore){
+ const checked=L.verifyTurn(s.turn);
+ if(checked.positionHash!==s.turn.positionHash)throw Error('Stored position identity changed');
+ if(s.classificationStatus==='partial'){
+  // Individual positions have no verified continuation. Validate only, no teacher receipt.
+  return {status:'history-only',turnIndex:s.cursor,positionHash:checked.positionHash};
+ }
+ if(s.classification.historyVerified!==true||!s.replayTape)throw Error('Verified continuation missing');
+ const source={trainingGameId:s.gameId,roomCode:s.roomCode,fingerprint:s.fingerprint,
+  archiveId:s.classification.sourceArchiveId,sourcePolicyImplementationId:s.sourcePolicyImplementationId};
+ let screen;
+ const review=await T.reviewTurn({...s.turn,...checked},source,s.cursor,id,{
+  maxRootPositions:256,maxElapsedMs:160000,analysisStore,resumeScreen:s.resumePhase==='terminal-screen',
+  screenLesson:async request=>S.runScreen({...request,tape:s.replayTape,store,
+   onResume:progress=>{screen=progress;}})});
+ if(screen)review.screenProgress=screen;
+ review.sourceClassificationRuntime=s.classification.reusedClassificationRuntime||id.runtimeDigest;
+ review.sourceTurnIndex=s.turn.sourceTurnIndex;review.actor=s.turn.actor;review.positionHash=s.turn.positionHash;
+ return review;
+}
 async function runOnce({mode='review',maxSources=1}={}){
  const id=identity({production:true}),owner=randomUUID();
  const rpc=(name,args)=>C.supabaseRpc(process.env.SUPABASE_URL,process.env.SUPABASE_SERVICE_ROLE_KEY,name,args);
- const report={version:VERSION,...id,classified:0,reviewed:0,lessons:0,deferred:0};
+ const report={version:VERSION,...id,classified:0,reviewed:0,lessons:0,deferred:0,historyOnly:0,resumed:0};
  const started=Date.now();
  const stateDirectory=process.env.STATE_DIRECTORY;
  if(!stateDirectory||stateDirectory.includes(':'))throw Error('Single private library state directory required');
  const fence=require('./long-bot-production-fence').assertProductionFence({
   journalDirectory:path.join(stateDirectory,'terminal-journal'),applicationDirectory:ROOT});
  const store=S.privateStore(path.join(stateDirectory,'model-terminal-screens'),()=>fence.assertHeld());
+ const analysisStore=S.privateStore(path.join(stateDirectory,'model-analysis'),()=>fence.assertHeld());
  for(let n=0;n<maxSources&&Date.now()-started<180000;n++){
   const s=await rpc('claim_long_bot_training_library',{p_runtime:id.runtimeDigest,p_policy:id.policyImplementationId,p_owner:owner,p_mode:mode});
   if(!s)break;
@@ -42,20 +63,11 @@ async function runOnce({mode='review',maxSources=1}={}){
    });
    await rpc('classify_long_bot_training_library',{...args,p_result:result});report.classified++;continue;
   }
-  const source={trainingGameId:s.gameId,roomCode:s.roomCode,fingerprint:s.fingerprint,
-   archiveId:s.classification.sourceArchiveId,sourcePolicyImplementationId:s.sourcePolicyImplementationId};
-  // Classification may have been retained from an explicitly recorded older
-  // worker. Verify its native input again; never copy a teacher receipt or ID.
-  const checked=L.verifyTurn(s.turn);
-  if(checked.positionHash!==s.turn.positionHash)throw Error('Stored position identity changed');
-  const review=await T.reviewTurn({...s.turn,...checked},source,s.cursor,id,{maxRootPositions:256,maxElapsedMs:160000,
-   screenLesson:async request=>{
-    if(s.classification.historyVerified!==true||!s.replayTape) return {status:'complete',complete:true,accepted:false,reason:'verified-history-required'};
-    return S.runScreen({...request,tape:s.replayTape,store});
-   }});
-  review.sourceClassificationRuntime=s.classification.reusedClassificationRuntime||id.runtimeDigest;
-  review.sourceTurnIndex=s.turn.sourceTurnIndex;review.actor=s.turn.actor;review.positionHash=s.turn.positionHash;
-  await rpc('checkpoint_long_bot_training_library',{...args,p_previous:s.cursor,p_review:review});
+  const review=await reviewClaim(s,id,store,analysisStore);
+  const saved=await rpc('checkpoint_long_bot_training_library',{...args,p_previous:s.cursor,p_review:review});
+  if(review.status==='history-only'){report.historyOnly++;continue;}
+  if(review.analysis?.resumed||review.screenProgress?.resumed)report.resumed++;
+  if(review.analysis?.key&&saved?.cursor===s.cursor+1)analysisStore.remove(review.analysis.key);
   if(review.status==='capacity'){report.deferred++;continue;}
   report.reviewed++;if(review.lesson)report.lessons++;
  }
@@ -68,4 +80,4 @@ if(require.main===module)(async()=>{
  const maxSources=a[2]===undefined?1:Number(a[2]);if(!Number.isInteger(maxSources)||maxSources<1||maxSources>500)throw Error('Invalid source count');
  return runOnce({mode:a[1]||'review',maxSources});
 })().then(r=>process.stdout.write(JSON.stringify(r)+'\n')).catch(e=>{process.stderr.write(e.message+'\n');process.exitCode=1;});
-module.exports={VERSION,identity,runOnce};
+module.exports={VERSION,identity,reviewClaim,runOnce};

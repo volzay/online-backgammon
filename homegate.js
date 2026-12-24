@@ -29,6 +29,7 @@ const state = {
   usersError: "",
   archiveCleanupWarning: "",
   trainingLibrary: null,
+  trainingLibraryRequest: null,
   learningEffects: undefined,
   pairedReport: undefined,
   selectedMessagePlayerId: "",
@@ -1449,18 +1450,52 @@ function trainingLibraryHtml() {
   if (!data?.summary || state.adminTab !== "rooms") return "";
   const s = data.summary;
   const ru = state.lang === "ru";
-  const labels = ru
-    ? ["Обучающий архив бота · длинные нарды", "Партий", "Полная история", "Проверенные отдельные позиции", "Недостаточно данных", "Ожидают проверки", "Разобрано позиций", "Новых советов модели", "Источников новых советов"]
-    : ["Bot training library · long backgammon", "Games", "Complete history", "Verified individual positions", "Insufficient data", "Awaiting validation", "Reviewed positions", "Model advice", "New advice sources"];
-  const values = [s.total, s.complete_history, s.verified_positions, s.unusable, s.pending,
-    `${s.reviewed_positions}/${s.positions}`, data.modelAdvice?.lessons || 0, data.modelAdvice?.sources || 0];
+  const count = n => Number.isSafeInteger(n) && n >= 0 ? n : "—";
+  const metric = (label, n) => `${label} · <strong>${count(n)}</strong>`;
+  const p = data.progress;
+  const reasons = [
+    ["forced-board", "Один вариант хода", "Only one resulting position"],
+    ["forced-pass", "Пропуск хода", "Forced pass"],
+    ["score-threshold", "Недостаточный выигрыш в оценке", "Insufficient improvement"],
+    ["safety", "Риск для позиции", "Safety check failed"],
+    ["screen-tie", "Равный результат доигрывания", "Equal result in paired play"],
+    ["screen-loss", "Худший результат доигрывания", "Worse result in paired play"],
+    ["screen-rejected", "Доигрывание не подтвердило совет", "Unconfirmed in paired play"],
+    ["verified-history-required", "Нет полной истории", "Missing verified history"],
+    ["not-applied", "Совет не изменил ход", "No change to the chosen move"],
+    ["duplicate", "Совет уже учтён", "Advice already counted"],
+  ].filter(([key]) => count(p?.rejections?.[key]) > 0)
+    .map(([key, title, en]) => metric(ru ? title : en, p.rejections[key]));
+  const progress = p ? `<div class="admin-learning" data-training-progress>
+    <div><h3>${ru ? "С момента обновления" : "Since the update"}</h3>
+      <p>${metric(ru ? "Разобрано впервые" : "First reviews", p.first_reviews)} &nbsp; ${metric(ru ? "Повторно" : "Repeat reviews", p.repeat_reviews)}</p>
+      <p>${metric(ru ? "Возобновлено разборов" : "Resumed reviews", p.resumed_reviews)}</p>
+      <p>${metric(ru ? "Проверено без полной истории" : "Checked without full history", p.history_only)}</p>
+      <p>${metric(ru ? "Новых советов модели" : "New model advice", p.new_lessons)}</p>
+    </div>
+    <div><h3>${ru ? "Очередь сейчас" : "Current queue"}</h3>
+      <p>${metric(ru ? "Отложено разборов" : "Deferred analyses", p.deferred_analysis)}</p>
+      ${p.root_limit > 0 ? `<p>${metric(ru ? "Из них более 256 вариантов" : "Of these, over 256 outcomes", p.root_limit)}</p>` : ""}
+      <p>${metric(ru ? "Незавершённых доигрываний" : "Unfinished paired games", p.unfinished_screens)}</p>
+    </div>
+    <div><h3>${ru ? "Причины отказа после обновления" : "Rejection reasons since the update"}</h3>
+      <p>${reasons.join(" &nbsp; ") || (p.rejections ? (ru ? "Отказов пока нет" : "No rejections yet") : "—")}</p>
+    </div>
+  </div>` : "";
   const statuses = ru ? { ready: "Полная история", partial: "Отдельные позиции", unusable: "Недостаточно данных", pending: "Ожидает проверки" }
     : { ready: "Complete history", partial: "Individual positions", unusable: "Insufficient data", pending: "Pending validation" };
   const rows = (data.games || []).map(game => `<tr><td>${escapeHtml(game.room_code)}</td><td>${fmtTime(game.completed_at)}</td>
     <td>${escapeHtml(game.engine_version)}</td><td>${game.outcome === "win" ? (ru ? "Победа" : "Win") : (ru ? "Поражение" : "Loss")}</td>
     <td>${escapeHtml(statuses[game.classification_status] || statuses.pending)}</td><td>${Number(game.reviewed_positions) || 0}/${Number(game.total_turns) || 0}</td>
     <td>${escapeHtml(Object.keys(game.classification?.phases || {}).join(", "))}</td></tr>`).join("");
-  return `<section class="admin-panel"><h2>${labels[0]}</h2><p>${values.map((value, index) => `${labels[index + 1]}: ${escapeHtml(value)}`).join(" · ")}</p>
+  return `<section class="admin-panel"><h2>${ru ? "Обучающий архив бота · длинные нарды" : "Bot training library · long backgammon"}</h2>
+    <p>${ru ? "Разобрано позиций" : "Reviewed positions"} · <strong>${count(s.reviewed_positions)}/${count(s.positions)}</strong>
+      &nbsp; ${metric(ru ? "Уникальных советов за всё время" : "Unique advice to date", data.modelAdvice?.lessons)}
+      &nbsp; ${metric(ru ? "Партий с советами" : "Games with advice", data.modelAdvice?.sources)}</p>
+    <p class="admin-empty">${metric(ru ? "Партий" : "Games", s.total)} &nbsp; ${metric(ru ? "Полная история" : "Complete history", s.complete_history)}
+      &nbsp; ${metric(ru ? "Проверенные отдельные позиции" : "Verified individual positions", s.verified_positions)}
+      &nbsp; ${metric(ru ? "Недостаточно данных" : "Insufficient data", s.unusable)} &nbsp; ${metric(ru ? "Ожидают проверки" : "Awaiting validation", s.pending)}</p>
+    ${progress}
     <p class="admin-empty">${ru ? "Советы модели проходят оценку ходов. Статистическое подтверждение доигрываниями учитывается отдельно." : "Model advice is evaluated against alternative moves. Terminal statistical confirmation is tracked separately."}</p>
     <details><summary>${ru ? "Каталог партий" : "Game catalogue"}</summary><div style="overflow:auto;max-height:420px"><table><thead><tr>
     ${(ru ? ["Комната", "Дата", "Алгоритм", "Результат бота", "Данные", "Разбор позиций", "Стадии"] : ["Room", "Date", "Engine", "Bot result", "Data", "Positions reviewed", "Phases"]).map(label => `<th>${label}</th>`).join("")}
@@ -1619,6 +1654,29 @@ async function pruneRoomArchive(client) {
   }
 }
 
+// The catalogue aggregates the complete archive. Keep the five-second room
+// monitor independent of that scan and let the refresh button bypass the TTL.
+async function loadTrainingLibrary(client) {
+  const admin = state.admin;
+  if (!admin) return;
+  const previous = state.trainingLibraryRequest;
+  if (previous?.admin !== admin) state.trainingLibrary = null;
+  else if (Date.now() - previous.at < 60000) return;
+  const request = { admin, at: Date.now() };
+  state.trainingLibraryRequest = request;
+  let timeout;
+  try {
+    const result = await Promise.race([
+      client.rpc("admin_long_bot_training_library", { p_limit: 500, p_offset: 0 }),
+      new Promise(resolve => { timeout = setTimeout(() => resolve({ error: true }), 3000); }),
+    ]);
+    if (state.admin === admin && state.trainingLibraryRequest === request && !result.error && result.data?.summary) {
+      state.trainingLibrary = result.data;
+    }
+  } catch (error) { console.warn("Training library status unavailable", error); }
+  finally { clearTimeout(timeout); }
+}
+
 async function refresh() {
   const snapshot = scrollSnapshot();
   if (state.backend === "supabase") {
@@ -1660,16 +1718,7 @@ async function refresh() {
     state.archive = archivedRooms.map(room => supabaseRoomSummary(room, { source: "archive" }));
     state.audit = [];
     state.retentionHours = ROOM_ARCHIVE_RETENTION_HOURS;
-    // This optional catalogue must never block the room/player lists.
-    let libraryTimeout;
-    try {
-      const result = await Promise.race([
-        client.rpc("admin_long_bot_training_library", { p_limit: 500, p_offset: 0 }),
-        new Promise(resolve => { libraryTimeout = setTimeout(() => resolve({ error: true }), 3000); }),
-      ]);
-      if (!result.error) state.trainingLibrary = result.data;
-    } catch (error) { console.warn("Training library status unavailable", error); }
-    finally { clearTimeout(libraryTimeout); }
+    await loadTrainingLibrary(client);
     try {
       const { data: users, error: usersError } = await client
         .from("profiles")
@@ -2204,6 +2253,7 @@ document.addEventListener("click", async event => {
       return;
     }
     if (button.dataset.action === "refresh") {
+      if (state.trainingLibraryRequest) state.trainingLibraryRequest.at = 0;
       state.learningCheckedAt = 0;
       state.pairedReport = undefined;
       await refresh();
@@ -2217,6 +2267,8 @@ document.addEventListener("click", async event => {
       }
       state.admin = null;
       state.detail = null;
+      state.trainingLibrary = null;
+      state.trainingLibraryRequest = null;
       state.learningEffects = undefined;
       state.learningCheckedAt = 0;
       state.pairedReport = undefined;

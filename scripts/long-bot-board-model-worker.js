@@ -80,6 +80,54 @@ async function teacherModules() {
   return imports ||= Promise.all(['analysis','nardu-game-adapter','evaluator','engine','metrics'].map(name =>
     import(pathToFileURL(path.join(ROOT, 'bot-engine/long', `${name}.ts`)).href)));
 }
+const BATCH_SIZE = 4;
+const TACTICAL_FIELDS = ['expectedEquity','lowerTailEquity','upperTailEquity',
+  'expectedSelfEvaluation','expectedOpponentEvaluation'];
+function compactResult(t) {
+  if (t?.distributionComplete !== true || t.rolls !== 21 || t.distributionWeight !== 36
+    || !TACTICAL_FIELDS.every(k => Number.isFinite(t[k]))) throw Error('Incomplete teacher dice coverage');
+  return Object.fromEntries(['distributionComplete','rolls','distributionWeight',...TACTICAL_FIELDS].map(k => [k,t[k]]));
+}
+// The private store checksums and atomically replaces each checkpoint. Bind
+// the compact scores to the actual legal ordering, not just the queue cursor.
+function analysisCheckpoint(store, id, source, turn, turnIndex, cold, candidates) {
+  if (!store) return null;
+  const key = sha(stableStringify({
+    schema:'long-board-reply-batches-v1', id, batchSize:BATCH_SIZE, weights:WEIGHTS,
+    fingerprint:source.fingerprint, game:source.trainingGameId || source.archiveId,
+    sourceTurnIndex:turn.sourceTurnIndex ?? turnIndex, state:stateFromSnapshot(turn.state),
+    executed:canonicalMoveKey(turn.executedMoves), baseline:canonicalMoveKey(cold.sequence),
+    roots:candidates.map(c => [afterPositionKey(c.after),canonicalMoveKey(c.sequence)]),
+  }));
+  const saved = store.read(key) ?? { key, scores:[], applicable:{} };
+  const { scores, applicable } = saved;
+  if (saved.key !== key || !Array.isArray(scores) || scores.length > candidates.length
+    || (scores.length !== candidates.length && scores.length % BATCH_SIZE)
+    || !applicable || typeof applicable !== 'object' || Array.isArray(applicable)
+    || Object.entries(applicable).some(([i,v]) => scores.length !== candidates.length
+      || !/^\d+$/.test(i) || Number(i) >= candidates.length || typeof v !== 'boolean')) {
+    throw Error('Invalid board analysis checkpoint');
+  }
+  scores.forEach((s,i) => { candidates[i].tactical = compactResult(s); });
+  const progress = { key, total:candidates.length, completed:scores.length, resumed:scores.length };
+  return { progress, applicable,
+    save(batch = []) {
+      scores.push(...batch.map(c => c.tactical));
+      progress.completed = scores.length;
+      store.write(key, saved);
+    },
+  };
+}
+function appliedMove(engine, lesson, state, runtimeOptions, recommended) {
+  const trial = { ...lesson, aggregateId:sha(stableStringify(lesson)) };
+  if (!engine.validBoardModelLesson(trial)) return null;
+  try {
+    engine.setExperience([trial], 'server');
+    const learned = engine.rank(state, runtimeOptions)[0];
+    return learned?.features.boardModelLessonApplied === 1
+      && afterPositionKey(learned.after) === afterPositionKey(recommended.after) ? learned : null;
+  } finally { engine.setExperience([], 'server'); }
+}
 async function reviewTurn(turn, source, turnIndex, id = identity(), options = {}) {
   const { game, engine } = loadRuntime();
   const [analysis, { createNarduGameAdapter }, { mergeWeights }, { preservesContactDefense },
@@ -96,40 +144,55 @@ async function reviewTurn(turn, source, turnIndex, id = identity(), options = {}
     if (!after) throw Error('Native legal sequence failed replay');
     const key = afterPositionKey(after);
     if (unique.has(key)) continue;
-    if (unique.size >= (options.maxRootPositions || 256)) return { status:'capacity', turnIndex };
+    if (unique.size >= (options.maxRootPositions || 256)) {
+      return { status:'capacity', phase:'analysis', reason:'root-limit', turnIndex };
+    }
     const described = engine.describeSequence(state, sequence, runtimeOptions);
     unique.set(key, { after, sequence, score:0, features:described.features, experience:described.experience });
   }
   const candidates = [...unique.values()];
   if (candidates.length < 2) return { status:'forced-board', turnIndex };
   const situation = assessLongBotSituation(state, state.turn);
+  const checkpoint = analysisCheckpoint(options.analysisStore,id,source,turn,turnIndex,cold,candidates);
+  const progress = checkpoint ? { analysis:checkpoint.progress } : {};
+  const pause = () => ({ status:'capacity', turnIndex, phase:'analysis', reason:'analysis-budget', ...progress });
   // Exhaust every admitted root resulting board and all 21 dice outcomes.
   // Opponent actions use the explicitly named bounded native reply model.
   // Budgets stop after primary replies: conditional deep proxy frontiers are
   // not misrepresented as complete nested game-tree coverage.
-  for (let i=0; i<candidates.length; i+=4) {
-    if (Date.now() > deadline) return { status:'capacity', turnIndex };
-    const batch = candidates.slice(i,i+4);
-    analyzeOpponentReplies(adapter, state.turn, batch, mergeWeights(WEIGHTS),
+  let batches = 0;
+  for (let i=checkpoint?.progress.resumed || 0; i<candidates.length; i+=BATCH_SIZE) {
+    if (Date.now() >= deadline || batches >= (options.maxWorkBatches ?? Infinity)) return pause();
+    const batch = candidates.slice(i,i+BATCH_SIZE);
+    // The evaluator sorts its input in place. Store in original legal
+    // sequence order so each score stays attached to the same board.
+    analyzeOpponentReplies(adapter, state.turn, [...batch], mergeWeights(WEIGHTS),
       createAnalysisBudget(batch.length*21), { expandDoubles:true, situation });
+    for (const c of batch) c.tactical = compactResult(c.tactical);
+    checkpoint?.save(batch);
+    batches++;
   }
-  if (candidates.some(c => !c.tactical?.distributionComplete || c.tactical.rolls !== 21
-    || c.tactical.distributionWeight !== 36)) throw Error('Incomplete teacher dice coverage');
   const baseline = candidates.find(c => afterPositionKey(c.after) === afterPositionKey(cold.after));
   if (!baseline) throw Error('Cold baseline missing');
   const utility = c => adaptiveReplyUtility(c.tactical, situation);
-  const alternatives = candidates.filter(c => c !== baseline
-    && preservesContactDefense(state, state.turn, c, baseline)
+  const promising = candidates.filter(c => c !== baseline
+    && c.tactical.expectedEquity - baseline.tactical.expectedEquity >= 0.025
+    && utility(c) - utility(baseline) >= 0.025);
+  // The live policy can trade ordinary opening progress for a stronger
+  // blockade or escape. Its critical start, bridge and deep-safety vetoes
+  // remain mandatory. Never relax the legacy unscreened reviewer.
+  const slowerExit = c => Number(c.features.startZoneReduction || 0) < Number(cold.features.startZoneReduction || 0);
+  const alternatives = promising.filter(c => preservesContactDefense(state, state.turn, c, baseline)
     && Number(c.features.resultSafetyAfter || 0) >= Number(cold.features.resultSafetyAfter || 0)
-    && Number(c.features.startZoneReduction || 0) >= Number(cold.features.startZoneReduction || 0)
-    && c.tactical.expectedEquity >= baseline.tactical.expectedEquity + 0.025
-    && utility(c) >= utility(baseline) + 0.025
+    && (options.screenLesson || !slowerExit(c))
     && c.tactical.lowerTailEquity >= baseline.tactical.lowerTailEquity - 0.06)
-    .sort((a,b) => utility(b)-utility(a) || canonicalMoveKey(a.sequence).localeCompare(canonicalMoveKey(b.sequence)));
+    .sort((a,b) => Number(slowerExit(a))-Number(slowerExit(b)) || utility(b)-utility(a)
+      || canonicalMoveKey(a.sequence).localeCompare(canonicalMoveKey(b.sequence)));
   const measurements = c => ({ expectedEquity:c.tactical.expectedEquity, utility:utility(c),
     lowerTailEquity:c.tactical.lowerTailEquity, selfEvaluation:c.tactical.expectedSelfEvaluation,
     opponentEvaluation:c.tactical.expectedOpponentEvaluation });
   let screened = 0;
+  let reason = !promising.length ? 'score-threshold' : !alternatives.length ? 'safety' : 'not-applied';
   const rejectedScreens = [];
   for (const recommended of alternatives) {
     const lesson = { creditVersion:10, evidenceSchema:'long-server-board-model-pattern-v1',
@@ -154,38 +217,52 @@ async function reviewTurn(turn, source, turnIndex, id = identity(), options = {}
       // A short reply model proposes an action; only a complete paired
       // continuation may admit it to a screened production release.
       if (screened >= 2) break;
-      if (Date.now() >= deadline) return { status:'capacity', turnIndex };
+      if (Date.now() >= deadline) return pause();
+      // Only spend two full continuations on a move the live policy can
+      // actually select. A positive preflight is never admission evidence.
+      const index = candidates.indexOf(recommended);
+      let applicable = checkpoint?.applicable[index];
+      if (applicable === undefined) {
+        // A pre-upgrade screen already has an ordered pair on disk. Keep
+        // its original slot even if the new preflight would skip it.
+        applicable = (options.resumeScreen === true && !slowerExit(recommended))
+          || Boolean(appliedMove(engine,lesson,state,runtimeOptions,recommended));
+        if (checkpoint) {
+          checkpoint.applicable[index] = applicable;
+          checkpoint.save();
+        }
+      }
+      if (!applicable) continue;
+      if (Date.now() >= deadline) return pause();
       screened++;
       const screening = await options.screenLesson({ state, baselineMoves:lesson.baselineMoves,
         preferredMoves:lesson.preferredMoves, sourceTurnIndex:turn.sourceTurnIndex,
         source, id, maxElapsedMs:Math.max(1, Math.min(60000, deadline-Date.now())) });
       if (screening.status === 'capacity') return { status:'capacity', turnIndex,
-        phase:'terminal-screen', screeningKey:screening.key };
-      if (!screening.complete || !screening.accepted) {
-        rejectedScreens.push({ manifestHash:screening.manifestHash, comparison:screening.comparison,
+        phase:'terminal-screen', reason:'terminal-budget', screeningKey:screening.key, ...progress };
+      if (screening.complete !== true || screening.accepted !== true || screening.comparison !== 1) {
+        reason = screening.reason === 'verified-history-required' ? screening.reason
+          : screening.comparison === 0 ? 'screen-tie' : screening.comparison === -1 ? 'screen-loss' : 'screen-rejected';
+        rejectedScreens.push({ reason, manifestHash:screening.manifestHash, comparison:screening.comparison,
           control:screening.control, recommended:screening.recommended });
         continue;
       }
       lesson.screening = screening;
     }
-    lesson.aggregateId = sha(stableStringify(lesson));
-    if (!engine.validBoardModelLesson(lesson)) throw Error('Invalid native lesson');
-    engine.setExperience([lesson], 'server');
-    const learned = engine.rank(state, runtimeOptions)[0];
-    engine.setExperience([], 'server');
-    if (learned?.features.boardModelLessonApplied === 1
-      && afterPositionKey(learned.after) === afterPositionKey(recommended.after)) {
+    const learned = appliedMove(engine,lesson,state,runtimeOptions,recommended);
+    if (learned) {
       // Native rank adds opportunity-relative koks/home annotations which a
       // single described sequence cannot know. Preserve the actual applied key.
       lesson.preferredActionKey = learned.experience.actionKey;
-      delete lesson.aggregateId;
       lesson.aggregateId = sha(stableStringify(lesson));
-      return { status:'model-reviewed', turnIndex, lesson,
+      if (!engine.validBoardModelLesson(lesson)) throw Error('Invalid native lesson');
+      return { status:'model-reviewed', turnIndex, lesson, ...progress,
+        ...(rejectedScreens.length ? { rejectedScreens } : {}),
         coverage:{rootPositions:candidates.length,diceOutcomes:21,diceWeight:36},
         coldAction:canonicalMoveKey(cold.sequence), learnedAction:canonicalMoveKey(learned.sequence) };
-    }
+    } else reason = 'not-applied';
   }
-  return { status:'no-applicable-improvement', turnIndex, rootPositions:candidates.length,
+  return { status:'no-applicable-improvement', turnIndex, reason, ...progress, rootPositions:candidates.length,
     ...(rejectedScreens.length ? { rejectedScreens } : {}) };
 }
 async function runOnce({ rooms = null, maxTurns = 1 } = {}) {
