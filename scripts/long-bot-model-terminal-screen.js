@@ -8,6 +8,10 @@ const H=require('./generate-long-bot-shadow-replay');
 const ROOT=path.resolve(__dirname,'..');
 const VERSION='long-native-terminal-regression-screen-v1';
 const BASELINE='dc1402ccf10a0faf97e601335cd081d1b190ec3636f13b35b39f0d0ffb8da3f1';
+// Only this release used the same playing policy, opponent and continuation rules.
+const PREVIOUS_LIBRARY='551cee2f2f3e2c27806045d36570776a7041104ddd03645f2a9a7406f0f064f6';
+const COMPATIBLE_POLICY='70cabec12b48dce6a587e06906052e85dd7e24ff2ce7ea2b03cc1d7b441b9410';
+const HASH=/^[0-9a-f]{64}$/;
 const BASELINE_FILE='bot-engine/long/training/terminal-screen-baseline-v1.json';
 const sha=x=>crypto.createHash('sha256').update(typeof x==='string'||Buffer.isBuffer(x)?x:H.stableStringify(x)).digest('hex');
 const clone=x=>JSON.parse(JSON.stringify(x));
@@ -35,17 +39,32 @@ function privateStore(directory,assertHeld=()=>{}){
  if(!path.isAbsolute(directory)||path.resolve(directory)!==directory)throw Error('Terminal-screen directory invalid');
  fs.mkdirSync(directory,{recursive:true,mode:0o700});
  const check=()=>{assertHeld();const s=fs.lstatSync(directory);if(!s.isDirectory()||s.isSymbolicLink()||s.uid!==process.getuid()||(s.mode&0o777)!==0o700||fs.realpathSync(directory)!==directory)throw Error('Terminal-screen directory drift');};
+ const fileFor=key=>{
+  check();
+  if(typeof key!=='string'||!HASH.test(key))throw Error('Terminal-screen key invalid');
+  return path.join(directory,key+'.json');
+ };
+ const exists=file=>{
+  const s=fs.lstatSync(file,{throwIfNoEntry:false});
+  if(!s)return false;
+  if(!s.isFile()||s.isSymbolicLink()||s.nlink!==1||s.uid!==process.getuid()||(s.mode&0o777)!==0o600||s.size>500000)throw Error('Terminal-screen checkpoint invalid');
+  return true;
+ };
+ const sync=()=>{const d=fs.openSync(directory,fs.constants.O_RDONLY|fs.constants.O_DIRECTORY);try{fs.fsyncSync(d);}finally{fs.closeSync(d);}check();};
  check();
  return {
-  read(key){check();const file=path.join(directory,key+'.json');if(!fs.existsSync(file))return null;
-   const s=fs.lstatSync(file);if(!s.isFile()||s.isSymbolicLink()||s.nlink!==1||s.uid!==process.getuid()||(s.mode&0o777)!==0o600||s.size>500000)throw Error('Terminal-screen checkpoint invalid');
+  read(key){const file=fileFor(key);if(!exists(file))return null;
    const envelope=JSON.parse(fs.readFileSync(file,'utf8'));
    if(envelope.sha256!==sha(envelope.payload))throw Error('Terminal-screen checkpoint checksum changed');
    return envelope.payload;
   },
-  write(key,value){check();const file=path.join(directory,key+'.json'),temporary=file+'.'+crypto.randomBytes(8).toString('hex');
+  write(key,value){const file=fileFor(key),temporary=file+'.'+crypto.randomBytes(8).toString('hex');
    const fd=fs.openSync(temporary,'wx',0o600);try{fs.writeFileSync(fd,JSON.stringify({payload:value,sha256:sha(value)}));fs.fsyncSync(fd);}finally{fs.closeSync(fd);}
-   fs.renameSync(temporary,file);const d=fs.openSync(directory,fs.constants.O_RDONLY|fs.constants.O_DIRECTORY);try{fs.fsyncSync(d);}finally{fs.closeSync(d);}check();
+   fs.renameSync(temporary,file);sync();
+  },
+  remove(key){
+   const file=fileFor(key);if(!exists(file))return false;
+   fs.unlinkSync(file);sync();return true;
   },
  };
 }
@@ -94,7 +113,45 @@ function terminalResult(state,color,plies,traceHash){
   value:[won?1:0,won?severity:-severity,state.off[color],-state.off[enemy]]};
 }
 function compareValues(a,b){for(let i=0;i<a.length;i++){if(a[i]!==b[i])return Math.sign(a[i]-b[i]);}return 0;}
-function runScreen({state,baselineMoves,preferredMoves,sourceTurnIndex,tape,source,id,store,maxElapsedMs=60000,maxFuturePlies=512,maxWorkPlies=Infinity}){
+function importUnfinishedPair(store,manifest,key,game){
+ if(manifest.policyImplementationId!==COMPATIBLE_POLICY||manifest.runtimeDigest===PREVIOUS_LIBRARY)return null;
+ // Match the entire input, including both moves, the chronological tape and the
+ // frozen opponent. Never carry a finished comparison into a new release.
+ const priorKey=sha({...manifest,runtimeDigest:PREVIOUS_LIBRARY});
+ const prior=store.read(priorKey);
+ if(!prior)return null;
+ if(prior.manifestHash!==priorKey||sha(prior.manifest)!==priorKey)throw Error('Terminal-screen predecessor manifest drift');
+ if(prior.result||prior.arms?.control?.state?.winner&&prior.arms?.recommended?.state?.winner)return null;
+ const arms={};
+ for(const name of ['control','recommended']){
+  const arm=prior.arms?.[name],s=arm?.state;
+  const last=arm?.plies%2?manifest.color:game.opponentOf(manifest.color);
+  if(!Number.isInteger(arm?.plies)||arm.plies<1||arm.plies>512||arm.next!==manifest.sourceTurnIndex+arm.plies
+   ||!HASH.test(arm.trace)||s?.variant!=='long'||!s.points||!Array.isArray(s.dice)
+   ||(s.winner?s.phase!=='over'||s.winner!==last||s.turn!==last||s.off?.[last]!==15
+     :s.phase!=='roll'||s.turn!==game.opponentOf(last)||s.dice.length!==0)
+   ||(name==='recommended'&&arm.plies>1&&!arms.control.state.winner))throw Error('Terminal-screen predecessor progress invalid');
+  const counts={white:0,dark:0};
+  for(const [point,p]of Object.entries(s.points)){
+   if(!/^(?:[1-9]|1\d|2[0-4])$/.test(point)||!['white','dark'].includes(p?.color)
+    ||!Number.isInteger(p.count)||p.count<1)throw Error('Terminal-screen predecessor point invalid');
+   counts[p.color]+=p.count;
+  }
+  for(const color of ['white','dark']){
+   if(s.bar?.[color]!==0||!Number.isInteger(s.off?.[color])||s.off[color]<manifest.state.off[color]
+    ||(s.off[color]===15)!==(s.winner===color)||counts[color]+s.off[color]!==15)throw Error('Terminal-screen predecessor board invalid');
+  }
+  if(arm.plies===1){
+   const root=apply(game,manifest.state,name==='control'?manifest.baselineMoves:manifest.preferredMoves);
+   if(!root||H.afterPositionKey(root)!==H.afterPositionKey(s)
+    ||sha([priorKey,name,H.afterPositionKey(root)])!==arm.trace)throw Error('Terminal-screen predecessor move mismatch');
+  }
+  // Keep the old file untouched and bind each new trace to its predecessor.
+  arms[name]={state:clone(s),next:arm.next,plies:arm.plies,trace:sha([key,priorKey,name,arm.trace,arm.plies,H.afterPositionKey(s)])};
+ }
+ return {manifestHash:key,manifest,resumedFromManifest:priorKey,arms};
+}
+function runScreen({state,baselineMoves,preferredMoves,sourceTurnIndex,tape,source,id,store,onResume,maxElapsedMs=60000,maxFuturePlies=512,maxWorkPlies=Infinity}){
  // Native normalization may stamp startedAt while the short teacher searches.
  // Process-local clocks and presentation metadata cannot identify a cohort.
  state=H.stateFromSnapshot(state);
@@ -110,6 +167,13 @@ function runScreen({state,baselineMoves,preferredMoves,sourceTurnIndex,tape,sour
  const seed=sha([VERSION,source.fingerprint,sourceTurnIndex,manifest.tapeHash]);
  const key=sha(manifest);let saved=store.read(key);
  if(saved&&(saved.manifestHash!==key||sha(saved.manifest)!==key))throw Error('Terminal-screen manifest drift');
+ if(!saved){
+  saved=importUnfinishedPair(store,manifest,key,current.game);
+  if(saved)store.write(key,saved);
+ }
+ const resumed=Boolean(saved&&!saved.result);
+ const progress=()=>onResume?.({plies:saved.arms.control.plies+saved.arms.recommended.plies,imported:Boolean(saved.resumedFromManifest),resumed});
+ if(resumed)progress();
  if(!saved){saved={manifestHash:key,manifest,arms:{}};
   for(const [name,moves]of Object.entries({control:baselineMoves,recommended:preferredMoves})){
    const after=apply(current.game,state,moves);if(!after)throw Error('Terminal-screen root action illegal');
@@ -128,7 +192,7 @@ function runScreen({state,baselineMoves,preferredMoves,sourceTurnIndex,tape,sour
    if(color!==state.turn&&entry)after=apply(current.game,arm.state,entry.moves);
    if(!after)after=plan(color===state.turn?current:opponent,arm.state);
    arm.state=after;arm.next++;arm.plies++;worked++;
-   arm.trace=sha([arm.trace,color,dice,H.afterPositionKey(after)]);store.write(key,saved);
+   arm.trace=sha([arm.trace,color,dice,H.afterPositionKey(after)]);store.write(key,saved);progress();
   }
  }
  const control=terminalResult(saved.arms.control.state,state.turn,saved.arms.control.plies,saved.arms.control.trace);
