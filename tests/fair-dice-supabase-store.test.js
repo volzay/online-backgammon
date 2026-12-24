@@ -261,6 +261,24 @@ test('rematch uses a separate server RPC and requires fresh player room access',
   await assert.rejects(store.resetFairGame(CODE, initial, 7, headers), error => error.status === 403);
 });
 
+for (const [rpc, write] of [
+  ['commit_fair_dice_state', store => store.commitState(CODE, { history: [] }, 7, PLAYER)],
+  ['reset_fair_dice_game', store => store.resetFairGame(CODE, { history: [] }, 7, PLAYER)],
+  ['commit_individual_opening_die', store => store.commitIndividualOpeningDie(CODE, {}, 7, ID, PLAYER)],
+  ['resume_manual_opening', store => store.resumeManualOpening(CODE, 7, PLAYER)],
+]) {
+  test(`${rpc} returns PT409 as the existing version conflict without replaying the write`, async () => {
+    const current = room();
+    if (rpc === 'commit_individual_opening_die') current.pending = { request: { id: ID } };
+    const { store, calls } = harness([response(current), response({ code: 'PT409', message: SERVICE }, 409)]);
+    await store.getRoom(CODE, PLAYER);
+    await assert.rejects(write(store), error =>
+      error.code === '40001' && error.status === 409 && !error.message.includes(SERVICE));
+    assert.equal(calls.length, 2);
+    assert.ok(calls[1].url.endsWith('/' + rpc));
+  });
+}
+
 for (const [sqlCode, status] of [['40001', 409], ['23505', 409], ['42501', 403], ['P0002', 404], ['22023', 422], ['23514', 422], ['55000', 422]]) {
   test(`SQL ${sqlCode} translates to HTTP ${status} without echoing gateway secrets`, async () => {
     const { store } = harness([response({ code: sqlCode, message: `secret: ${SERVICE}` }, 400)]);

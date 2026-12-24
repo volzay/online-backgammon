@@ -94,3 +94,50 @@ and cannot block later work. Non-lesson results retain compact summaries and
 hashes, while useful lessons retain their response evidence. Source deletion
 sets the audit reference to null and leaves useful lessons available. Only the
 read-only `get_short_bot_verified_lessons()` RPC is exposed to clients.
+
+## Room conflicts and background CPU limits
+
+For current installations apply these steps **after** the historical dice
+and v34 installers. Run the final migrations again if restoring those
+function definitions from a snapshot. All SQL files below are relative to
+the repository root.
+
+1. Back up the current coordinator release, the four function definitions
+   named in `supabase/room-state-conflicts-v1.sql` and the v34 cron job.
+   Deploy the coordinator with the updated Supabase store first. The
+   adapter handles both conflict codes during the transition.
+2. Run `supabase/room-state-conflicts-v1.sql` as the function owner with
+   `psql -X -v ON_ERROR_STOP=1`. Its single transaction preserves current
+   function bodies, signatures and grants apart from the five explicit
+   conflict codes. It aborts on an unexpected guard count. PostgreSQL
+   serialization failures retain their native behavior. Version and
+   reconnect conflicts return HTTP 409 so the coordinator can reread
+   the room within its existing retry limits.
+3. If PostgREST is already retrying old requests, drain the affected
+   service by restarting only `supabase-rest` during recovery. Confirm
+   that the rollback rate settles, requests to rooms succeed, and no new
+   PGRST003 errors appear. A stale version on a finished test room must
+   return PT409 immediately and leave the room version unchanged.
+4. For a backlog, pause only the existing refresh job using
+   `cron.alter_job(jobid, active := false)` on its row in `cron.job`.
+   Commit separately and wait for the scheduler to retire the active
+   attempt. Apply `supabase/long-bot-refresh-budget-v1.sql` as the cron
+   owner to resume. Check the original job ID in `cron.job_run_details`.
+   Re-enable the saved job if the migration fails. The two-key batch
+   leaves a maintenance slot for personalized entries. The v34 cache and
+   the current training library have different consumers.
+5. Install the matching files under `training-budget/` relative to
+   `/etc/systemd/system/` for the five existing Timeweb services.
+   Reload systemd with `systemctl daemon-reload` and confirm each
+   `CPUQuotaPerSecUSec` and `CPUWeight` with `systemctl show`. Preserve
+   existing timers and leases. Together the worker processes can use
+   90% of one core. PostgreSQL runs separately. Check host CPU during
+   play, successful refresh times, advancing library review cursors for
+   the enabled runtime, and experience loading in a new hard long game.
+   A new reviewed position does not guarantee a new approved lesson.
+
+To undo a quota change, restore the previous drop-ins and reload systemd.
+Restore the saved cron definition by job ID if its budget needs adjustment.
+Keep the PT409-compatible adapter while the SQL functions use PT409.
+Restoring application-raised 40001 errors on affected PostgREST versions
+can saturate the connection pool again.
