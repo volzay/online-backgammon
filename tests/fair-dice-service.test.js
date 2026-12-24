@@ -8,6 +8,7 @@ const FairDice = require('../fair-dice.js');
 const { rules } = require('../lib/fair-dice-rules.js');
 const Opening = require('../opening-turn.js');
 const { createFairDiceService, RELAYS } = require('../lib/fair-dice-service.js');
+const { SupabaseFairDiceStore } = require('../lib/fair-dice-supabase-store.js');
 
 const CODE = 'SAFE-RQME';
 const GAME_ID = 'eb9acac4-7621-4106-976f-08dd288b6585';
@@ -629,6 +630,30 @@ test('joining resets expiry baseline; bots never lose on synthetic seat inactivi
   assert.equal(heartbeat.data.presence.viewerColor, 'dark');
   assert.equal(heartbeat.data.presence.opponent.online, true);
   assert.equal(bot.commits, 0);
+});
+
+test('PT409 conflicts re-read the room and stop after three manual opening attempts', async t => {
+  const source = new MemoryStore(Opening.initialize(initial()));
+  const versions = [];
+  const store = new SupabaseFairDiceStore({
+    url: 'https://backend.example', anonKey: 'anon.test', serviceRoleKey: 'service.test',
+    fetchImpl: async (url, init) => {
+      if (url.endsWith('/get_fair_dice_room')) {
+        const room = await source.getRoom(CODE, init.headers);
+        return Response.json({ ...room, diceRollMode: 'manual', fairDiceProtocol: FairDice.SYSTEM_PROTOCOL });
+      }
+      assert.ok(url.endsWith('/resume_manual_opening'));
+      versions.push(JSON.parse(init.body).p_expected_version);
+      assert.ok(versions.length <= 3);
+      source.version++;
+      return Response.json({ code: 'PT409' }, { status: 409 });
+    },
+  });
+  const h = await harness(t, { store });
+  const reply = await h.request('/opening-mode', { code: CODE });
+  assert.equal(reply.status, 409);
+  assert.equal(reply.data.code, '40001');
+  assert.deepEqual(versions, [0, 1, 2]);
 });
 
 test('opponent reconnect race rejected by SQL is recovered, not falsely declared a loss', async t => {
