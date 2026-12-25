@@ -5,6 +5,30 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path');
 const H=require('../scripts/generate-long-bot-shadow-replay');
 const S=require('../scripts/long-bot-model-terminal-screen');
 const prior=require('../ops/timeweb/fence-attack-runtime-lock.json');
+const queue=require('../ops/timeweb/training-queue-runtime-lock.json');
+const sha=x=>require('node:crypto').createHash('sha256').update(H.stableStringify(x)).digest('hex');
+
+// Recreate the previous fixture format without asking the current executable
+// to run under a different playing-policy identity.
+function writePrevious(opts,release=prior,imported=false){
+ const {store}=opts;
+ let saved;
+ const result=S.runScreen({...opts,id:{...opts.id,policyImplementationId:H.loadRuntime().engine.policyImplementationId},
+  store:{read:()=>null,write:(k,v)=>{saved=structuredClone(v);}}});
+ const manifest={...saved.manifest,policyImplementationId:release.policy,runtimeDigest:release.libraryRuntime};
+ const key=sha(manifest),first=sha({...manifest,runtimeDigest:prior.libraryRuntime});
+ const {game}=H.loadRuntime();
+ for(const [name,arm]of Object.entries(saved.arms)){
+  const root=H.applyLegalSequence(game,manifest.state,name==='control'?manifest.baselineMoves:manifest.preferredMoves);
+  const pos=H.afterPositionKey(root);
+  arm.trace=sha([imported?first:key,name,pos]);
+  if(imported)arm.trace=sha([key,first,name,arm.trace,1,pos]);
+  if(arm.plies===2)arm.trace=sha([arm.trace,'dark',opts.tape[1].dice,H.afterPositionKey(arm.state)]);
+ }
+ if(saved.result)Object.assign(saved.result,{manifestHash:key,policyImplementationId:release.policy,runtimeDigest:release.libraryRuntime});
+ store.write(key,{...saved,manifest,manifestHash:key,...(imported?{resumedFromManifest:first}:{})});
+ return {...result,key};
+}
 
 function fixture(t){
  const dir=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'long-pair-resume-')));
@@ -21,13 +45,13 @@ function fixture(t){
  const old={state,baselineMoves,preferredMoves,sourceTurnIndex:0,tape,source,store,
   id:{policyImplementationId:prior.policy,runtimeDigest:prior.libraryRuntime}};
  const events=[];
- const current={...old,id:{...old.id,runtimeDigest:'1'.repeat(64)},onResume:e=>events.push(e)};
+ const current={...old,id:{policyImplementationId:H.loadRuntime().engine.policyImplementationId,runtimeDigest:'1'.repeat(64)},onResume:e=>events.push(e)};
  return {old,current,events,store,dir};
 }
 
 test('only an unfinished identical pair survives a library change with its earlier trace and progress',t=>{
  const {old,current,events,store}=fixture(t);
- const first=S.runScreen({...old,maxWorkPlies:1});
+ const first=writePrevious({...old,maxWorkPlies:1});
  assert.equal(first.status,'capacity');
  assert.equal(first.completedArms,1);
  const before=store.read(first.key);
@@ -49,29 +73,49 @@ test('only an unfinished identical pair survives a library change with its earli
 
 test('finished comparisons, different tapes and unrelated releases start fresh',t=>{
  const {old,current,store,events}=fixture(t);
- const oldDone=S.runScreen(old);
+ const oldDone=writePrevious(old);
  assert.equal(oldDone.complete,true);
  const fresh=S.runScreen({...current,maxWorkPlies:0});
  assert.equal(fresh.completedArms,0);
  assert.ok(!store.read(fresh.key).resumedFromManifest);
  const changed={...old,source:{...old.source,trainingGameId:'changed'}};
- S.runScreen({...changed,maxWorkPlies:1});
+ writePrevious({...changed,maxWorkPlies:1});
  const tape=structuredClone(old.tape);
  tape[1].dice=[1,3];
  const different=S.runScreen({...current,source:changed.source,tape,maxWorkPlies:0});
  assert.equal(different.completedArms,0);
  const another={...old.source,trainingGameId:'unrelated'};
- S.runScreen({...old,source:another,id:{...old.id,runtimeDigest:'5'.repeat(64)},maxWorkPlies:1});
+ writePrevious({...old,source:another,maxWorkPlies:1},{...prior,libraryRuntime:'5'.repeat(64)});
  assert.equal(S.runScreen({...current,source:another,maxWorkPlies:0}).completedArms,0);
  assert.equal(events.length,0);
 });
 
 test('invalid predecessor progress fails before any result is emitted',t=>{
  const {old,current,store}=fixture(t);
- const paused=S.runScreen({...old,maxWorkPlies:1}),saved=store.read(paused.key);
+ const paused=writePrevious({...old,maxWorkPlies:1}),saved=store.read(paused.key);
  saved.arms.control.next++;
  store.write(paused.key,saved);
  assert.throws(()=>S.runScreen(current),/predecessor progress invalid/);
+});
+
+for(const imported of [false,true])test('queue release takes precedence with prior import '+imported,t=>{
+ const {old,current,events,store}=fixture(t);
+ writePrevious({...old,maxWorkPlies:0});
+ const first=writePrevious({...old,maxWorkPlies:1},queue,imported);
+ const r=S.runPanel({...current,maxWorkPlies:0});
+ assert.equal(r.status,'capacity');
+ assert.equal(r.completedArms,1);
+ assert.equal(store.read(r.key).resumedFromManifest,first.key);
+ assert.deepEqual(events,[{plies:3,imported:true,resumed:true}]);
+});
+
+test('a completed recent comparison prevents any stale older import',t=>{
+ const {old,current,events}=fixture(t);
+ writePrevious({...old,maxWorkPlies:1});
+ writePrevious(old,queue);
+ const r=S.runPanel({...current,maxWorkPlies:0});
+ assert.equal(r.completedArms,0);
+ assert.equal(events.length,0);
 });
 
 test('cleanup is idempotent and restricted to private hash-named checkpoints',t=>{

@@ -55,6 +55,13 @@ test('model compatibility preserves old provenance without allowing old terminal
  assert.equal(engine.boardModelCompatibility.raceBalanceSafetyBundleSha256,
    '8254ce72f3552238d1a7c88824882d11dbeee482b9a607d1b8bcfb33ff1f535f');
  assert.equal(engine.boardModelCompatibility.terminalEvidenceAlias,false);
+ const fenceAttack='70cabec12b48dce6a587e06906052e85dd7e24ff2ce7ea2b03cc1d7b441b9410';
+ assert.equal(engine.acceptsBoardModelPolicyImplementationId(fenceAttack),true);
+ assert.equal(engine.acceptsLearningPolicyImplementationId(fenceAttack),false);
+ assert.equal(engine.boardModelCompatibility.fenceAttackBundleSha256,
+   '041c4fdf4e59239fbc251c77e1c06265156aa824e7da431d0f9496065b84d546');
+ engine.setExperience([{...f.lessons[0],policyImplementationId:fenceAttack}],'server');
+ assert.equal(engine.experienceSize(),1);
  engine.setExperience([{...f.lessons[0],policyImplementationId:'0'.repeat(64)}],'server');assert.equal(engine.experienceSize(),0);
 });
 test('unrelated game phase and a terminal-confirmed correction suppress transfer',()=>{

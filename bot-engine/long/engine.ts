@@ -695,33 +695,51 @@ export function preservesBoardModelDeepSafety(candidate, baseline) {
     && candidate.tactical[key] >= baseline.tactical[key] - tolerance);
 }
 
+// missedKoksRescue measures all unused exits, including ordinary development.
+// Only veto an exit trade during a real rescue or for the last rear checkers.
+// Exact and transferred advice still pass the independent safety comparisons.
+export function preservesBoardModelKoksRescue(state, color, candidate, baseline) {
+  if (Number(candidate.features.missedKoksRescue || 0) <= Number(baseline.features.missedKoksRescue || 0)) return true;
+  return startZoneCount(state, color) > 2 && koksRescuePressure(state, color) === 0;
+}
+
 function applyBoardModelLesson(state, color, ranked, eligible, baseline, patterns, adapter, weights, situation) {
   // Independently confirmed terminal corrections take precedence over a
   // model teacher. A weaker model must not reverse their selected action.
-  if (!baseline || !ranked.length || ranked[0] !== baseline) return;
+  if (!baseline || !ranked.length || !patterns.length) return;
   const positionKey = boardLessonPositionKey(state, color);
-  const lesson = patterns.filter(validBoardModelLesson).find(p => p.positionKey === positionKey
-    && p.contextKey === baseline.experience?.contextKey && p.actionKey === baseline.experience?.actionKey);
-  if (!lesson) return;
+  const exact = patterns.filter(p => p.positionKey === positionKey && validBoardModelLesson(p));
+  if (!exact.length) return;
+  const reject = reason => {
+    ranked[0].features.boardModelLessonRejection = reason;
+    return false;
+  };
+  if (ranked[0] !== baseline) return reject('evidence-conflict');
+  const lesson = exact.find(p => p.contextKey === baseline.experience?.contextKey
+    && p.actionKey === baseline.experience?.actionKey);
+  if (!lesson) return reject('context-mismatch');
   if (patterns.some(p => p.creditVersion === 9 && p.contextKey === lesson.contextKey
-    && p.actionKey === lesson.preferredActionKey)) return;
+    && p.actionKey === lesson.preferredActionKey)) return reject('evidence-conflict');
   const proposed = adapter.applySequence(state, lesson.preferredMoves, color);
   const key = after => JSON.stringify([Object.entries(after.points || {})
     .filter(([, p]) => p?.count > 0).sort(([a], [b]) => Number(a) - Number(b)),
     after.off?.white || 0, after.off?.dark || 0]);
   const preferred = proposed && eligible.find(c => key(c.after) === key(proposed));
-  if (!preferred || preferred === baseline
-    || !isAdaptiveStructuralAlternative(state, color, preferred, baseline)
-    || Number(preferred.experienceAdjustment || 0) < 0
-    || Number(preferred.features.resultSafetyAfter || 0) < Number(baseline.features.resultSafetyAfter || 0)
-    || Number(preferred.features.missedKoksRescue || 0) > Number(baseline.features.missedKoksRescue || 0)) return;
+  if (!preferred) return reject('not-shortlisted');
+  if (preferred === baseline) return reject('same-board');
+  if (!preservesBoardModelKoksRescue(state, color, preferred, baseline)) return reject('koks-risk');
+  if (!isAdaptiveStructuralAlternative(state, color, preferred, baseline)) return reject('structure');
+  if (Number(preferred.experienceAdjustment || 0) < 0) return reject('negative-experience');
+  if (Number(preferred.features.resultSafetyAfter || 0) < Number(baseline.features.resultSafetyAfter || 0)) {
+    return reject('result-safety');
+  }
   if (!preservesBoardModelHeadEscape(state, color, preferred, baseline)) {
     baseline.features.boardModelHeadEscapeVetoes = Number(baseline.features.boardModelHeadEscapeVetoes || 0) + 1;
-    return;
+    return reject('head-escape');
   }
   if (!preservesContactDefense(state, color, preferred, baseline)) {
     baseline.features.boardModelContactDefenseVetoes = Number(baseline.features.boardModelContactDefenseVetoes || 0) + 1;
-    return;
+    return reject('contact-defense');
   }
   // Re-evaluate even an exact historical recommendation under today's
   // evaluator and opponent replies. Its stored heuristic score is provenance,
@@ -730,12 +748,14 @@ function applyBoardModelLesson(state, color, ranked, eligible, baseline, pattern
   const { control, evaluated } = comparison;
   if (!preservesBoardModelDeepSafety(evaluated, control)) {
     baseline.features.boardModelDeepSafetyVetoes = Number(baseline.features.boardModelDeepSafetyVetoes || 0) + 1;
-    return;
+    return reject('deep-safety');
   }
   const utility = c => adaptiveReplyUtility(c.tactical, situation);
-  if (evaluated.tactical.expectedEquity < control.tactical.expectedEquity + 0.025
-    || utility(evaluated) < utility(control) + 0.025
-    || evaluated.tactical.lowerTailEquity < control.tactical.lowerTailEquity - 0.06 * situation.comebackPressure) return;
+  if (evaluated.tactical.expectedEquity < control.tactical.expectedEquity + 0.025) return reject('equity-gain');
+  if (utility(evaluated) < utility(control) + 0.025) return reject('utility-gain');
+  if (evaluated.tactical.lowerTailEquity < control.tactical.lowerTailEquity - 0.06 * situation.comebackPressure) {
+    return reject('tail-risk');
+  }
   preferred.tactical = { ...evaluated.tactical, evaluationSource:'live-learned-exact-comparison-v1' };
   preferred.experience = experienceDescriptor(state, color, preferred.features, preferred.tactical);
   preferred.features.boardModelLessonApplied = 1;
@@ -972,7 +992,7 @@ function applyTransferredBoardModelLesson(state, color, ranked, eligible, baseli
   for (const candidate of uniqueCandidatePositions([baseline, ...eligible]).slice(1)) {
     const f = candidate.features, base = baseline.features;
     if (!isAdaptiveStructuralAlternative(state, color, candidate, baseline)
-      || f.resultSafetyAfter < base.resultSafetyAfter || f.missedKoksRescue > base.missedKoksRescue
+      || f.resultSafetyAfter < base.resultSafetyAfter || !preservesBoardModelKoksRescue(state, color, candidate, baseline)
       || f.offGain < base.offGain || f.avoidableHomeShuffleMoves > base.avoidableHomeShuffleMoves
       || candidate.experienceAdjustment < 0) continue;
     const descriptor = experienceDescriptor(state, color, f, candidate.tactical);

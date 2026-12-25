@@ -30,8 +30,8 @@ async function reviewClaim(s,id,store,analysisStore){
   archiveId:s.classification.sourceArchiveId,sourcePolicyImplementationId:s.sourcePolicyImplementationId};
  let screen;
  const review=await T.reviewTurn({...s.turn,...checked},source,s.cursor,id,{
-  maxRootPositions:256,maxElapsedMs:160000,analysisStore,resumeScreen:s.resumePhase==='terminal-screen',
-  screenLesson:async request=>S.runScreen({...request,tape:s.replayTape,store,
+  maxRootPositions:256,maxElapsedMs:160000,multiPair:true,analysisStore,resumeScreen:s.resumePhase==='terminal-screen',
+  screenLesson:async request=>S.runPanel({...request,tape:s.replayTape,store,
    onResume:progress=>{screen=progress;}})});
  if(screen)review.screenProgress=screen;
  review.sourceClassificationRuntime=s.classification.reusedClassificationRuntime||id.runtimeDigest;

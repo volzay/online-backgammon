@@ -38,6 +38,8 @@ const BOARD_MODEL_COMPATIBILITY = typeof NARDU_LONG_BOT_BOARD_MODEL_COMPATIBILIT
 function acceptsBoardModelPolicyImplementationId(value) {
   return /^[0-9a-f]{64}$/.test(POLICY_IMPLEMENTATION_ID)
     && (value === POLICY_IMPLEMENTATION_ID || value === BOARD_MODEL_COMPATIBILITY?.sourcePolicyImplementationId
+      || (value === '70cabec12b48dce6a587e06906052e85dd7e24ff2ce7ea2b03cc1d7b441b9410'
+        && BOARD_MODEL_COMPATIBILITY?.fenceAttackPlayingPolicyImplementationId === value)
       || (value === '1dbe3f84b75dce57245c658c81e86775aa27666c473710692ffcd1c10906c1ca'
         && BOARD_MODEL_COMPATIBILITY?.raceBalanceSafetyPlayingPolicyImplementationId === value)
       || (value === '2cf2a28743ea7c8cbfaa111418fe04bef5604ad98aa419ac2eb6292a36cad888'
