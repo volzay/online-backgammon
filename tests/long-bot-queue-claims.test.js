@@ -34,5 +34,14 @@ test('training release retains the unchanged playing policy and only replaces th
   assert.equal(lock.policy,old.policy);
   const files = Object.keys(lock.files).filter(f => lock.files[f]!==old.files[f]);
   assert.deepEqual(files.sort(),['scripts/long-bot-board-model-worker.js','scripts/long-bot-model-terminal-screen.js','scripts/long-bot-training-library-worker.js']);
-  if(process.version===lock.node && process.versions.v8===lock.v8)assert.equal(worker.identity().runtimeDigest,lock.libraryRuntime);
+});
+
+test('coverage release pins the live playing policy and both server identities', () => {
+  const active = require('../ops/timeweb/coverage-runtime-lock.json');
+  const causal = require('../scripts/long-bot-causal-worker');
+  assert.equal(active.policy,causal.policyImplementationId());
+  if(process.version===active.node && process.versions.v8===active.v8) {
+    assert.equal(worker.identity().runtimeDigest,active.libraryRuntime);
+    assert.equal(causal.runtimeDigest(),active.causalRuntime);
+  }
 });

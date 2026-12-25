@@ -1104,14 +1104,30 @@ function gameProtocolText(detail = state.detail) {
 }
 
 function scrollSnapshot() {
+  const log = document.querySelector("[data-training-log]");
   return {
     history: document.querySelector(".history-admin")?.scrollTop ?? null,
     chat: document.querySelector(".chat-admin")?.scrollTop ?? null,
+    training: log?.parentElement.open ? {
+      top: log.scrollTop,
+      expanded: Array.from(log.querySelectorAll("details[open]"), row => row.dataset.trainingReview),
+    } : null,
   };
 }
 
 function restoreScrollSnapshot(snapshot) {
   if (!snapshot) return;
+  const log = snapshot.training && document.querySelector("[data-training-log]");
+  if (log) {
+    log.parentElement.open = true;
+    for (const row of log.querySelectorAll("[data-training-review]")) {
+      if (snapshot.training.expanded.includes(row.dataset.trainingReview)) {
+        row.open = true;
+        populateTrainingReview(row);
+      }
+    }
+    log.scrollTop = snapshot.training.top;
+  }
   const apply = () => {
     const history = document.querySelector(".history-admin");
     const chat = document.querySelector(".chat-admin");
@@ -1450,36 +1466,29 @@ function trainingLibraryHtml() {
   if (!data?.summary || state.adminTab !== "rooms") return "";
   const s = data.summary;
   const ru = state.lang === "ru";
-  const count = n => Number.isSafeInteger(n) && n >= 0 ? n : "—";
-  const metric = (label, n) => `${label} · <strong>${count(n)}</strong>`;
+  const count = trainingCount;
+  const metric = trainingMetric;
   const p = data.progress;
-  const reasons = [
-    ["forced-board", "Один вариант хода", "Only one resulting position"],
-    ["forced-pass", "Пропуск хода", "Forced pass"],
-    ["score-threshold", "Недостаточный выигрыш в оценке", "Insufficient improvement"],
-    ["safety", "Риск для позиции", "Safety check failed"],
-    ["screen-tie", "Равный результат доигрывания", "Equal result in paired play"],
-    ["screen-loss", "Худший результат доигрывания", "Worse result in paired play"],
-    ["screen-rejected", "Доигрывание не подтвердило совет", "Unconfirmed in paired play"],
-    ["verified-history-required", "Нет полной истории", "Missing verified history"],
-    ["not-applied", "Совет не изменил ход", "No change to the chosen move"],
-    ["duplicate", "Совет уже учтён", "Advice already counted"],
-  ].filter(([key]) => count(p?.rejections?.[key]) > 0)
-    .map(([key, title, en]) => metric(ru ? title : en, p.rejections[key]));
+  const reasons = Object.entries(p?.rejections || {}).filter(([,n]) => count(n) > 0)
+    .sort((a,b) => b[1]-a[1]).map(([code,n]) => metric(trainingReason(code), n));
   const progress = p ? `<div class="admin-learning" data-training-progress>
     <div><h3>${ru ? "С момента обновления" : "Since the update"}</h3>
       <p>${metric(ru ? "Разобрано впервые" : "First reviews", p.first_reviews)} &nbsp; ${metric(ru ? "Повторно" : "Repeat reviews", p.repeat_reviews)}</p>
       <p>${metric(ru ? "Возобновлено разборов" : "Resumed reviews", p.resumed_reviews)}</p>
-      <p>${metric(ru ? "Проверено без полной истории" : "Checked without full history", p.history_only)}</p>
       <p>${metric(ru ? "Новых советов модели" : "New model advice", p.new_lessons)}</p>
     </div>
     <div><h3>${ru ? "Очередь сейчас" : "Current queue"}</h3>
+      ${p.fresh_remaining == null ? "" : `<p>${metric(ru ? "Ещё не изучены" : "Unseen positions", p.fresh_remaining)}
+        &nbsp; ${metric(ru ? "На повторный разбор" : "Due for repeat review", p.repeat_remaining)}</p>
+        ${p.extended_remaining > 0 ? `<p>${metric(ru ? "Из повторных с расширенным поиском" : "Repeat reviews with wider search", p.extended_remaining)}</p>` : ""}
+        <p class="admin-empty">${ru ? "Позиции из партий с полной историей. Отложенные уже входят в очередь." : "Full-history games only. Deferred positions are included."}</p>`}
       <p>${metric(ru ? "Отложено разборов" : "Deferred analyses", p.deferred_analysis)}</p>
       ${p.root_limit > 0 ? `<p>${metric(ru ? "Из них более 256 вариантов" : "Of these, over 256 outcomes", p.root_limit)}</p>` : ""}
       <p>${metric(ru ? "Незавершённых доигрываний" : "Unfinished paired games", p.unfinished_screens)}</p>
     </div>
     <div><h3>${ru ? "Причины отказа после обновления" : "Rejection reasons since the update"}</h3>
       <p>${reasons.join(" &nbsp; ") || (p.rejections ? (ru ? "Отказов пока нет" : "No rejections yet") : "—")}</p>
+      ${p.limited_reviews == null ? "" : `<p class="admin-empty">${metric(ru ? "Достигнут лимит в 6 вариантов" : "Reviews reaching the six-candidate limit", p.limited_reviews)}</p>`}
     </div>
   </div>` : "";
   const statuses = ru ? { ready: "Полная история", partial: "Отдельные позиции", unusable: "Недостаточно данных", pending: "Ожидает проверки" }
@@ -1491,15 +1500,159 @@ function trainingLibraryHtml() {
   return `<section class="admin-panel"><h2>${ru ? "Обучающий архив бота · длинные нарды" : "Bot training library · long backgammon"}</h2>
     <p>${ru ? "Разобрано позиций" : "Reviewed positions"} · <strong>${count(s.reviewed_positions)}/${count(s.positions)}</strong>
       &nbsp; ${metric(ru ? "Уникальных советов за всё время" : "Unique advice to date", data.modelAdvice?.lessons)}
-      &nbsp; ${metric(ru ? "Партий с советами" : "Games with advice", data.modelAdvice?.sources)}</p>
+      &nbsp; ${metric(ru ? "Партий с советами" : "Games with advice", data.modelAdvice?.sources)}
+      ${p?.history_only == null ? "" : `&nbsp; ${metric(ru ? "Позиций проверено без полной истории за всё время" : "Positions checked without complete history to date", p.history_only)}`}</p>
     <p class="admin-empty">${metric(ru ? "Партий" : "Games", s.total)} &nbsp; ${metric(ru ? "Полная история" : "Complete history", s.complete_history)}
       &nbsp; ${metric(ru ? "Проверенные отдельные позиции" : "Verified individual positions", s.verified_positions)}
       &nbsp; ${metric(ru ? "Недостаточно данных" : "Insufficient data", s.unusable)} &nbsp; ${metric(ru ? "Ожидают проверки" : "Awaiting validation", s.pending)}</p>
     ${progress}
+    ${trainingActorsHtml(p?.actors)}
+    ${trainingLogHtml(data.recentReviews)}
     <p class="admin-empty">${ru ? "Советы модели проходят оценку ходов. Статистическое подтверждение доигрываниями учитывается отдельно." : "Model advice is evaluated against alternative moves. Terminal statistical confirmation is tracked separately."}</p>
     <details><summary>${ru ? "Каталог партий" : "Game catalogue"}</summary><div style="overflow:auto;max-height:420px"><table><thead><tr>
     ${(ru ? ["Комната", "Дата", "Алгоритм", "Результат бота", "Данные", "Разбор позиций", "Стадии"] : ["Room", "Date", "Engine", "Bot result", "Data", "Positions reviewed", "Phases"]).map(label => `<th>${label}</th>`).join("")}
     </tr></thead><tbody>${rows}</tbody></table></div></details></section>`;
+}
+
+const trainingReasonLabels = new Map([
+  ["forced-board", ["Один вариант хода", "Only one resulting position"]],
+  ["forced-pass", ["Пропуск хода", "Forced pass"]],
+  ["score-threshold", ["Недостаточный выигрыш в оценке", "Insufficient improvement"]],
+  ["safety", ["Риск для позиции", "Safety check failed"]],
+  ["contact", ["Ослаблена защита при контакте", "Weaker contact defence"]],
+  ["tail", ["Слишком большой риск при неудачном броске", "Excessive downside risk"]],
+  ["screen-tie", ["Равный результат доигрывания", "Equal result in paired play"]],
+  ["screen-loss", ["Худший результат доигрывания", "Worse result in paired play"]],
+  ["screen-rejected", ["Доигрывание не подтвердило совет", "Unconfirmed in paired play"]],
+  ["panel-rejected", ["Дополнительные пары не подтвердили преимущество", "Additional pairs did not confirm the improvement"]],
+  ["verified-history-required", ["Нет полной истории", "Missing verified history"]],
+  ["not-applied", ["Совет не изменил ход", "No change to the chosen move"]],
+  ["duplicate", ["Совет уже учтён", "Advice already counted"]],
+  ["context-mismatch", ["Не совпали условия позиции", "Position context mismatch"]],
+  ["evidence-conflict", ["Противоречит накопленному опыту", "Conflicting evidence"]],
+  ["not-shortlisted", ["Не вошёл в число лучших ходов", "Outside the move shortlist"]],
+  ["same-board", ["Та же расстановка", "Same resulting position"]],
+  ["structure", ["Ослабляет структуру позиции", "Weakens the position"]],
+  ["negative-experience", ["Негативный опыт такого хода", "Negative evidence for this move"]],
+  ["result-safety", ["Снижает надёжность результата", "Less safe result"]],
+  ["koks-risk", ["Риск кокса", "Koks risk"]],
+  ["head-escape", ["Затрудняет выход с головы", "Slower escape from the head"]],
+  ["contact-defense", ["Нарушена защита при контакте", "Contact defence failed"]],
+  ["deep-safety", ["Обнаружен риск при углублённой проверке", "Risk in deeper search"]],
+  ["equity-gain", ["Недостаточный прирост оценки позиции", "Insufficient equity gain"]],
+  ["utility-gain", ["Недостаточный прирост полезности", "Insufficient utility gain"]],
+  ["tail-risk", ["Риск при худших ответах соперника", "Risk from adverse replies"]],
+  ["invalid-lesson", ["Совет не прошёл проверку", "Invalid advice"]],
+  ["accepted", ["Совет принят", "Advice accepted"]],
+  ["limit", ["Достигнут лимит вариантов", "Candidate limit reached"]],
+  ["skipped", ["Вариант пропущен", "Candidate skipped"]],
+  ["pending", ["Ожидает расчёта", "Awaiting analysis"]],
+  ["screen-pending", ["Доигрывание не завершено", "Paired play in progress"]],
+  ["analysis-budget", ["Анализ приостановлен по времени", "Analysis time slice ended"]],
+  ["terminal-budget", ["Доигрывание приостановлено по времени", "Paired play time slice ended"]],
+  ["root-limit", ["Больше 256 расстановок", "More than 256 resulting positions"]],
+]);
+
+function trainingReason(code) {
+  const labels = trainingReasonLabels.get(code) || ["Причина не указана", "Unspecified reason"];
+  return labels[state.lang === "ru" ? 0 : 1];
+}
+
+function trainingCount(n) {
+  return Number.isSafeInteger(n) && n >= 0 ? n : "—";
+}
+
+function trainingMetric(label, n) {
+  return `${label} · <strong>${trainingCount(n)}</strong>`;
+}
+
+function trainingActor(actor) {
+  const ru = state.lang === "ru";
+  if (actor === "bot") return ru ? "Бот" : "Bot";
+  if (actor === "opponent") return ru ? "Соперник" : "Opponent";
+  return ru ? "Сторона неизвестна" : "Unknown side";
+}
+
+function trainingActorsHtml(actors) {
+  if (!actors) return "";
+  const ru = state.lang === "ru";
+  const headers = ru ? ["Чей ход", "Впервые", "Повторно", "Возобновлено", "Новых советов"]
+    : ["Side to move", "First reviews", "Repeat reviews", "Resumed", "New advice"];
+  const rows = ["bot", "opponent", "unknown"].map(actor => {
+    const a = actors[actor];
+    if (!a || (actor === "unknown" && !Object.values(a).some(n => trainingCount(n) > 0))) return "";
+    return `<tr><th scope="row">${trainingActor(actor)}</th>${[a.first_reviews, a.repeat_reviews, a.resumed_reviews,
+      a.new_lessons].map(n => `<td>${trainingCount(n)}</td>`).join("")}</tr>`;
+  }).join("");
+  return `<div class="players-table-wrap">
+    <table style="width:100%;text-align:left;font-variant-numeric:tabular-nums">
+      <caption class="eyebrow" style="text-align:left">${ru ? "Разборы по стороне хода после обновления" : "Reviews by side to move since the update"}</caption>
+      <thead><tr>${headers.map(h => `<th scope="col">${h}</th>`).join("")}</tr></thead>
+      <tbody>${rows}</tbody>
+    </table></div>
+    <p class="admin-empty">${ru ? "Возобновлённые разборы могут ещё идти или уже входить в число завершённых." : "Resumed reviews include both ongoing and completed work."}</p>`;
+}
+
+function trainingLogHtml(reviews) {
+  if (!Array.isArray(reviews) || !reviews.length) return "";
+  const ru = state.lang === "ru";
+  const entries = reviews.slice(0,20).map((review, index) => {
+    const turn = Number(review.source_turn);
+    const turnLabel = review.source_turn != null && Number.isSafeInteger(turn) && turn >= 0 ? turn + 1 : "—";
+    const key = escapeHtml([review.room_code,review.source_turn,review.created_at].join("|"));
+    return `<details data-training-review="${key}" data-review-index="${index}">
+      <summary><strong>${escapeHtml(review.room_code)}</strong> · ${fmtTime(review.created_at)} ·
+        ${ru ? "Ход" : "Turn"} ${turnLabel} · ${trainingActor(review.actor)} · ${trainingReason(review.reason)}</summary>
+      <div data-review-detail></div>
+    </details>`;
+  }).join("");
+  return `<details><summary>${ru ? "Последние разборы и варианты ходов" : "Recent reviews and move alternatives"}</summary>
+    <div class="detail-section" style="max-height:min(480px,60vh);overflow:auto;grid-template-columns:minmax(0,1fr);overflow-wrap:anywhere" data-training-log>
+      <p class="admin-empty">${ru ? "До 20 разборов после обновления, до трёх на партию. В скобках указаны значения кубиков. В каждой паре сравниваем вариант с основным ходом при одинаковых бросках."
+        : "Up to 20 reviews since the update, up to three per game. Dice appear in parentheses. Each pair compares an alternative against the baseline move with identical rolls."}</p>
+      ${entries}
+    </div></details>`;
+}
+
+function trainingMove(key) {
+  if (typeof key !== "string" || !/^\d{1,2}>\d{1,2}@[1-6](,\d{1,2}>\d{1,2}@[1-6]){0,3}$/.test(key)) return "—";
+  return key.split(",").map(step => {
+    const [from,to,die] = step.split(/[>@]/);
+    return `${from}→${to === "0" ? (state.lang === "ru" ? "снятие" : "off") : to} (${die})`;
+  }).join(", ");
+}
+
+function trainingReviewDetailsHtml(review) {
+  const ru = state.lang === "ru";
+  if (review.in_progress && review.screened == null && review.completed != null) {
+    return `<p>${trainingMetric(ru ? "Оценено расстановок" : "Boards scored",review.completed)} / ${trainingCount(review.total)}</p>`;
+  }
+  const headers = ru ? ["Вариант хода", "Результат проверки", "Сравнения по парам"]
+    : ["Alternative move", "Review result", "Paired comparisons"];
+  const outcomes = ru ? ["Хуже", "Равно", "Лучше"] : ["Worse", "Equal", "Better"];
+  const candidates = Array.isArray(review.candidates) ? review.candidates.slice(0,256) : [];
+  const rows = candidates.map(candidate => {
+    const results = Array.isArray(candidate?.comparisons) ? candidate.comparisons.slice(0,3) : [];
+    const pairs = results.map((value,i) =>
+      `${i+1}. ${[-1,0,1].includes(value) ? outcomes[value+1] : "—"}`).join(" · ");
+    const reason = review.reason === "duplicate" && candidate?.reason === "accepted" ? "duplicate" : candidate?.reason;
+    return `<tr><td>${trainingMove(candidate?.move)}</td><td>${trainingReason(reason)}</td><td>${pairs || "—"}</td></tr>`;
+  }).join("");
+  return `<p>${trainingMetric(ru ? "Вариантов с основным ходом" : "Moves including baseline",review.total)}
+    &nbsp; ${trainingMetric(ru ? "Прошли оценку" : "Passed scoring",review.promising)}
+    &nbsp; ${trainingMetric(ru ? "Допущено" : "Eligible",review.eligible)}
+    &nbsp; ${trainingMetric(ru ? "Направлено на доигрывание" : "Sent to paired play",review.screened)}
+    ${review.limited === true ? ` · ${trainingReason("limit")}` : ""}</p>
+    ${rows ? `<div class="players-table-wrap"><table style="width:100%;text-align:left;border-spacing:8px;font-size:13px">
+      <thead><tr>${headers.map(h => `<th scope="col">${h}</th>`).join("")}</tr></thead>
+      <tbody>${rows}</tbody></table></div>` : ""}`;
+}
+
+// Keep hundreds of alternatives per position out of the five-second render loop.
+function populateTrainingReview(row) {
+  const holder = row.querySelector("[data-review-detail]");
+  const review = state.trainingLibrary?.recentReviews?.[Number(row.dataset.reviewIndex)];
+  if (review && holder && !holder.childElementCount) holder.innerHTML = trainingReviewDetailsHtml(review);
 }
 
 function validPairedReport(r) {
@@ -2310,6 +2463,11 @@ document.addEventListener("click", async event => {
   }
 });
 
+app.addEventListener("toggle", event => {
+  const row = event.target;
+  if (row.open && row.matches("[data-training-review]")) populateTrainingReview(row);
+}, true);
+
 document.addEventListener("change", event => {
   if (!event.target.matches("[data-message-player-select]")) return;
   state.selectedMessagePlayerId = event.target.value;
@@ -2338,7 +2496,7 @@ function adminMessageEditorActive() {
 }
 
 function markAdminScrollInteraction(event) {
-  if (event.target?.closest?.(".history-admin, .chat-admin")) {
+  if (event.target?.closest?.(".history-admin, .chat-admin, [data-training-log]")) {
     adminScrollInteractionUntil = Date.now() + 8000;
   }
 }

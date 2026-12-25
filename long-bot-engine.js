@@ -1,8 +1,8 @@
 /* generated from bot-engine/long/*.ts */
 (function () {
   'use strict';
-  const NARDU_LONG_BOT_POLICY_IMPLEMENTATION_ID = '70cabec12b48dce6a587e06906052e85dd7e24ff2ce7ea2b03cc1d7b441b9410';
-  const NARDU_LONG_BOT_BOARD_MODEL_COMPATIBILITY = Object.freeze({"schema":"long-board-model-transfer-compat-v1","policyImplementationId":"70cabec12b48dce6a587e06906052e85dd7e24ff2ce7ea2b03cc1d7b441b9410","sourcePolicyImplementationId":"2eac358adb59616fd96c7fe84fad43ef252d010906d6f6d7c69ac46c92c207b2","sourceBundleSha256":"91228846724b92af4ca25ecbf9f16fb05257f6605c83150bcfc46832faa61fd8","sourceRulesSha256":"6561996b3d148e0a10a972347474c7be4332a891437e3d6565d36020f7520623","previousPlayingPolicyImplementationId":"7a263bcd3a44b7248b1b369e18dd552f1a5053e4f0772561f13c9a95e56abfa7","previousBundleSha256":"eaef5de3e3125b41d6fc8b9b229416a70d94986ad327039c646a74cd44bd1389","immediatePredecessorPlayingPolicyImplementationId":"db212e88d758f309b3ac3027c857acc55e8a415d1cdf4da3b5d753eea82be10b","immediatePredecessorBundleSha256":"1a1b19b954230e7b21c7a1a5b3c829937e6922e04690d51a02a3010cdd99a7e9","headEscapeGuard":"preserve-release-when-gateway-worsens-v1","headEscapePlayingPolicyImplementationId":"1df51161ea08533712a1f392adc76a7116b4f20bf0e566c1ca244a9d46295f0a","headEscapeBundleSha256":"dc1402ccf10a0faf97e601335cd081d1b190ec3636f13b35b39f0d0ffb8da3f1","contactDefenseGuard":"preserve-bridges-and-last-head-anchor-v1","contactDefensePlayingPolicyImplementationId":"06611894f7abdfe158a431d564f05bf47772ff05b1a684f26bacb775b711578a","contactDefenseBundleSha256":"01f998d2ce337a25af782ec7090bd7301905286d0c60daa41b95387c2b3c753b","defensiveTransferGuard":"match-source-board-defense-context-v1","defensiveTransferPlayingPolicyImplementationId":"d8cfc3442dd5c9e81a8f13bfe34052a86aa6df4bbf3fe9b7e3aca780161dece9","defensiveTransferBundleSha256":"f570c3051b8e6e469d5c66030573597f04aa218aa4a8613028fb538a5161a6cd","legalReplyGuard":"mandatory-legal-primary-and-continuation-replies-v1","legalRepliesPlayingPolicyImplementationId":"9417fd02f1f6957e878c0376aa00dbf91d2c6e3065269d27a3b2846b52e3ff13","legalRepliesBundleSha256":"e5e8e9d8e0fa11912c186e1e40864f78381cdcfaea26504264ff467757b04920","modelLessonDeepGuard":"bounded-recovery-continuation-v1","deepLessonPlayingPolicyImplementationId":"4f657d76f2d0e13d6ed2c09b123a52747140d76227a6703f7cb08cd03d4d8b98","deepLessonBundleSha256":"727523ba3ee8f966efe1dd63138d5831671f38e1e3d5b8f41336bfa82fb6150d","homeFenceGuard":"rear-army-support-and-reserved-fence-replies-v1","metricReusePlayingPolicyImplementationId":"2cf2a28743ea7c8cbfaa111418fe04bef5604ad98aa419ac2eb6292a36cad888","metricReuseBundleSha256":"e557b7a4c5c3d7a9707ba84c88ebc5b7f92f00de90ce82d8a4b384f1c8b60cff","neutralHomeProgressGuard":"complete-noninferior-replies-and-reachable-defense-v1","raceBalanceSafetyPlayingPolicyImplementationId":"1dbe3f84b75dce57245c658c81e86775aa27666c473710692ffcd1c10906c1ca","raceBalanceSafetyBundleSha256":"8254ce72f3552238d1a7c88824882d11dbeee482b9a607d1b8bcfb33ff1f535f","scope":"model-advice-only-with-fresh-dice-comparison","terminalEvidenceAlias":false});
+  const NARDU_LONG_BOT_POLICY_IMPLEMENTATION_ID = '5f1e5bf7a25fc5af558f2447db984eeaf3c1aa42db45d0cfcf42941a80477edb';
+  const NARDU_LONG_BOT_BOARD_MODEL_COMPATIBILITY = Object.freeze({"schema":"long-board-model-transfer-compat-v1","policyImplementationId":"5f1e5bf7a25fc5af558f2447db984eeaf3c1aa42db45d0cfcf42941a80477edb","sourcePolicyImplementationId":"2eac358adb59616fd96c7fe84fad43ef252d010906d6f6d7c69ac46c92c207b2","sourceBundleSha256":"91228846724b92af4ca25ecbf9f16fb05257f6605c83150bcfc46832faa61fd8","sourceRulesSha256":"6561996b3d148e0a10a972347474c7be4332a891437e3d6565d36020f7520623","previousPlayingPolicyImplementationId":"7a263bcd3a44b7248b1b369e18dd552f1a5053e4f0772561f13c9a95e56abfa7","previousBundleSha256":"eaef5de3e3125b41d6fc8b9b229416a70d94986ad327039c646a74cd44bd1389","immediatePredecessorPlayingPolicyImplementationId":"db212e88d758f309b3ac3027c857acc55e8a415d1cdf4da3b5d753eea82be10b","immediatePredecessorBundleSha256":"1a1b19b954230e7b21c7a1a5b3c829937e6922e04690d51a02a3010cdd99a7e9","headEscapeGuard":"preserve-release-when-gateway-worsens-v1","headEscapePlayingPolicyImplementationId":"1df51161ea08533712a1f392adc76a7116b4f20bf0e566c1ca244a9d46295f0a","headEscapeBundleSha256":"dc1402ccf10a0faf97e601335cd081d1b190ec3636f13b35b39f0d0ffb8da3f1","contactDefenseGuard":"preserve-bridges-and-last-head-anchor-v1","contactDefensePlayingPolicyImplementationId":"06611894f7abdfe158a431d564f05bf47772ff05b1a684f26bacb775b711578a","contactDefenseBundleSha256":"01f998d2ce337a25af782ec7090bd7301905286d0c60daa41b95387c2b3c753b","defensiveTransferGuard":"match-source-board-defense-context-v1","defensiveTransferPlayingPolicyImplementationId":"d8cfc3442dd5c9e81a8f13bfe34052a86aa6df4bbf3fe9b7e3aca780161dece9","defensiveTransferBundleSha256":"f570c3051b8e6e469d5c66030573597f04aa218aa4a8613028fb538a5161a6cd","legalReplyGuard":"mandatory-legal-primary-and-continuation-replies-v1","legalRepliesPlayingPolicyImplementationId":"9417fd02f1f6957e878c0376aa00dbf91d2c6e3065269d27a3b2846b52e3ff13","legalRepliesBundleSha256":"e5e8e9d8e0fa11912c186e1e40864f78381cdcfaea26504264ff467757b04920","modelLessonDeepGuard":"bounded-recovery-continuation-v1","deepLessonPlayingPolicyImplementationId":"4f657d76f2d0e13d6ed2c09b123a52747140d76227a6703f7cb08cd03d4d8b98","deepLessonBundleSha256":"727523ba3ee8f966efe1dd63138d5831671f38e1e3d5b8f41336bfa82fb6150d","homeFenceGuard":"rear-army-support-and-reserved-fence-replies-v1","metricReusePlayingPolicyImplementationId":"2cf2a28743ea7c8cbfaa111418fe04bef5604ad98aa419ac2eb6292a36cad888","metricReuseBundleSha256":"e557b7a4c5c3d7a9707ba84c88ebc5b7f92f00de90ce82d8a4b384f1c8b60cff","neutralHomeProgressGuard":"complete-noninferior-replies-and-reachable-defense-v1","raceBalanceSafetyPlayingPolicyImplementationId":"1dbe3f84b75dce57245c658c81e86775aa27666c473710692ffcd1c10906c1ca","raceBalanceSafetyBundleSha256":"8254ce72f3552238d1a7c88824882d11dbeee482b9a607d1b8bcfb33ff1f535f","fenceAttackPlayingPolicyImplementationId":"70cabec12b48dce6a587e06906052e85dd7e24ff2ce7ea2b03cc1d7b441b9410","fenceAttackBundleSha256":"041c4fdf4e59239fbc251c77e1c06265156aa824e7da431d0f9496065b84d546","scope":"model-advice-only-with-fresh-dice-comparison","terminalEvidenceAlias":false});
 
 /* bot-engine/long/metrics.ts */
 
@@ -3835,33 +3835,51 @@ function preservesBoardModelDeepSafety(candidate, baseline) {
     && candidate.tactical[key] >= baseline.tactical[key] - tolerance);
 }
 
+// missedKoksRescue measures all unused exits, including ordinary development.
+// Only veto an exit trade during a real rescue or for the last rear checkers.
+// Exact and transferred advice still pass the independent safety comparisons.
+function preservesBoardModelKoksRescue(state, color, candidate, baseline) {
+  if (Number(candidate.features.missedKoksRescue || 0) <= Number(baseline.features.missedKoksRescue || 0)) return true;
+  return startZoneCount(state, color) > 2 && koksRescuePressure(state, color) === 0;
+}
+
 function applyBoardModelLesson(state, color, ranked, eligible, baseline, patterns, adapter, weights, situation) {
   // Independently confirmed terminal corrections take precedence over a
   // model teacher. A weaker model must not reverse their selected action.
-  if (!baseline || !ranked.length || ranked[0] !== baseline) return;
+  if (!baseline || !ranked.length || !patterns.length) return;
   const positionKey = boardLessonPositionKey(state, color);
-  const lesson = patterns.filter(validBoardModelLesson).find(p => p.positionKey === positionKey
-    && p.contextKey === baseline.experience?.contextKey && p.actionKey === baseline.experience?.actionKey);
-  if (!lesson) return;
+  const exact = patterns.filter(p => p.positionKey === positionKey && validBoardModelLesson(p));
+  if (!exact.length) return;
+  const reject = reason => {
+    ranked[0].features.boardModelLessonRejection = reason;
+    return false;
+  };
+  if (ranked[0] !== baseline) return reject('evidence-conflict');
+  const lesson = exact.find(p => p.contextKey === baseline.experience?.contextKey
+    && p.actionKey === baseline.experience?.actionKey);
+  if (!lesson) return reject('context-mismatch');
   if (patterns.some(p => p.creditVersion === 9 && p.contextKey === lesson.contextKey
-    && p.actionKey === lesson.preferredActionKey)) return;
+    && p.actionKey === lesson.preferredActionKey)) return reject('evidence-conflict');
   const proposed = adapter.applySequence(state, lesson.preferredMoves, color);
   const key = after => JSON.stringify([Object.entries(after.points || {})
     .filter(([, p]) => p?.count > 0).sort(([a], [b]) => Number(a) - Number(b)),
     after.off?.white || 0, after.off?.dark || 0]);
   const preferred = proposed && eligible.find(c => key(c.after) === key(proposed));
-  if (!preferred || preferred === baseline
-    || !isAdaptiveStructuralAlternative(state, color, preferred, baseline)
-    || Number(preferred.experienceAdjustment || 0) < 0
-    || Number(preferred.features.resultSafetyAfter || 0) < Number(baseline.features.resultSafetyAfter || 0)
-    || Number(preferred.features.missedKoksRescue || 0) > Number(baseline.features.missedKoksRescue || 0)) return;
+  if (!preferred) return reject('not-shortlisted');
+  if (preferred === baseline) return reject('same-board');
+  if (!preservesBoardModelKoksRescue(state, color, preferred, baseline)) return reject('koks-risk');
+  if (!isAdaptiveStructuralAlternative(state, color, preferred, baseline)) return reject('structure');
+  if (Number(preferred.experienceAdjustment || 0) < 0) return reject('negative-experience');
+  if (Number(preferred.features.resultSafetyAfter || 0) < Number(baseline.features.resultSafetyAfter || 0)) {
+    return reject('result-safety');
+  }
   if (!preservesBoardModelHeadEscape(state, color, preferred, baseline)) {
     baseline.features.boardModelHeadEscapeVetoes = Number(baseline.features.boardModelHeadEscapeVetoes || 0) + 1;
-    return;
+    return reject('head-escape');
   }
   if (!preservesContactDefense(state, color, preferred, baseline)) {
     baseline.features.boardModelContactDefenseVetoes = Number(baseline.features.boardModelContactDefenseVetoes || 0) + 1;
-    return;
+    return reject('contact-defense');
   }
   // Re-evaluate even an exact historical recommendation under today's
   // evaluator and opponent replies. Its stored heuristic score is provenance,
@@ -3870,12 +3888,14 @@ function applyBoardModelLesson(state, color, ranked, eligible, baseline, pattern
   const { control, evaluated } = comparison;
   if (!preservesBoardModelDeepSafety(evaluated, control)) {
     baseline.features.boardModelDeepSafetyVetoes = Number(baseline.features.boardModelDeepSafetyVetoes || 0) + 1;
-    return;
+    return reject('deep-safety');
   }
   const utility = c => adaptiveReplyUtility(c.tactical, situation);
-  if (evaluated.tactical.expectedEquity < control.tactical.expectedEquity + 0.025
-    || utility(evaluated) < utility(control) + 0.025
-    || evaluated.tactical.lowerTailEquity < control.tactical.lowerTailEquity - 0.06 * situation.comebackPressure) return;
+  if (evaluated.tactical.expectedEquity < control.tactical.expectedEquity + 0.025) return reject('equity-gain');
+  if (utility(evaluated) < utility(control) + 0.025) return reject('utility-gain');
+  if (evaluated.tactical.lowerTailEquity < control.tactical.lowerTailEquity - 0.06 * situation.comebackPressure) {
+    return reject('tail-risk');
+  }
   preferred.tactical = { ...evaluated.tactical, evaluationSource:'live-learned-exact-comparison-v1' };
   preferred.experience = experienceDescriptor(state, color, preferred.features, preferred.tactical);
   preferred.features.boardModelLessonApplied = 1;
@@ -4112,7 +4132,7 @@ function applyTransferredBoardModelLesson(state, color, ranked, eligible, baseli
   for (const candidate of uniqueCandidatePositions([baseline, ...eligible]).slice(1)) {
     const f = candidate.features, base = baseline.features;
     if (!isAdaptiveStructuralAlternative(state, color, candidate, baseline)
-      || f.resultSafetyAfter < base.resultSafetyAfter || f.missedKoksRescue > base.missedKoksRescue
+      || f.resultSafetyAfter < base.resultSafetyAfter || !preservesBoardModelKoksRescue(state, color, candidate, baseline)
       || f.offGain < base.offGain || f.avoidableHomeShuffleMoves > base.avoidableHomeShuffleMoves
       || candidate.experienceAdjustment < 0) continue;
     const descriptor = experienceDescriptor(state, color, f, candidate.tactical);
@@ -8637,6 +8657,8 @@ const BOARD_MODEL_COMPATIBILITY = typeof NARDU_LONG_BOT_BOARD_MODEL_COMPATIBILIT
 function acceptsBoardModelPolicyImplementationId(value) {
   return /^[0-9a-f]{64}$/.test(POLICY_IMPLEMENTATION_ID)
     && (value === POLICY_IMPLEMENTATION_ID || value === BOARD_MODEL_COMPATIBILITY?.sourcePolicyImplementationId
+      || (value === '70cabec12b48dce6a587e06906052e85dd7e24ff2ce7ea2b03cc1d7b441b9410'
+        && BOARD_MODEL_COMPATIBILITY?.fenceAttackPlayingPolicyImplementationId === value)
       || (value === '1dbe3f84b75dce57245c658c81e86775aa27666c473710692ffcd1c10906c1ca'
         && BOARD_MODEL_COMPATIBILITY?.raceBalanceSafetyPlayingPolicyImplementationId === value)
       || (value === '2cf2a28743ea7c8cbfaa111418fe04bef5604ad98aa419ac2eb6292a36cad888'

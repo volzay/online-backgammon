@@ -8,9 +8,13 @@ const H=require('./generate-long-bot-shadow-replay');
 const ROOT=path.resolve(__dirname,'..');
 const VERSION='long-native-terminal-regression-screen-v1';
 const BASELINE='dc1402ccf10a0faf97e601335cd081d1b190ec3636f13b35b39f0d0ffb8da3f1';
-// Only this release used the same playing policy, opponent and continuation rules.
+// The two named releases have the same cold planner, frozen opponent and
+// continuation rules. A new playing policy must explicitly review this bridge.
 const PREVIOUS_LIBRARY='551cee2f2f3e2c27806045d36570776a7041104ddd03645f2a9a7406f0f064f6';
+const QUEUE_LIBRARY='f3a48e914220951eb9edb83fc2ea0ebb6f3a29b041b5d795a112a6c22905e154';
 const COMPATIBLE_POLICY='70cabec12b48dce6a587e06906052e85dd7e24ff2ce7ea2b03cc1d7b441b9410';
+const PANEL_POLICY='5f1e5bf7a25fc5af558f2447db984eeaf3c1aa42db45d0cfcf42941a80477edb';
+const PANEL='paired-3-v1';
 const HASH=/^[0-9a-f]{64}$/;
 const BASELINE_FILE='bot-engine/long/training/terminal-screen-baseline-v1.json';
 const sha=x=>crypto.createHash('sha256').update(typeof x==='string'||Buffer.isBuffer(x)?x:H.stableStringify(x)).digest('hex');
@@ -114,14 +118,19 @@ function terminalResult(state,color,plies,traceHash){
 }
 function compareValues(a,b){for(let i=0;i<a.length;i++){if(a[i]!==b[i])return Math.sign(a[i]-b[i]);}return 0;}
 function importUnfinishedPair(store,manifest,key,game){
- if(manifest.policyImplementationId!==COMPATIBLE_POLICY||manifest.runtimeDigest===PREVIOUS_LIBRARY)return null;
+ if(manifest.policyImplementationId!==PANEL_POLICY||!HASH.test(manifest.runtimeDigest)
+  ||[PREVIOUS_LIBRARY,QUEUE_LIBRARY].includes(manifest.runtimeDigest))return null;
  // Match the entire input, including both moves, the chronological tape and the
- // frozen opponent. Never carry a finished comparison into a new release.
- const priorKey=sha({...manifest,runtimeDigest:PREVIOUS_LIBRARY});
- const prior=store.read(priorKey);
+ // frozen opponent. A finished recent pair takes precedence over stale progress.
+ const olderKey=runtimeDigest=>sha({...manifest,policyImplementationId:COMPATIBLE_POLICY,runtimeDigest});
+ const queueKey=olderKey(QUEUE_LIBRARY),firstKey=olderKey(PREVIOUS_LIBRARY);
+ let priorKey=queueKey,prior=store.read(queueKey);
+ if(!prior){priorKey=firstKey;prior=store.read(firstKey);}
  if(!prior)return null;
  if(prior.manifestHash!==priorKey||sha(prior.manifest)!==priorKey)throw Error('Terminal-screen predecessor manifest drift');
  if(prior.result||prior.arms?.control?.state?.winner&&prior.arms?.recommended?.state?.winner)return null;
+ if(prior.resumedFromManifest!==undefined&&(priorKey!==queueKey||prior.resumedFromManifest!==firstKey))
+  throw Error('Terminal-screen predecessor origin invalid');
  const arms={};
  for(const name of ['control','recommended']){
   const arm=prior.arms?.[name],s=arm?.state;
@@ -143,19 +152,21 @@ function importUnfinishedPair(store,manifest,key,game){
   }
   if(arm.plies===1){
    const root=apply(game,manifest.state,name==='control'?manifest.baselineMoves:manifest.preferredMoves);
-   if(!root||H.afterPositionKey(root)!==H.afterPositionKey(s)
-    ||sha([priorKey,name,H.afterPositionKey(root)])!==arm.trace)throw Error('Terminal-screen predecessor move mismatch');
+   const pos=H.afterPositionKey(root);
+   let trace=sha([prior.resumedFromManifest||priorKey,name,pos]);
+   if(prior.resumedFromManifest)trace=sha([queueKey,firstKey,name,trace,1,pos]);
+   if(!root||pos!==H.afterPositionKey(s)||trace!==arm.trace)throw Error('Terminal-screen predecessor move mismatch');
   }
   // Keep the old file untouched and bind each new trace to its predecessor.
   arms[name]={state:clone(s),next:arm.next,plies:arm.plies,trace:sha([key,priorKey,name,arm.trace,arm.plies,H.afterPositionKey(s)])};
  }
  return {manifestHash:key,manifest,resumedFromManifest:priorKey,arms};
 }
-function runScreen({state,baselineMoves,preferredMoves,sourceTurnIndex,tape,source,id,store,onResume,maxElapsedMs=60000,maxFuturePlies=512,maxWorkPlies=Infinity}){
+function runPair({state,baselineMoves,preferredMoves,sourceTurnIndex,tape,source,id,store,onResume,maxFuturePlies=512},trial,budget){
  // Native normalization may stamp startedAt while the short teacher searches.
  // Process-local clocks and presentation metadata cannot identify a cohort.
  state=H.stateFromSnapshot(state);
- const started=Date.now(),{current,opponent}=loadRuntimes();tape=normalizeTape(tape);
+ const {current,opponent}=loadRuntimes();tape=normalizeTape(tape);
  if(id.policyImplementationId!==current.engine.policyImplementationId||!Number.isInteger(sourceTurnIndex)||sourceTurnIndex<0
   ||sourceTurnIndex>=tape.length||tape[sourceTurnIndex].color!==state.turn
   ||JSON.stringify(tape[sourceTurnIndex].dice)!==JSON.stringify(state.dice))throw Error('Terminal-screen root identity invalid');
@@ -163,35 +174,42 @@ function runScreen({state,baselineMoves,preferredMoves,sourceTurnIndex,tape,sour
   fingerprint:source.fingerprint,gameId:source.trainingGameId,sourceTurnIndex,color:state.turn,
   state:JSON.parse(H.stableStringify(state)),baselineMoves:H.canonicalMoves(baselineMoves),preferredMoves:H.canonicalMoves(preferredMoves),
   tapeHash:sha(tape),baselineBundleSha256:BASELINE};
- // Future dice never depend on the selected action or on a computed outcome.
- const seed=sha([VERSION,source.fingerprint,sourceTurnIndex,manifest.tapeHash]);
+ // Trial zero keeps the original playback protocol and checkpoint key.
+ // Generated dice depend on the pre-move position and trial only. In
+ // particular, switching candidates cannot select a different continuation.
+ const seed=trial===0?sha([VERSION,source.fingerprint,sourceTurnIndex,manifest.tapeHash])
+  :sha([PANEL,trial,manifest.gameId,sourceTurnIndex,manifest.state]);
+ if(trial)manifest.scenario={schema:PANEL,trial,seed};
  const key=sha(manifest);let saved=store.read(key);
  if(saved&&(saved.manifestHash!==key||sha(saved.manifest)!==key))throw Error('Terminal-screen manifest drift');
- if(!saved){
+ if(!saved&&!trial){
   saved=importUnfinishedPair(store,manifest,key,current.game);
   if(saved)store.write(key,saved);
  }
- const resumed=Boolean(saved&&!saved.result);
- const progress=()=>onResume?.({plies:saved.arms.control.plies+saved.arms.recommended.plies,imported:Boolean(saved.resumedFromManifest),resumed});
- if(resumed)progress();
+ budget.resumed ||= Boolean(saved);
+ budget.imported ||= Boolean(saved?.resumedFromManifest);
+ const progress=()=>onResume?.({plies:budget.plies+saved.arms.control.plies+saved.arms.recommended.plies,
+  imported:budget.imported,resumed:budget.resumed});
+ if(saved&&!saved.result)progress();
  if(!saved){saved={manifestHash:key,manifest,arms:{}};
   for(const [name,moves]of Object.entries({control:baselineMoves,recommended:preferredMoves})){
    const after=apply(current.game,state,moves);if(!after)throw Error('Terminal-screen root action illegal');
    saved.arms[name]={state:after,next:sourceTurnIndex+1,plies:1,trace:sha([key,name,H.afterPositionKey(after)])};
   }store.write(key,saved);
  }
- let worked=0;
  for(const name of ['control','recommended']){
   const arm=saved.arms[name];
   while(!arm.state.winner){
-   if(arm.plies>=maxFuturePlies||worked>=maxWorkPlies||Date.now()-started>=maxElapsedMs){store.write(key,saved);return {status:'capacity',key,completedArms:Object.values(saved.arms).filter(a=>a.state.winner).length};}
-   const color=arm.state.turn,entry=tape[arm.next];
+   if(arm.plies>=maxFuturePlies||budget.remaining<=0||Date.now()>=budget.deadline){
+    return {status:'capacity',key,completedArms:Object.values(saved.arms).filter(a=>a.state.winner).length};
+   }
+   const color=arm.state.turn,entry=trial===0?tape[arm.next]:null;
    if(entry&&entry.color!==color)throw Error('Terminal-screen turn stream drift');
    const dice=entry?.dice||supplementaryDice(seed,arm.next,color);current.game.applyRoll(arm.state,dice);
    let after=null;
    if(color!==state.turn&&entry)after=apply(current.game,arm.state,entry.moves);
    if(!after)after=plan(color===state.turn?current:opponent,arm.state);
-   arm.state=after;arm.next++;arm.plies++;worked++;
+   arm.state=after;arm.next++;arm.plies++;budget.remaining--;
    arm.trace=sha([arm.trace,color,dice,H.afterPositionKey(after)]);store.write(key,saved);progress();
   }
  }
@@ -200,8 +218,35 @@ function runScreen({state,baselineMoves,preferredMoves,sourceTurnIndex,tape,sour
  const comparison=compareValues(recommended.value,control.value);
  const result={schema:VERSION,complete:true,accepted:comparison>0,comparison,sampleCount:1,terminalOutcomeConfirmed:false,
   policyImplementationId:id.policyImplementationId,runtimeDigest:id.runtimeDigest,sourceFingerprint:source.fingerprint,
-  sourceTurnIndex,color:state.turn,pairing:'archived-tape-and-fixed-extension-v1',sameFutureDice:true,tapeHash:manifest.tapeHash,
+  sourceTurnIndex,color:state.turn,pairing:trial?'generated-pair-v1':'archived-tape-and-fixed-extension-v1',sameFutureDice:true,tapeHash:manifest.tapeHash,
   manifestHash:key,baselineOpponentPolicyImplementationId:opponent.engine.policyImplementationId,control,recommended};
- saved.result=result;store.write(key,saved);return {status:'complete',...result};
+ if(!saved.result){saved.result=result;store.write(key,saved);}
+ budget.plies+=control.plies+recommended.plies;
+ return {status:'complete',...result};
 }
-module.exports={VERSION,BASELINE_FILE,privateStore,tapeFromTurns,runScreen,compareValues,supplementaryDice};
+function workBudget({maxElapsedMs=60000,maxWorkPlies=Infinity}){
+ return {deadline:Date.now()+maxElapsedMs,remaining:maxWorkPlies,plies:0,resumed:false,imported:false};
+}
+function runScreen(opts){
+ return runPair(opts,0,workBudget(opts));
+}
+function runPanel(opts){
+ const budget=workBudget(opts);
+ const primary=runPair(opts,0,budget);
+ if(primary.status==='capacity')return primary;
+ const panel={schema:PANEL,comparisons:[primary.comparison],trials:[]};
+ if(!primary.accepted)return {...primary,panel};
+ for(const trial of [1,2]){
+  const pair=runPair(opts,trial,budget);
+  if(pair.status==='capacity')return {...pair,panel};
+  const {comparison,sameFutureDice,manifestHash,control,recommended}=pair;
+  panel.comparisons.push(comparison);
+  panel.trials.push({comparison,sameFutureDice,manifestHash,control,recommended});
+ }
+ // The second component is signed severity, so a change from a mars loss to
+ // an ordinary loss is an improvement, while the reverse vetoes admission.
+ const accepted=panel.comparisons.filter(x=>x===1).length>=2&&panel.trials.every(({control,recommended})=>
+  recommended.value[0]>=control.value[0]&&recommended.value[1]>=control.value[1]);
+ return {...primary,panel,accepted,...(accepted?{}:{reason:'panel-rejected'})};
+}
+module.exports={VERSION,BASELINE_FILE,privateStore,tapeFromTurns,runScreen,runPanel,compareValues,supplementaryDice};

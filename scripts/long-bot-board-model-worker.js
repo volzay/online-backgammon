@@ -81,6 +81,11 @@ async function teacherModules() {
     import(pathToFileURL(path.join(ROOT, 'bot-engine/long', `${name}.ts`)).href)));
 }
 const BATCH_SIZE = 4;
+const MAX_COMPARISONS = 6;
+const PREVIOUS = {
+  runtimeDigest:'f3a48e914220951eb9edb83fc2ea0ebb6f3a29b041b5d795a112a6c22905e154',
+  policyImplementationId:'70cabec12b48dce6a587e06906052e85dd7e24ff2ce7ea2b03cc1d7b441b9410',
+};
 const TACTICAL_FIELDS = ['expectedEquity','lowerTailEquity','upperTailEquity',
   'expectedSelfEvaluation','expectedOpponentEvaluation'];
 function compactResult(t) {
@@ -92,14 +97,24 @@ function compactResult(t) {
 // the compact scores to the actual legal ordering, not just the queue cursor.
 function analysisCheckpoint(store, id, source, turn, turnIndex, cold, candidates) {
   if (!store) return null;
-  const key = sha(stableStringify({
-    schema:'long-board-reply-batches-v1', id, batchSize:BATCH_SIZE, weights:WEIGHTS,
+  const batchKey = release => sha(stableStringify({
+    schema:'long-board-reply-batches-v1', id:release, batchSize:BATCH_SIZE, weights:WEIGHTS,
     fingerprint:source.fingerprint, game:source.trainingGameId || source.archiveId,
     sourceTurnIndex:turn.sourceTurnIndex ?? turnIndex, state:stateFromSnapshot(turn.state),
     executed:canonicalMoveKey(turn.executedMoves), baseline:canonicalMoveKey(cold.sequence),
     roots:candidates.map(c => [afterPositionKey(c.after),canonicalMoveKey(c.sequence)]),
   }));
-  const saved = store.read(key) ?? { key, scores:[], applicable:{} };
+  const key = batchKey(id);
+  let saved = store.read(key);
+  // Only rank with experience changed in this policy. Reuse matching cold
+  // reply scores, never a predecessor's vetoes, decisions or results.
+  if (!saved && id.policyImplementationId === '5f1e5bf7a25fc5af558f2447db984eeaf3c1aa42db45d0cfcf42941a80477edb') {
+    const oldKey = batchKey(PREVIOUS), old = store.read(oldKey);
+    if (old?.key === oldKey) saved = { key, scores:old.scores, applicable:{} };
+  }
+  saved ??= { key, scores:[], applicable:{} };
+  saved.veto ??= {};
+  saved.rejected ??= {};
   const { scores, applicable } = saved;
   if (saved.key !== key || !Array.isArray(scores) || scores.length > candidates.length
     || (scores.length !== candidates.length && scores.length % BATCH_SIZE)
@@ -110,7 +125,7 @@ function analysisCheckpoint(store, id, source, turn, turnIndex, cold, candidates
   }
   scores.forEach((s,i) => { candidates[i].tactical = compactResult(s); });
   const progress = { key, total:candidates.length, completed:scores.length, resumed:scores.length };
-  return { progress, applicable,
+  return { progress, applicable, veto:saved.veto, rejected:saved.rejected,
     save(batch = []) {
       scores.push(...batch.map(c => c.tactical));
       progress.completed = scores.length;
@@ -118,14 +133,19 @@ function analysisCheckpoint(store, id, source, turn, turnIndex, cold, candidates
     },
   };
 }
-function appliedMove(engine, lesson, state, runtimeOptions, recommended) {
+function appliedMove(engine, lesson, state, runtimeOptions, recommended, entry) {
   const trial = { ...lesson, aggregateId:sha(stableStringify(lesson)) };
-  if (!engine.validBoardModelLesson(trial)) return null;
+  if (!engine.validBoardModelLesson(trial)) {
+    if (entry) entry.reason = 'invalid-lesson';
+    return null;
+  }
   try {
     engine.setExperience([trial], 'server');
     const learned = engine.rank(state, runtimeOptions)[0];
-    return learned?.features.boardModelLessonApplied === 1
-      && afterPositionKey(learned.after) === afterPositionKey(recommended.after) ? learned : null;
+    if (learned?.features.boardModelLessonApplied === 1
+      && afterPositionKey(learned.after) === afterPositionKey(recommended.after)) return learned;
+    if (entry) entry.reason = learned?.features.boardModelLessonRejection || 'not-applied';
+    return null;
   } finally { engine.setExperience([], 'server'); }
 }
 async function reviewTurn(turn, source, turnIndex, id = identity(), options = {}) {
@@ -191,10 +211,23 @@ async function reviewTurn(turn, source, turnIndex, id = identity(), options = {}
   const measurements = c => ({ expectedEquity:c.tactical.expectedEquity, utility:utility(c),
     lowerTailEquity:c.tactical.lowerTailEquity, selfEvaluation:c.tactical.expectedSelfEvaluation,
     opponentEvaluation:c.tactical.expectedOpponentEvaluation });
+  const diagnostics = { total:candidates.length, promising:promising.length, eligible:alternatives.length,
+    screened:0, limited:false, candidates:[] };
+  const entries = new Map();
+  for (const c of [...alternatives, ...candidates.filter(c => c !== baseline && !alternatives.includes(c))]) {
+    const reason = alternatives.includes(c) ? 'pending' : !promising.includes(c) ? 'score-threshold'
+      : !preservesContactDefense(state,state.turn,c,baseline) ? 'contact'
+      : c.tactical.lowerTailEquity < baseline.tactical.lowerTailEquity-0.06 ? 'tail' : 'safety';
+    const entry = {move:canonicalMoveKey(c.sequence), reason};
+    diagnostics.candidates.push(entry);
+    entries.set(c,entry);
+  }
+  if (options.screenLesson) progress.diagnostics = diagnostics;
   let screened = 0;
   let reason = !promising.length ? 'score-threshold' : !alternatives.length ? 'safety' : 'not-applied';
   const rejectedScreens = [];
   for (const recommended of alternatives) {
+    const entry = entries.get(recommended);
     const lesson = { creditVersion:10, evidenceSchema:'long-server-board-model-pattern-v1',
       trustDomain:'nardu/server-long-bot-board-model/v1', reviewerVersion:VERSION,
       scoreSemantics:'heuristic-turn-equity-v1', opponentReplyModel:'best-of-bounded-legal-replies-v1',
@@ -214,43 +247,66 @@ async function reviewTurn(turn, source, turnIndex, id = identity(), options = {}
       baseline:measurements(baseline), recommended:measurements(recommended),
       historicalExecutedMoves:turn.executedMoves, baselineMoves:canonicalMoves(cold.sequence) };
     if (options.screenLesson) {
-      // A short reply model proposes an action; only a complete paired
-      // continuation may admit it to a screened production release.
-      if (screened >= 2) break;
-      if (Date.now() >= deadline) return pause();
-      // Only spend two full continuations on a move the live policy can
-      // actually select. A positive preflight is never admission evidence.
+      // Only count a candidate when we actually compare continuations.
+      // The persisted negative receipt is bound to this exact ordered root.
+      if (screened >= MAX_COMPARISONS) {
+        diagnostics.limited = true;
+        entry.reason = 'limit';
+        continue;
+      }
       const index = candidates.indexOf(recommended);
+      const rejected = options.multiPair && checkpoint?.rejected[index];
+      if (rejected) {
+        if (rejected.move !== entry.move || !['screen-tie','screen-loss','panel-rejected'].includes(rejected.reason))
+          throw Error('Invalid candidate checkpoint');
+        reason = rejected.reason;
+        Object.assign(entry,rejected);
+        diagnostics.screened = ++screened;
+        continue;
+      }
+      if (Date.now() >= deadline) return pause();
       let applicable = checkpoint?.applicable[index];
       if (applicable === undefined) {
-        // A pre-upgrade screen already has an ordered pair on disk. Keep
-        // its original slot even if the new preflight would skip it.
-        applicable = (options.resumeScreen === true && !slowerExit(recommended))
-          || Boolean(appliedMove(engine,lesson,state,runtimeOptions,recommended));
+        applicable = Boolean(appliedMove(engine,lesson,state,runtimeOptions,recommended,entry));
         if (checkpoint) {
           checkpoint.applicable[index] = applicable;
+          if (!applicable) checkpoint.veto[index] = entry.reason;
           checkpoint.save();
         }
       }
-      if (!applicable) continue;
+      if (!applicable) {
+        entry.reason = checkpoint?.veto[index] || entry.reason;
+        continue;
+      }
       if (Date.now() >= deadline) return pause();
-      screened++;
+      diagnostics.screened = ++screened;
+      entry.reason = 'screen-pending';
       const screening = await options.screenLesson({ state, baselineMoves:lesson.baselineMoves,
         preferredMoves:lesson.preferredMoves, sourceTurnIndex:turn.sourceTurnIndex,
         source, id, maxElapsedMs:Math.max(1, Math.min(60000, deadline-Date.now())) });
+      entry.comparisons = screening.panel?.comparisons || (Number.isInteger(screening.comparison) ? [screening.comparison] : []);
       if (screening.status === 'capacity') return { status:'capacity', turnIndex,
         phase:'terminal-screen', reason:'terminal-budget', screeningKey:screening.key, ...progress };
       if (screening.complete !== true || screening.accepted !== true || screening.comparison !== 1) {
-        reason = screening.reason === 'verified-history-required' ? screening.reason
+        reason = ['verified-history-required','panel-rejected'].includes(screening.reason) ? screening.reason
           : screening.comparison === 0 ? 'screen-tie' : screening.comparison === -1 ? 'screen-loss' : 'screen-rejected';
+        entry.reason = reason;
+        if (options.multiPair && checkpoint && ['screen-tie','screen-loss','panel-rejected'].includes(reason)) {
+          checkpoint.rejected[index] = {...entry};
+          checkpoint.save();
+        }
         rejectedScreens.push({ reason, manifestHash:screening.manifestHash, comparison:screening.comparison,
           control:screening.control, recommended:screening.recommended });
         continue;
       }
+      if (options.multiPair && (screening.panel?.comparisons.length !== 3 || screening.panel.trials.length !== 2))
+        throw Error('Incomplete paired evidence');
       lesson.screening = screening;
     }
-    const learned = appliedMove(engine,lesson,state,runtimeOptions,recommended);
+    const learned = appliedMove(engine,lesson,state,runtimeOptions,recommended,entry);
     if (learned) {
+      entry.reason = 'accepted';
+      for (const row of diagnostics.candidates) if (row.reason === 'pending') row.reason = 'skipped';
       // Native rank adds opportunity-relative koks/home annotations which a
       // single described sequence cannot know. Preserve the actual applied key.
       lesson.preferredActionKey = learned.experience.actionKey;
