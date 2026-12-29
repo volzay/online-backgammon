@@ -30,7 +30,8 @@
   }
 
   let games = [], game, replay, loading, index = 0, side, after, preview, timer;
-  let loadingList = false, listReady = false;
+  let loadingList = false, listReady = false, queuedResult = '';
+  let lastListRead = 0, pickerRefreshDue = false;
   let cache, pending, scanning, statsOpen = false, filter = 'all';
   const signed = n => (n > 0 ? '+' : '') + n.toLocaleString(t('ru-RU','en-GB'), {minimumFractionDigits:1, maximumFractionDigits:1});
   const frame = () => replay.turns[index];
@@ -143,6 +144,7 @@
     try {
       const entries = monitor || games.length ? games : await source.loadGames({summariesOnly:true});
       if (signal.aborted) return;
+      if (!monitor && !games.length) lastListRead = Date.now();
       games = entries;
       $('choose').disabled = !games.length;
       const params = new URLSearchParams(location.search);
@@ -182,29 +184,68 @@
       if (signal.aborted) return;
       notice(t('Не удалось загрузить журнал. Проверьте подключение и вход в аккаунт.', 'Could not load the game. Check your connection and account.'), true);
     } finally {
-      if (!signal.aborted) listReady = true;
+      if (!signal.aborted) {
+        listReady = true;
+        flushQueuedRefresh();
+      }
     }
   }
   // Another device may finish a game while this tab is open. Refresh just
   // the summaries, leaving the current turn, scan and filters intact.
   async function refreshList() {
-    if (monitor || account.guest || !listReady || loadingList || document.hidden) return;
+    if (!listReady || loadingList || document.hidden || !currentPlayer()) return;
     const request = loading;
+    const saved = queuedResult;
+    const readList = saved || pickerRefreshDue;
+    queuedResult = '';
+    pickerRefreshDue = false;
     loadingList = true;
     try {
-      const next = await source.loadGames({summariesOnly:true});
-      if (request !== loading || request.signal.aborted || account.id !== NarduApp.getUser()?.id) return;
+      const latestKey = games.length ? source.keyFor(games[0]) : '';
+      const next = await source.loadGames({
+        summariesOnly: true, refresh: { userId: account.id, latestKey: readList ? undefined : latestKey },
+      });
+      if (request !== loading) {
+        // Selection changed while the list was loading. Replay a notification
+        // against the new selection only if the result is still missing.
+        queuedResult ||= saved;
+        return;
+      }
+      if (!next || request.signal.aborted || !currentPlayer()) return;
+      lastListRead = Date.now();
+      pickerRefreshDue = false;
       if (games.length === next.length && games.every((g,i) => source.keyFor(g) === source.keyFor(next[i]))) return;
       const previous = new Map(games.map(g => [source.keyFor(g), g]));
       games = next.map(g => previous.get(source.keyFor(g)) || g);
       $('choose').disabled = games.length === 0;
-      if (!game && games.length) return load();
       if ($('picker').open) showGames();
+      if (!game && games.length) return load();
     } catch {
       // Keep the last readable list when a background refresh is offline.
     } finally {
       loadingList = false;
+      flushQueuedRefresh();
     }
+  }
+  function currentPlayer() {
+    if (monitor || !account?.id || account.guest) return false;
+    const user = NarduApp.getUser();
+    return user?.id === account.id && !user.guest;
+  }
+  function flushQueuedRefresh() {
+    if (queuedResult && games.some(g => source.keyFor(g) === queuedResult)) queuedResult = '';
+    if (queuedResult || pickerRefreshDue) return refreshList();
+  }
+  function refreshPicker() {
+    // A delayed submission may be older than the newest finished game.
+    // Reconcile on explicit opens only, never on a timer in an idle picker.
+    pickerRefreshDue = Date.now() - lastListRead >= 30000;
+    return refreshList();
+  }
+  function resultSaved({ userId, resultKey }) {
+    if (!currentPlayer() || account.id !== userId || !resultKey || games.some(g => source.keyFor(g) === resultKey)) return;
+    queuedResult = resultKey;
+    return refreshList();
   }
   function playerBar(c,state) {
     const active = frame().color === c;
@@ -450,7 +491,7 @@
     $('search').value = '';
     showGames();
     openDialog('picker');
-    refreshList();
+    refreshPicker();
   };
   $('help').onclick = () => openDialog('explanation');
   $('close-picker').onclick = () => $('picker').close();
@@ -553,10 +594,11 @@
     schedule();
   });
   if (!monitor && !account.guest) {
+    NarduApp.onGameResultSaved?.(resultSaved);
     window.addEventListener('focus', refreshList);
     setInterval(() => {
-      if (!games.length || $('picker').open) refreshList();
-    }, 15000);
+      if (!document.hidden && (!games.length || $('picker').open)) refreshList();
+    }, window.NarduSupabase?.configured?.() ? 5000 : 15000);
   }
   window.addEventListener('storage', () => {
     if (!monitor && NarduApp.getUser()?.id !== account.id) location.reload();
@@ -566,6 +608,11 @@
   window.addEventListener('pageshow', event => {
     if (!event.persisted) return;
     if (!monitor && NarduApp.getUser()?.id !== account.id) return location.reload();
+    if (currentPlayer()) {
+      refreshList();
+      schedule();
+      return;
+    }
     games = [];
     load();
   });

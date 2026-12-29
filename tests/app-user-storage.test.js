@@ -59,6 +59,38 @@ function loadApp(storage, { withContext = false } = {}) {
   return withContext ? { app: context.window.NarduApp, context, sessionStorage } : context.window.NarduApp;
 }
 
+test('confirmed results wake only other views of the same registered player with a compact hint', () => {
+  const storage = quotaStorage({ 'narduh-user': JSON.stringify({ id: 'alice', name: 'Alice', registered: true }) });
+  const { app, context } = loadApp(storage, { withContext: true });
+  const listeners = new Set();
+  context.window.addEventListener = (name, fn) => { if (name === 'storage') listeners.add(fn); };
+  context.window.removeEventListener = (_, fn) => listeners.delete(fn);
+  const received = [];
+  const stop = app.onGameResultSaved(value => received.push({ ...value }));
+  const key = 'narduh-result-saved-v1';
+  const send = newValue => listeners.forEach(fn => fn({ key, newValue }));
+  assert.equal(app.notifyGameResultSaved('bob', 'result'), false);
+  assert.equal(app.notifyGameResultSaved('alice', ''), false);
+  assert.equal(app.notifyGameResultSaved('alice', 'result'), true);
+  const saved = storage.getItem(key);
+  const hint = { userId: 'alice', resultKey: 'result' };
+  assert.deepEqual(JSON.parse(saved), hint);
+  send(null);
+  send('{');
+  send(JSON.stringify({ userId: 'bob', resultKey: 'result' }));
+  send(JSON.stringify({ userId: 'alice', resultKey: {} }));
+  send(saved);
+  storage.setItem('narduh-user', JSON.stringify({ id: 'alice', guest: true }));
+  send(saved);
+  assert.equal(app.notifyGameResultSaved('alice', 'game2'), false);
+  storage.setItem('narduh-user', JSON.stringify({ id: 'bob', name: 'Bob', registered: true }));
+  send(saved);
+  send(JSON.stringify({ userId: 'bob', resultKey: 'game2' }));
+  stop();
+  assert.equal(listeners.size, 0);
+  assert.deepEqual(received, [hint]);
+});
+
 test('oversized match logs are compacted before a profile reaches localStorage quota', () => {
   const oversizedHistory = Array.from({ length: 60 }, (_, index) => ({
     resultKey: `room-${index}`,

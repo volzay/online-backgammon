@@ -170,22 +170,26 @@ window.NarduMatchReviewSource = (function () {
     if (!account?.id || user()?.id !== account.id) throw new Error('Review account changed');
   }
 
-  async function authenticatedClient(account) {
+  async function authenticatedClient(account, background = false) {
     const client = await window.NarduSupabase.client();
-    const { data, error } = await client.auth.getUser();
-    if (error || data?.user?.id !== account.id) throw new Error('Review session expired');
+    // On a refresh the current session is just a local identity check. The
+    // authenticated rating_events request is still authorised by RLS.
+    const local = background && typeof client.auth.getSession === 'function';
+    const { data, error } = await (local ? client.auth.getSession() : client.auth.getUser());
+    const id = local ? data?.session?.user?.id : data?.user?.id;
+    if (error || id !== account.id) throw new Error('Review session expired');
     ensureCurrent(account);
     return client;
   }
 
-  async function ratings(client, account, summariesOnly, key = '') {
+  async function ratings(client, account, { summariesOnly, key, latestOnly }) {
     const fields = 'review_version,result_key,opponent,opponent_rating,did_win,mode,result_type,winner,delta,rating_after,created_at';
     // Summaries omit the signed ledger until the player selects a match.
     const payload = summariesOnly ? 'room_code:score->>roomCode,variant:score->finalState->>variant' : 'score,history';
-    const query = client.from('rating_events').select(fields + ',' + payload)
+    const query = client.from('rating_events').select(latestOnly ? 'review_version,result_key' : fields + ',' + payload)
       .eq('user_id', account.id).eq('review_version', 1);
     const { data, error } = await (key ? query.eq('result_key', key).limit(1)
-      : query.order('created_at', { ascending: false }).limit(100));
+      : query.order('created_at', { ascending: false }).order('result_key', { ascending: false }).limit(latestOnly ? 1 : 100));
     ensureCurrent(account);
     // During rollout an older schema must never cause an unfiltered retry.
     if (error && /review_version/i.test(error.message || '')
@@ -201,13 +205,16 @@ window.NarduMatchReviewSource = (function () {
     if (!key || owners.get(game) !== account.id) throw new Error('Unknown game');
     if (account.guest || game.history.length || !window.NarduSupabase?.configured?.()) return game;
     const client = await authenticatedClient(account);
-    const [row] = await ratings(client, account, false, key);
+    const [row] = await ratings(client, account, { key });
     if (row?.result_key !== key) throw new Error('Unknown game');
     return normalise(row, account);
   }
 
-  async function loadGames({ summariesOnly = false } = {}) {
+  async function loadGames({ summariesOnly = false, refresh } = {}) {
     const account = user();
+    if (refresh && (!summariesOnly || !account?.id || account.guest || account.id !== refresh.userId)) {
+      throw new Error('Review account changed');
+    }
     if (!account?.id) return [];
     if (account.guest) return reviews(readGuestRows(account), account);
     if (!window.NarduSupabase?.configured?.()) {
@@ -218,8 +225,15 @@ window.NarduMatchReviewSource = (function () {
       if (profile.user?.id !== account.id) throw new Error('Review account mismatch');
       return reviews(profile.games, account);
     }
-    const client = await authenticatedClient(account);
-    const rows = await ratings(client, account, summariesOnly);
+    const client = await authenticatedClient(account, Boolean(refresh));
+    // A passive check never reads the score JSON unless the list changed.
+    // A confirmed new result from another tab can skip this round trip.
+    if (typeof refresh?.latestKey === 'string') {
+      const [latest] = await ratings(client, account, { latestOnly: true });
+      if ((latest?.result_key || '') === refresh.latestKey) return null;
+      if (!latest) return [];
+    }
+    const rows = await ratings(client, account, { summariesOnly });
     return rows.map(row => normalise(row, account));
   }
 

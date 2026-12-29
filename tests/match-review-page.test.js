@@ -7,46 +7,153 @@ const { rules } = require('../lib/fair-dice-rules');
 const source = name => fs.readFileSync(path.join(__dirname, '..', name), 'utf8');
 
 test('a registered review picks up new results without replacing the open game', async () => {
-  const js = source('match-review.js');
-  const refresh = js.slice(js.indexOf('async function refreshList()'), js.indexOf('function playerBar'));
-  const account = { id: 'player' };
-  const controls = { picker: { open: true }, choose: { disabled: true } };
-  let loads = 0, renders = 0, reads = 0;
-  const first = { resultKey: 'one' }, second = { resultKey: 'two' };
-  let response = [first];
-  const ctx = {
-    monitor: null, account, NarduApp: { getUser: () => account },
-    document: { hidden: false }, loading: new AbortController(), listReady: true, loadingList: false,
-    games: [], game: null, $: id => controls[id],
-    load() { loads++; }, showGames() { renders++; },
-    source: {
-      keyFor: game => game.resultKey,
-      loadGames(options) { assert.equal(options.summariesOnly, true); reads++; return response; },
-    },
-  };
-  vm.runInNewContext(refresh, ctx);
+  const { ctx, picker, choose, first } = reviewTab();
+  ctx.games = [];
+  ctx.game = null;
+  ctx.response = [first];
   await ctx.refreshList();
-  assert.equal(controls.choose.disabled, false);
-  assert.equal(loads, 1);
+  assert.equal(choose.disabled, false);
+  assert.equal(ctx.loads, 1);
   first.variant = 'long';
   ctx.game = first;
-  response = [second, { resultKey: 'one' }];
+  picker.open = true;
+  const second = { resultKey: 'two' };
+  ctx.response = [second, { resultKey: 'one' }];
   await ctx.refreshList();
-  assert.equal(loads, 1);
-  assert.equal(renders, 1);
+  assert.equal(ctx.loads, 1);
+  assert.equal(ctx.renders, 1);
   assert.equal(ctx.games[0], second);
   assert.equal(ctx.games[1], first);
   assert.equal(ctx.game, first);
-  ctx.document.hidden = true;
-  await ctx.refreshList();
-  ctx.document.hidden = false;
-  ctx.monitor = first;
-  await ctx.refreshList();
-  assert.equal(reads, 2);
-  ctx.monitor = null;
   ctx.source.loadGames = () => { ctx.loading.abort(); return []; };
   await ctx.refreshList();
   assert.equal(ctx.games.length, 2);
+});
+
+function reviewTab({ monitor = null, guest = false } = {}) {
+  const js = source('match-review.js');
+  const refresh = js.slice(js.indexOf('async function refreshList()'), js.indexOf('function playerBar'));
+  const hooks = js.slice(js.indexOf("document.addEventListener('visibilitychange'"), js.lastIndexOf('  init();'));
+  const account = { id: 'alice', guest };
+  const events = {}, reads = [], picker = { open: false }, choose = { disabled: true };
+  const first = { resultKey: 'one' };
+  const listen = (name, fn) => { events[name] = fn; };
+  const ctx = {
+    monitor, account, queuedResult: '', listReady: true, loadingList: false, loading: new AbortController(),
+    lastListRead: Date.now(), pickerRefreshDue: false, loads: 0,
+    games: [first], game: first, index: 22, filter: 'differences', renders: 0,
+    document: { hidden: false, addEventListener: listen },
+    window: { addEventListener: listen, NarduSupabase: { configured: () => true } },
+    NarduApp: { getUser: () => account, onGameResultSaved: fn => listen('saved', fn) },
+    source: {
+      keyFor: g => g.resultKey,
+      loadGames({ refresh, summariesOnly }) { assert.equal(summariesOnly, true); reads.push(refresh); return ctx.response; },
+    },
+    setInterval(fn, ms) { events.tick = fn; events.ms = ms; },
+    $: id => id === 'picker' ? picker : choose,
+    load() { ctx.loads++; }, showGames() { ctx.renders++; }, stop() {}, schedule() {},
+  };
+  vm.runInNewContext(refresh + '\n' + hooks, ctx);
+  return { ctx, events, reads, picker, choose, first };
+}
+
+test('only visible empty or open lists poll, with an immediate check on focus and resume', async () => {
+  const { ctx, events, reads, picker, first } = reviewTab();
+  assert.equal(events.ms, 5000);
+  events.tick();
+  assert.equal(reads.length, 0);
+  picker.open = true;
+  ctx.document.hidden = true;
+  events.tick();
+  events.focus();
+  assert.equal(reads.length, 0);
+  ctx.document.hidden = false;
+  ctx.response = null;
+  events.visibilitychange();
+  events.focus();
+  await Promise.resolve();
+  events.tick();
+  await Promise.resolve();
+  assert.deepEqual(reads.map(r => r.latestKey), ['one', 'one']);
+  assert.equal(ctx.renders, 0);
+  picker.open = false;
+  events.pageshow({ persisted: true });
+  await Promise.resolve();
+  assert.equal(ctx.game, first);
+  assert.equal(ctx.index, 22);
+  assert.equal(ctx.loads, 0);
+  ctx.games = [];
+  events.tick();
+  assert.equal(reads.at(-1).latestKey, '');
+});
+
+test('saved results wait for visibility and in-flight reads, without resetting selection or duplicating reads', async () => {
+  const { ctx, events, reads, picker, first } = reviewTab();
+  const saved = { userId: 'alice', resultKey: 'two' };
+  picker.open = true;
+  events.saved({ ...saved, userId: 'bob' });
+  events.saved({ ...saved, resultKey: 'one' });
+  ctx.listReady = false;
+  events.saved(saved);
+  ctx.listReady = true;
+  ctx.document.hidden = true;
+  ctx.flushQueuedRefresh();
+  assert.equal(reads.length, 0);
+  ctx.document.hidden = false;
+  ctx.response = [{ resultKey: 'two' }, first];
+  await events.focus();
+  events.saved(saved);
+  assert.equal(reads.length, 1);
+  assert.equal(reads[0].userId, 'alice');
+  assert.equal(reads[0].latestKey, undefined);
+  let release;
+  ctx.response = new Promise(resolve => { release = resolve; });
+  const passive = events.focus();
+  events.saved({ ...saved, resultKey: 'three' });
+  events.saved({ ...saved, resultKey: 'three' });
+  ctx.response = [{ resultKey: 'three' }, ...ctx.games];
+  release(null);
+  await passive;
+  await Promise.resolve();
+  assert.deepEqual(reads.map(r => r.latestKey), [undefined, 'two', undefined]);
+  assert.equal(ctx.games[0].resultKey, 'three');
+  assert.equal(ctx.renders, 2);
+  assert.equal(ctx.game, first);
+  assert.equal(ctx.index, 22);
+  assert.equal(ctx.filter, 'differences');
+  assert.equal(ctx.loads, 0);
+});
+
+test('an explicit reopen catches late submissions with an unchanged newest key, at most once per 30s', async () => {
+  const { ctx, events, reads, picker, first } = reviewTab();
+  picker.open = true;
+  ctx.lastListRead -= 31000;
+  ctx.response = null;
+  events.tick();
+  await Promise.resolve();
+  assert.equal(reads[0].latestKey, 'one');
+  ctx.response = [first, { resultKey: 'late' }];
+  await ctx.refreshPicker();
+  assert.equal(reads[1].latestKey, undefined);
+  assert.equal(ctx.games[1].resultKey, 'late');
+  await ctx.refreshPicker();
+  assert.equal(reads[2].latestKey, 'one');
+  assert.equal(ctx.renders, 1);
+});
+
+test('a guest, monitor or different account cannot receive personal review updates', async () => {
+  for (const options of [{ guest: true }, { monitor: {} }]) {
+    const { events, reads } = reviewTab(options);
+    assert.equal(events.saved, undefined);
+    assert.equal(events.tick, undefined);
+    events.visibilitychange();
+    assert.equal(reads.length, 0);
+  }
+  const { ctx, events, reads } = reviewTab();
+  ctx.NarduApp.getUser = () => ({ id: 'bob' });
+  events.saved({ userId: 'alice', resultKey: 'two' });
+  await events.focus();
+  assert.equal(reads.length, 0);
 });
 
 test('client entry points, evaluator and board assets are shipped together', () => {

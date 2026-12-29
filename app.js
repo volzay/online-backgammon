@@ -3,6 +3,7 @@
   const THEME_KEY = 'narduh-theme';
   const LANG_KEY = 'narduh-lang';
   const USER_KEY = 'narduh-user';
+  const RESULT_SAVED_KEY = 'narduh-result-saved-v1';
   const GUEST_ENTRY_KEY = 'narduh-guest-entry-v1';
   const GUEST_CREDENTIAL_KEY = 'narduh-guest-credential-v1';
   const GUEST_PROOF_DOMAIN = 'nardu/guest/v1';
@@ -1310,6 +1311,28 @@
       if (event.key === key && key === turnConfirmationKey()) onChange(getTurnConfirmation());
     });
   }
+  // A hint for other tabs only. Readers always fetch the actual result under RLS.
+  function validResultSignal(signal, user = getUser()) {
+    return isRegisteredUser(user) && signal?.userId === user.id
+      && typeof signal.resultKey === 'string' && signal.resultKey.length > 0 && signal.resultKey.length <= 120;
+  }
+  function notifyGameResultSaved(userId, resultKey) {
+    const signal = { userId, resultKey };
+    return validResultSignal(signal) && safeStorageSet(RESULT_SAVED_KEY, JSON.stringify(signal));
+  }
+  function onGameResultSaved(onSaved) {
+    const userId = getUser()?.id;
+    function receive(event) {
+      if (event.key !== RESULT_SAVED_KEY || !event.newValue || event.newValue.length > 1024) return;
+      let signal;
+      try { signal = JSON.parse(event.newValue); } catch { return; }
+      if (signal?.userId === userId && validResultSignal(signal)) {
+        onSaved({ userId, resultKey: signal.resultKey });
+      }
+    }
+    window.addEventListener('storage', receive);
+    return () => window.removeEventListener('storage', receive);
+  }
   function ratingTierFor(rating) {
     const value = Number(rating);
     if (!Number.isFinite(value)) return 'Bronze';
@@ -1916,6 +1939,7 @@
     applyBoardStyle, currentBoardStyle,
     applyCheckerStyle, currentCheckerStyle,
     getTurnConfirmation, setTurnConfirmation, watchTurnConfirmation,
+    notifyGameResultSaved, onGameResultSaved,
     applyLang, currentLang, dicts,
     getUser, setUser, beginGuestSession, logout, requireAuth, requireGuest,
     ratingTierFor, isRegisteredUser, isRatedUser, assignProfileRating, tierLabel, formatRating,

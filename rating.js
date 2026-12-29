@@ -120,7 +120,8 @@ window.NarduRating = (function () {
         user.tier = result?.tier || tierFor(user.rating);
         user.ratingEligible = true;
         const current = NarduApp.getUser();
-        if (current && !current.guest && current.id === user.id) {
+        // Confirmed results persist the rating and compact receipt together in record().
+        if (!confirmed && current && !current.guest && current.id === user.id) {
           persistUserSafely({ ...current, rating: user.rating, tier: user.tier, ratingEligible: true });
         }
         return {
@@ -241,6 +242,11 @@ window.NarduRating = (function () {
       });
   }
 
+  function signalSaved(userId, resultKey) {
+    // Notification failure must never retry a successful rating transaction.
+    try { NarduApp.notifyGameResultSaved?.(userId, resultKey); } catch {}
+  }
+
   /* record a finished game in the current user's profile */
   function record(opponentName, opponentRating, didWin, mode = 'bot', resultKey = '', details = {}) {
     const user = NarduApp.getUser();
@@ -305,6 +311,7 @@ window.NarduRating = (function () {
             ratingEligible: true,
             history: [compactEntry, ...previous.filter(item => item.resultKey !== compactEntry.resultKey)].slice(0, 50),
           });
+          signalSaved(initialUserId, syncEntry.resultKey);
         }
         return authoritative;
       }).catch(() => null);
@@ -315,7 +322,10 @@ window.NarduRating = (function () {
       ...(Array.isArray(user.history) ? user.history.map(compactHistoryEntry) : []),
     ].slice(0, 50);
     persistUserSafely(user);
-    const syncPromise = syncRegisteredRating(user, syncEntry);
+    const syncPromise = syncRegisteredRating(user, syncEntry).then(result => {
+      if (result) signalSaved(user.id, syncEntry.resultKey);
+      return result;
+    });
     return { delta, rating: user.rating, tier: user.tier, syncPromise };
   }
 

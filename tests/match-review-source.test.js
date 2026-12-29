@@ -34,7 +34,7 @@ function setup({ account = owner, auth = account.id, rows = [receipt], profile, 
       return {
         select(fields) { call.fields = fields; return this; },
         eq(key, value) { call.filters[key] = value; return this; },
-        order() { return this; },
+        order(column, options) { (call.order ||= []).push([column, options.ascending]); return this; },
         limit(limit) {
           call.limit = limit;
           if (error) return { error };
@@ -97,6 +97,46 @@ test('settings link selects exactly one personal game and loads only its signed 
   assert.deepEqual(calls[0].filters, { user_id: owner.id, review_version: 1 });
   assert.ok(calls.every(call => call.fields.includes('review_version')));
   assert.equal(calls.length, 2);
+});
+
+test('a passive review check reads one key under the current session, then summaries only on change', async () => {
+  const rows = [receipt];
+  const { api, client, calls } = setup({ rows });
+  let sessions = 0;
+  client.auth.getSession = () => { sessions++; return { data: { session: { user: owner } } }; };
+  client.auth.getUser = () => assert.fail('refresh must not request the auth server');
+  const check = latestKey => api.loadGames({ summariesOnly: true, refresh: { userId: owner.id, latestKey } });
+  assert.equal(await check(resultKey), null);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].fields, 'review_version,result_key');
+  assert.deepEqual(calls[0].order, [['created_at', false], ['result_key', false]]);
+  assert.equal(calls[0].limit, 1);
+  const [game] = await check('');
+  assert.equal(game.resultKey, resultKey);
+  assert.deepEqual(calls.map(c => c.limit), [1, 1, 100]);
+  assert.equal((await check()).length, 1); // cross-tab receipt skips the probe
+  assert.equal(calls.length, 4);
+  rows.length = 0;
+  assert.equal(await check(''), null);
+  assert.equal((await check(resultKey)).length, 0);
+  assert.equal(calls.length, 6);
+  assert.equal(sessions, 5);
+  for (const call of calls) {
+    assert.deepEqual(call.filters, { user_id: owner.id, review_version: 1 });
+    assert.doesNotMatch(call.fields, /,history/);
+  }
+});
+
+test('background checks reject an absent or switched session without a ledger request', async () => {
+  const { api, client, calls } = setup();
+  const check = userId => api.loadGames({ summariesOnly: true, refresh: { userId, latestKey: '' } });
+  for (const session of [null, { user: { id: 'bob' } }]) {
+    client.auth.getSession = () => ({ data: { session } });
+    await assert.rejects(check(owner.id));
+  }
+  client.auth.getSession = () => ({ data: { session: { user: owner } } });
+  await assert.rejects(check('bob'));
+  assert.equal(calls.length, 0);
 });
 
 test('old results and cached profile entries are excluded even when a full ledger exists', async () => {

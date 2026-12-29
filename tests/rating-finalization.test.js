@@ -8,6 +8,7 @@ const ROOT = path.join(__dirname, '..');
 
 function loadRating({
   failLocalWrite = false,
+  notifyGameResultSaved,
   profile = {},
   sessionUserId = 'user-1',
   lookup,
@@ -42,6 +43,7 @@ function loadRating({
   };
   context.window.window = context.window;
   context.window.NarduApp = {
+    notifyGameResultSaved,
     getUser: () => user,
     setUser: next => {
       if (failLocalWrite) throw new Error('QuotaExceededError');
@@ -134,6 +136,29 @@ function recordBotRoom(rating, onlyIfMissing = false) {
     finishedAt: new Date(finishedAt).toISOString(),
   });
 }
+
+test('result hints follow the commit, never a failure or an account change, and cannot reject it', async () => {
+  const signals = [];
+  for (const scenario of ['error', 'stale', 'ok']) {
+    const { rating, user, writes } = loadRating({
+      notifyGameResultSaved(...args) {
+        signals.push(args);
+        throw new Error('Storage unavailable');
+      },
+      respond() {
+        if (scenario === 'stale') user.id = 'other';
+        return scenario === 'error' ? { error: { message: 'Rejected' } }
+          : { data: { rating: 1412, delta: 12, tier: 'Silver' } };
+      },
+    });
+    const pending = recordBotRoom(rating);
+    assert.deepEqual(signals, []);
+    const confirmed = await pending.syncPromise;
+    assert.equal(writes.length, scenario === 'ok' ? 1 : 0);
+    if (scenario === 'ok') assert.equal(confirmed.rating, 1412);
+  }
+  assert.deepEqual(signals, [['user-1', resultKey]]);
+});
 
 test('a fresh player gets only the server-confirmed rating for a win in a real bot room', async () => {
   let resolveRpc;
