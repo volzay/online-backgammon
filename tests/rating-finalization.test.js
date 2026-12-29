@@ -265,6 +265,19 @@ test('two-player rooms retain the participant-checked RPC and its complete resul
   assert.equal(JSON.stringify(payload.p_history), JSON.stringify(history));
 });
 
+test('a long two-player game keeps its opening event for verification and replay', async () => {
+  const { rating, rpcCalls, writes } = loadRating();
+  const history = Array.from({ length: 501 }, (_, i) => ({ move: i }));
+  history.push({ opening: true, host: 5, guest: 2, openingMove: true });
+  const score = { roomCode, finalState: { phase: 'over', winner: 'white', finishedAt } };
+  await rating.record('Opponent', 1400, true, 'remote', resultKey, {
+    winner: 'white', score, history,
+  }).syncPromise;
+  assert.equal(rpcCalls[0].payload.p_history.at(-1).opening, true);
+  assert.equal(writes.at(-1).history[0].historyCount, 502);
+  assert.equal(writes.at(-1).history[0].history, undefined);
+});
+
 test('returning from a finished room repairs only a missing award', async () => {
   for (const existing of [true, false]) {
     const { rating, writes, rpcCalls } = loadRating({

@@ -1907,6 +1907,13 @@ create table if not exists public.rating_events (
 alter table public.rating_events
 add column if not exists history jsonb not null default '[]'::jsonb;
 
+-- Enable review only for results inserted after activation. Existing rows
+-- keep the missing-value default 0, including on repeated deployments.
+alter table public.rating_events
+  add column if not exists review_version smallint not null default 0;
+alter table public.rating_events
+  alter column review_version set default 1;
+
 create table if not exists public.bot_training_games (
   id uuid primary key default gen_random_uuid(),
   room_id uuid references public.rooms(id) on delete set null,

@@ -844,6 +844,13 @@ function publicAccountProfile(user) {
     .slice(0, 100)
     .map(entry => ({
       resultKey: entry.resultKey,
+      reviewVersion: entry.reviewVersion,
+      variant: entry.variant,
+      roomCode: entry.roomCode,
+      cube: entry.cube,
+      cubeMode: entry.cubeMode,
+      openingDiceMode: entry.openingDiceMode,
+      startedAt: entry.startedAt,
       ts: Number(entry.ts || Date.parse(entry.finishedAt || "") || Date.now()),
       at: entry.finishedAt || (entry.ts ? new Date(Number(entry.ts)).toISOString() : ""),
       opponent: entry.opponent || "",
@@ -852,7 +859,7 @@ function publicAccountProfile(user) {
       mode: entry.mode || "",
       resultType: entry.resultType || "",
       score: entry.score || null,
-      history: Array.isArray(entry.history) ? entry.history.slice(0, 500) : [],
+      history: Array.isArray(entry.history) ? entry.history.slice(0, 5000) : [],
       delta: Number(entry.delta || 0),
       ratingAfter: Number(entry.ratingAfter || user.rating),
       tierAfter: entry.tierAfter || user.tier,
@@ -2238,6 +2245,13 @@ async function handleApi(req, res, url) {
         assignRegisteredRating(user, nextRating);
         user.ratingHistory.unshift({
           resultKey,
+          reviewVersion: 1,
+          roomCode,
+          variant: finished.variant,
+          cube: finished.cube,
+          cubeMode: finished.cubeMode,
+          openingDiceMode: finished.openingDiceMode,
+          startedAt: finished.startedAt,
           ts: Number(body.ts || Date.now()),
           finishedAt: body.finishedAt || new Date(Number(body.ts || Date.now())).toISOString(),
           opponent: String(body.opponent || "").slice(0, 32),
@@ -2252,7 +2266,8 @@ async function handleApi(req, res, url) {
                 dark: Number(body.score.dark) || 0,
               }
             : null,
-          history: Array.isArray(body.history) ? body.history.slice(0, 500) : [],
+          history: Array.isArray(finished.history) ? finished.history.slice(0, 5000)
+            : Array.isArray(body.history) ? body.history.slice(0, 5000) : [],
           delta,
           ratingAfter: user.rating,
           tierAfter: user.tier,

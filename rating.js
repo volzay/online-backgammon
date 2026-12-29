@@ -5,6 +5,9 @@
 window.NarduRating = (function () {
   const K = 24;
   const DEFAULT_RATING = 1000;
+  // Keep the opening in long games. Replay and roll verification both
+  // accept up to 5,000 events, stored newest first.
+  const MAX_GAME_EVENTS = 5000;
   const TIERS = [
     { name: 'Diamond', min: 2100 },
     { name: 'Platinum', min: 1800 },
@@ -107,7 +110,7 @@ window.NarduRating = (function () {
         p_result_type: ['mars', 'koks'].includes(entry.resultType) ? entry.resultType : '',
         p_winner: entry.winner === 'dark' ? 'dark' : (entry.winner === 'white' ? 'white' : ''),
         p_score: entry.score && typeof entry.score === 'object' ? entry.score : {},
-        p_history: Array.isArray(entry.history) ? entry.history.slice(0, 500) : [],
+        p_history: Array.isArray(entry.history) ? entry.history.slice(0, MAX_GAME_EVENTS) : [],
         p_finished_at: entry.finishedAt || new Date().toISOString(),
       };
       const { data: result, error: resultError } = await client.rpc(rpcName, payload);
@@ -160,7 +163,7 @@ window.NarduRating = (function () {
           white: Number(entry.score.white) || 0,
           dark: Number(entry.score.dark) || 0,
         } : null,
-        history: Array.isArray(entry.history) ? entry.history.slice(0, 500) : [],
+        history: Array.isArray(entry.history) ? entry.history.slice(0, MAX_GAME_EVENTS) : [],
         delta: Number(entry.delta || 0),
         rating_after: rating,
       };

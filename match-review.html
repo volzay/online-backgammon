@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="ru" data-theme="night">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="referrer" content="same-origin">
+  <title>Разбор партий · Нарды</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Instrument+Serif&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="match-review.css">
+</head>
+<body>
+  <main class="review">
+    <header class="review-head">
+      <a href="settings.html#history" id="back"><span class="brand-mark">Н</span></a>
+      <h1 data-i18n="match_review_title">Разбор партий</h1>
+      <a id="bookmark" hidden></a>
+      <button id="choose" type="button" disabled></button>
+      <button id="theme" type="button"></button>
+      <button id="language" type="button"></button>
+    </header>
+    <div id="notice" role="status"></div>
+    <div id="workspace" hidden>
+      <div id="meta"></div>
+      <div class="review-grid">
+        <section id="viewer">
+          <div class="review-player" id="north"></div>
+          <div id="position" role="img"></div>
+          <div class="review-player" id="south"></div>
+          <div class="playback">
+            <label for="timeline" id="counter"></label>
+            <input id="timeline" type="range" min="1" value="1">
+            <div class="transport">
+              <button id="first"></button><button id="prev"></button>
+              <button id="play"></button>
+              <button id="next"></button><button id="last"></button>
+            </div>
+            <div class="switches">
+              <button id="before"></button><button id="after"></button>
+            </div>
+            <button id="flip"></button>
+          </div>
+        </section>
+        <aside>
+          <section class="evaluation">
+            <div class="bar-title"><h2 id="move-title"></h2><button id="help"></button></div>
+            <div id="analysis" aria-live="polite"></div>
+          </section>
+          <section class="record">
+            <div class="record-nav">
+              <button id="turns-tab"></button>
+              <button id="stats-tab"></button>
+              <button id="scan"></button>
+            </div>
+            <div id="filters">
+              <button id="all"></button><button id="key"></button><button id="differences"></button>
+            </div>
+            <div id="columns" class="journal-row" aria-hidden="true"></div>
+            <div id="turns"></div>
+            <div id="stats" hidden>
+              <div id="plot"></div>
+              <div id="totals"></div>
+            </div>
+          </section>
+        </aside>
+      </div>
+    </div>
+    <dialog id="picker" aria-labelledby="pick-title">
+      <div class="bar-title"><h2 id="pick-title"></h2><button id="close-picker"></button></div>
+      <input id="search" type="search" autofocus>
+      <div id="games"></div>
+    </dialog>
+    <dialog id="explanation" aria-labelledby="help-title">
+      <div class="bar-title"><h2 id="help-title"></h2><button id="close-help"></button></div>
+      <div id="notes"></div>
+    </dialog>
+  </main>
+  <script src="runtime-config.js"></script>
+  <script src="supabase-client.js"></script>
+  <script src="app.js"></script>
+  <script src="game.js"></script>
+  <script src="opening-turn.js"></script>
+  <script src="doubling-cube.js"></script>
+  <script src="match-review-source.js"></script>
+  <script src="match-review-replay.js"></script>
+  <script src="match-review-analysis.js"></script>
+  <script src="match-review-board.js"></script>
+  <script src="match-review.js"></script>
+</body>
+</html>

@@ -386,6 +386,8 @@
       account_stat_losses: 'поражений',
       account_stat_special: 'марс/кокс',
       match_history_title: 'История партий',
+      match_review_title: 'Разбор партий',
+      match_review_action: 'Разобрать',
       match_history_desc: 'Соперники, победы/поражения, рейтинг и особые результаты.',
       match_history_empty: 'История партий пока пуста.',
       date: 'Дата',
@@ -797,6 +799,8 @@
       account_stat_losses: 'losses',
       account_stat_special: 'mars/koks',
       match_history_title: 'Match history',
+      match_review_title: 'Game review',
+      match_review_action: 'Review',
       match_history_desc: 'Opponents, wins/losses, rating, and special results.',
       match_history_empty: 'Match history is empty.',
       date: 'Date',
@@ -1362,6 +1366,9 @@
   function setUser(u) {
     u = normalizeStoredUser(u);
     if (!u) return null;
+    if (getUser()?.id !== u.id || !u.guest) {
+      try { localStorage.removeItem('narduh-review-guest-v1'); } catch (_) {}
+    }
     assignProfileRating(u);
     persistStoredUser(u);
     if (!u.guest) {
@@ -1405,6 +1412,7 @@
     }
     localStorage.removeItem(USER_KEY);
     localStorage.removeItem(GUEST_ENTRY_KEY);
+    try { localStorage.removeItem('narduh-review-guest-v1'); } catch (_) {}
     clearGuestCredential();
     location.href = 'login.html';
   }
