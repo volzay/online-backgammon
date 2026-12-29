@@ -107,5 +107,42 @@
     return { game, liveGame, archive, archived: true };
   }
 
-  return { archives, latestArchive, borneOff, rollStats, botPlayerColor, displayedGame };
+  // The room archive (unlike rating_events) has no review_version. Use the
+  // first millisecond after the production guard_review_start cutover.
+  const reviewStart = Date.parse("2026-12-29T13:42:49.077Z");
+
+  function reviewKey(room) {
+    const finishedAt = Number(room?.finishedAt);
+    if (!Number.isSafeInteger(finishedAt) || finishedAt < reviewStart
+      || !["long", "short"].includes(room.variant) || !["white", "dark"].includes(room.winner)
+      || !(room.historyCount > 0)) return "";
+    return [finishedAt, room.winner, room.resultType || "normal"].join(":");
+  }
+
+  // Recheck identity after reading a fresh detail. A rematch can finish
+  // between the last monitor refresh and the click on the previous result.
+  function reviewGame(room, session) {
+    const key = reviewKey(room);
+    const game = session?.game;
+    if (!key || !game || session.id !== room.id || session.code !== room.code
+      || session.variant !== room.variant || (game.variant && game.variant !== room.variant)
+      || (game.roomCode && game.roomCode !== room.code) || game.phase !== "over"
+      || [game.finishedAt, game.winner, game.resultType || "normal"].join(":") !== key
+      || !Array.isArray(game.history) || !game.history.length) return null;
+    const [host, guest] = session.players || [];
+    const playerColor = host?.color === "dark" ? "dark" : "white";
+    // Whitelist only the replay data. Never forward messages, credentials,
+    // player identifiers, training data or the admin session to the viewer.
+    const { phase, winner, resultType, history, startedAt, finishedAt, points, bar,
+      off, cubeMode, cube, openingDiceMode, openingRoll, mode } = game;
+    return {
+      phase, winner, resultType, history, startedAt, finishedAt, points, bar,
+      off, cubeMode, cube, openingDiceMode, openingRoll, mode,
+      variant: room.variant, roomCode: room.code, resultKey: key, ts: Number(finishedAt),
+      playerColor, playerName: host?.name || "", opponent: guest?.name || "",
+      didWin: winner === playerColor,
+    };
+  }
+
+  return { archives, latestArchive, borneOff, rollStats, botPlayerColor, displayedGame, reviewKey, reviewGame };
 });

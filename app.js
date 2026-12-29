@@ -1875,6 +1875,9 @@
     applyCheckerStyle('white', currentCheckerStyle('white'));
     applyCheckerStyle('dark', currentCheckerStyle('dark'));
     applyLang(currentLang());
+    // The monitor owns its session. Do not start a player's presence loop
+    // when an admin opens a read-only replay inside the dashboard.
+    if (window.frameElement?.monitorGame) return;
     refreshLobbyMessageIndicator();
     if (document.querySelector('[data-message-notification]')) {
       window.addEventListener('storage', event => {
