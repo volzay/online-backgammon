@@ -24,11 +24,13 @@ test('client entry points, evaluator and board assets are shipped together', () 
   assert.doesNotMatch(page, /game-controller\.js|rating\.js|rooms-client\.js/);
 });
 
-test('the review migration preserves existing results and changes only the insert default', () => {
+test('the review migration excludes both existing and late submissions of old games', () => {
   const delta = source('supabase/match-review-v1.sql');
   const schema = source('supabase/schema.sql');
   const alterations = delta.slice(delta.indexOf('alter table'), delta.indexOf('notify')).trim();
   assert.ok(schema.includes(alterations));
+  assert.match(alterations, /new\.created_at < tg_argv\[0\]::timestamptz then\s+new\.review_version := 0/);
+  assert.match(alterations, /if not exists \(\s+select 1 from pg_trigger[\s\S]+create trigger guard_review_start before insert/);
   assert.match(alterations, /add column if not exists review_version smallint not null default 0;[\s\S]+alter column review_version set default 1;/);
   assert.doesNotMatch(delta, /\b(update|delete|truncate)\b/i);
   assert.match(source('server.js'), /ratingHistory\.unshift\(\{\s+resultKey,\s+reviewVersion: 1/);

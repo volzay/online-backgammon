@@ -20,9 +20,10 @@ code.
 
 For an existing installation apply `match-review-v1.sql` once immediately
 before deploying the review UI. New installs use the same defaults in
-`schema.sql`. Existing results keep version 0. Only newly inserted rating
-events receive version 1. No games need to be backfilled. Reapplying the
-migration preserves both sets of records.
+`schema.sql`. Existing results keep version 0. A before-insert trigger
+also excludes results finished before activation but submitted later
+from restored rooms. Reapplying the migration preserves the initial cutoff
+and all existing versions.
 
 ## Apply schema updates
 
