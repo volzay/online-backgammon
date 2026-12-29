@@ -7026,6 +7026,18 @@ window.NarduController = (function () {
           retryRating();
         });
       }
+      if (globalThis.window?.NarduMatchReviewSource && window.NarduApp?.getUser?.()?.guest === true
+        && (mode === 'bot' || mode === 'remote')) {
+        // Guests have no rating receipt. Only save their own published result,
+        // never a preview, a spectator game or an abandoned rematch.
+        const publish = mode === 'bot' ? botPublishPromise : remoteFinalPublishPromise;
+        Promise.resolve(publish).then(persisted => {
+          if (!persisted || !sameResult() || (mode === 'bot' && botAnalysisOwnershipUnknown)) return;
+          safeStep('Save guest review', () => window.NarduMatchReviewSource.saveGuestGame(state, {
+            mode, playerColor, opponent: opponentName, roomCode: remoteCode,
+          }));
+        }, () => {});
+      }
       if (gameOverSoundKey !== resultKey) {
         gameOverSoundKey = resultKey;
         const delay = Math.max(

@@ -51,6 +51,13 @@
   #history th:last-child { text-align: right; }
   #history { margin-bottom: 16px; }
   #history .game-actions [data-verify-game] { color: var(--success-ink); }
+  #history .game-actions .review-link {
+    display: inline-flex; align-items: center; justify-content: center;
+    color: var(--ink); background: var(--accent-soft); border: 1px solid var(--line);
+    text-decoration: none; font-size: 13px; font-weight: 600; min-height: 40px;
+    padding: 6px 12px; border-radius: 12px;
+  }
+  #history .game-actions .review-link:hover { border-color: var(--accent); }
   #history .roll-check-dialog {
     color: var(--ink); background: var(--panel); border: 1px solid var(--line);
     border-radius: var(--r-lg); width: min(460px, calc(100vw - 28px)); padding: 20px;
@@ -79,6 +86,7 @@
     #history .game-rating::before { content: attr(data-label) " "; font-family: inherit; }
     #history .game-buttons { grid-area: actions; }
     #history .game-actions button { min-height: 44px; flex: 1 1 auto; padding: 6px 9px; }
+    #history .game-actions .review-link { min-height: 44px; flex: 1 1 auto; }
   }
   @media (max-width: 600px) {
     #account { padding: 16px 13px; }
@@ -147,6 +155,10 @@
       <a href="#history" class="settings-nav-link">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v5h5"/><path d="M3.05 13a9 9 0 1 0 2.13-6.36L3 8"/><path d="M12 7v5l3 2"/></svg>
         <span data-i18n="match_history_title">История партий</span>
+      </a>
+      <a href="match-review.html" class="settings-nav-link">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="4"/><path d="M7 16v-3m5 3V7m5 9v-6"/></svg>
+        <span data-i18n="match_review_title">Разбор партий</span>
       </a>
       <a href="#messages" class="settings-nav-link" data-registered-only hidden>
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a4 4 0 0 1-4 4H8l-5 3V7a4 4 0 0 1 4-4h10a4 4 0 0 1 4 4z"/></svg>
@@ -527,6 +539,7 @@
 <script src="supabase-client.js?v=20260916-long-bot-v35-v37"></script>
 <script src="app.js?v=20260916-long-bot-v35-v37"></script>
 <script src="rooms-client.js"></script>
+<script src="match-review-source.js"></script>
 <script src="sound.js"></script>
 <script src="game-invitations.js"></script>
 <script src="fair-dice-crypto.js"></script>
@@ -916,10 +929,15 @@ function localizedOpponentName(name, mode) {
 async function loadSupabaseGames(client, userId) {
   let { data, error } = await client
     .from('rating_events')
-    .select('result_key,opponent,opponent_rating,did_win,mode,result_type,winner,score,delta,rating_after,history,created_at')
+    .select('result_key,opponent,opponent_rating,did_win,mode,result_type,winner,score,delta,rating_after,history,created_at,review_version')
     .eq('user_id', userId)
     .order('created_at', { ascending: false })
     .limit(100);
+  if (error && /review_version/i.test(error.message || '')) {
+    ({ data, error } = await client.from('rating_events')
+      .select('result_key,opponent,opponent_rating,did_win,mode,result_type,winner,score,delta,rating_after,history,created_at')
+      .eq('user_id', userId).order('created_at', { ascending: false }).limit(100));
+  }
   if (error && /history/i.test(error.message || '')) {
     const fallback = await client
       .from('rating_events')
@@ -933,6 +951,7 @@ async function loadSupabaseGames(client, userId) {
   if (error) throw new Error(error.message);
   const serverGames = (data || []).map(row => ({
     resultKey: row.result_key,
+    reviewVersion: row.review_version,
     ts: Date.parse(row.created_at || '') || Date.now(),
     at: row.created_at || '',
     opponent: row.opponent || '',
@@ -1014,9 +1033,12 @@ function statsForGames(games = []) {
 }
 
 function localGames() {
+  if (currentUser().guest && window.NarduMatchReviewSource) return window.NarduMatchReviewSource.guestGames();
   const history = currentUser().history || [];
   return history.map(item => ({
     resultKey: item.resultKey,
+    variant: item.variant,
+    roomCode: item.roomCode,
     ts: Number(item.ts || Date.parse(item.finishedAt || '') || Date.now()),
     at: item.finishedAt || '',
     opponent: item.opponent || '',
@@ -1424,7 +1446,8 @@ function renderGames(games) {
     const rating = game.ratingAfter ? `${game.ratingAfter} (${game.delta >= 0 ? '+' : ''}${game.delta || 0})` : '—';
     const key = escapeHtml(game.resultKey || '');
     const roomCode = accountGameContext(game).roomCode;
-    const hasRolls = Array.isArray(game.history)
+    const reviewLink = window.NarduMatchReviewSource?.href(game);
+    const hasRolls = !game.guestReview && Array.isArray(game.history)
       && game.history.some(item => item?.opening || item?.roll || item?.fairDiceProof);
     const verify = hasRolls && window.NarduVerifyUI && window.NarduVerify
       ? `<button class="ghostbtn tiny" type="button" data-verify-game="${index}" aria-haspopup="dialog">${tr('verify_rolls')}</button>`
@@ -1438,6 +1461,7 @@ function renderGames(games) {
         <td class="game-type">${reason || resultTypeText(game.resultType, game)}</td>
         <td class="game-rating mono" data-label="${tr('rating', 'Рейтинг')}">${escapeHtml(rating)}</td>
         <td class="game-buttons"><div class="game-actions">
+          ${reviewLink ? `<a class="review-link" href="${escapeHtml(reviewLink)}">${tr('match_review_action', 'Разобрать')}</a>` : ''}
           <button class="ghostbtn tiny" type="button" data-copy-account-game="${index}">${tr('copy', 'Копировать')}</button>${verify}
         </div></td>
       </tr>
@@ -2806,7 +2830,7 @@ document.querySelectorAll('.seg').forEach(seg => {
   });
 });
 
-const navLinks = document.querySelectorAll('.settings-nav-link');
+const navLinks = document.querySelectorAll('.settings-nav-link[href^="#"]');
 const messageSourceLinks = document.querySelectorAll('.message-source-nav a[href^="#"]');
 function parentSettingsHash(hash) {
   return hash === '#admin-messages' || hash === '#friend-messages' ? '#messages' : hash;

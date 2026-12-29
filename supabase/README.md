@@ -16,6 +16,15 @@ The browser must only receive the publishable key. Never expose the secret or
 legacy `service_role` key in `runtime-config.js`, GitHub Actions, or frontend
 code.
 
+## Game review
+
+For an existing installation apply `match-review-v1.sql` once immediately
+before deploying the review UI. New installs use the same defaults in
+`schema.sql`. Existing results keep version 0. A before-insert trigger
+also excludes results finished before activation but submitted later
+from restored rooms. Reapplying the migration preserves the initial cutoff
+and all existing versions.
+
 ## Apply schema updates
 
 Copy `supabase/schema.sql` to the server and run it against the database:
