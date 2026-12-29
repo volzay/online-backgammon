@@ -1062,9 +1062,11 @@ test("guest hard-bot finalization uses the versioned room update", async () => {
 test("registered hard-bot finalization falls back to the old RPC signature", async () => {
   const rpcCalls = [];
   const policyReads = [];
+  let profileReads = 0;
+  let profileWrites = 0;
   const profileBuilder = {
-    select() { return this; },
-    update() { return this; },
+    select() { profileReads++; return this; },
+    update() { profileWrites++; return this; },
     eq() { return this; },
     or() { return this; },
     async maybeSingle() {
@@ -1141,6 +1143,8 @@ test("registered hard-bot finalization falls back to the old RPC signature", asy
   );
 
   assert.equal(rpcCalls.length, 2);
+  assert.equal(profileReads, 1);
+  assert.equal(profileWrites, 0);
   assert.equal(policyReads.length, 1);
   assert.deepEqual(rpcCalls[0].p_training_state.analysis.botMemory.decisions, trainingState.analysis.botMemory.decisions);
   assert.equal(Object.hasOwn(rpcCalls[1], "p_training_state"), false);

@@ -55,6 +55,11 @@ function cabinet(user = guest) {
   const functions = ['syncAccountAccess', 'renderFriends', 'toggleMessageForm', 'loadMessages',
     'paintFriendMessageCount', 'stopFriendMicPointer', 'stopFriendRecording', 'startFriendRecording',
     'paintFriendSending', 'sendFriendMessage', 'paintFriendRecording', 'sendFriendVoiceBlob', 'loadAccountProfile', 'showAccountNotice'];
+  context.window.NarduApp = context.NarduApp;
+  context.NarduApp.onGameResultSaved = callback => {
+    events.saved = callback;
+    return () => { delete events.saved; };
+  };
   vm.runInContext([
     block('const accountState =', 'let accountPresenceTouchAt'), 'this.state = accountState;',
     block('const friendMessageInput =', 'function paintFriendMessageCount'),
@@ -129,6 +134,47 @@ test('restore, logout and account changes clear previous conversations and resta
   assert.deepEqual(timers(), []);
   change(player, 'focus');
   assert.deepEqual(timers(), [4000, 5000]);
+});
+
+test('only same-user confirmations refresh the cabinet, with one trailing refresh across a request or hidden tab', async () => {
+  const { context, events, intervals, change } = cabinet(player);
+  await flush();
+  const poll = [...intervals].find(([, ms]) => ms === 7000)[0];
+  const checks = [];
+  let release;
+  context.supabaseAccountMode = () => true;
+  context.mergeGames = games => games;
+  context.supabaseAccountProfile = async (session, check) => {
+    checks.push(check);
+    if (checks.length === 1) await new Promise(resolve => { release = resolve; });
+    const games = [{ resultKey: 'key-' + checks.length }];
+    session.serverGames = games;
+    return { user: player, friends: [], games };
+  };
+  const saved = { userId: player.id, resultKey: 'key-2' };
+  events.saved({ ...saved, userId: 'other' });
+  assert.deepEqual(checks, []);
+  poll();
+  events.saved(saved);
+  events.saved(saved);
+  assert.deepEqual(checks, [true]);
+  release();
+  await flush();
+  assert.deepEqual(checks, [true, false]);
+  assert.equal(context.state.profile.games[0].resultKey, 'key-2');
+  events.saved(saved);
+  context.document.visibilityState = 'hidden';
+  events.saved({ ...saved, resultKey: 'key-3' });
+  poll();
+  assert.deepEqual(checks, [true, false]);
+  context.document.visibilityState = 'visible';
+  events.visibilitychange();
+  events.focus();
+  await flush();
+  assert.deepEqual(checks, [true, false, false]);
+  assert.equal(context.state.profile.games[0].resultKey, 'key-3');
+  change(guest);
+  assert.equal(events.saved, undefined);
 });
 
 test('a previous login cannot deliver a pending voice clip or redirect the new user on a late 401', async () => {

@@ -161,8 +161,7 @@
     };
     return messages[error.code]?.[lang === 'en' ? 1 : 0] || (lang === 'en' ? 'Verification unavailable. Check the recorded data and cryptographic support.' : `Проверка недоступна: ${error.message || 'проверьте данные и поддержку криптографии'}`);
   }
-  async function run(button, wholeGame) {
-    const parent = button.closest(wholeGame ? '[data-verifier-context]' : '.fair-hash, .history-proof');
+  async function run(button, wholeGame, parent = button.closest(wholeGame ? '[data-verifier-context]' : '.fair-hash, .history-proof')) {
     const output = parent?.querySelector(wholeGame ? '[data-game-result]' : '[data-roll-result]');
     if (!output) return;
     const lang = language();
@@ -236,7 +235,7 @@
       void run(control, false);
     }
   }
-  root.NarduVerifyUI = Object.freeze({ rollControls, setGameContext });
+  root.NarduVerifyUI = Object.freeze({ rollControls, setGameContext, verifyGame: (button, parent) => run(button, true, parent) });
   root.document.addEventListener('click', event => {
     const full = event.target.closest?.('[data-open-roll-verifier]');
     if (full) {

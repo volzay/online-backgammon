@@ -738,7 +738,7 @@
     const localUser = window.NarduApp?.getUser?.() || {};
     const metadata = authUser.user_metadata || {};
     const nickname = profile?.nickname || await createMissingProfile(client, authUser, localUser, metadata, { signal });
-    await touchProfileHeartbeat(client, authUser.id, { signal });
+    if (options.heartbeat !== false) await touchProfileHeartbeat(client, authUser.id, { signal });
     const rating = normalizeRating(profile?.rating ?? localUser.rating);
     return {
       client,
@@ -848,7 +848,7 @@
         guest: true,
       };
     }
-    return { ...(await currentAuthContext({ signal })), guest: false };
+    return { ...(await currentAuthContext({ signal, heartbeat: options.heartbeat })), guest: false };
   }
 
   async function findActiveRoomFor(client, identity, options = {}) {
@@ -2047,7 +2047,9 @@
       });
     }
     await assertPinnedNeuralRoom(normalizedCode, finalState);
-    const { client, authUser, guest } = await roomClientContext();
+    // Keep the authenticated profile/ban check. Presence is already refreshed
+    // by the room timer and on receipt of the rating, outside the save deadline.
+    const { client, authUser, guest } = await roomClientContext({ heartbeat: false });
     const payload = JSON.parse(JSON.stringify(finalState || {}));
     let fairSaved = null;
     if ((await fairDicePolicy(normalizedCode))?.required) {

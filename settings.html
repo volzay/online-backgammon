@@ -537,7 +537,7 @@
 
 <script src="runtime-config.js"></script>
 <script src="supabase-client.js?v=20260916-long-bot-v35-v37"></script>
-<script src="app.js?v=20260916-long-bot-v35-v37"></script>
+<script src="app.js?v=fast-account-history"></script>
 <script src="rooms-client.js"></script>
 <script src="match-review-source.js"></script>
 <script src="sound.js"></script>
@@ -547,18 +547,24 @@
 <script src="doubling-cube.js"></script>
 <script src="fair-dice.js"></script>
 <script src="game-verifier.js"></script>
-<script src="roll-verification-ui.js"></script>
+<script src="roll-verification-ui.js?v=fast-account-history"></script>
 <script>
 NarduApp.requireAuth();
 Object.assign(NarduApp.dicts.ru, {
   win_share: 'Доля побед', rating_trend: 'Динамика рейтинга', manage_account: 'Управление аккаунтом',
   rating_samples: 'Последние записи рейтинга', no_ratings: 'Пока нет записей рейтинга.',
   game_actions: 'Действия', verify_rolls: 'Проверить броски', close_roll_check: 'Закрыть',
+  account_game_unavailable: 'Не удалось загрузить запись партии. Повторите попытку.',
+  account_game_loading: 'Загружаем запись партии…',
+  account_no_rolls: 'В этой партии нет сохранённых бросков.',
 });
 Object.assign(NarduApp.dicts.en, {
   win_share: 'Win rate', rating_trend: 'Rating trend', manage_account: 'Manage account',
   rating_samples: 'Latest rating records', no_ratings: 'No rating records yet.',
   game_actions: 'Actions', verify_rolls: 'Check rolls', close_roll_check: 'Close',
+  account_game_unavailable: 'Could not load the game record. Please try again.',
+  account_game_loading: 'Loading game record…',
+  account_no_rolls: 'No recorded rolls for this game.',
 });
 document.querySelector('.settings-main')?.prepend(document.getElementById('account'));
 
@@ -696,7 +702,7 @@ async function createSupabaseAccountProfile(client, authUser) {
   throw new Error(lastError?.message || 'Не удалось создать профиль Supabase.');
 }
 
-async function supabaseAccountProfile() {
+async function supabaseAccountProfile(session, checkHistory) {
   const client = await supabaseAccountClient();
   const { data: authData, error: authError } = await client.auth.getUser();
   if (authError) throw new Error(authError.message);
@@ -723,8 +729,10 @@ async function supabaseAccountProfile() {
     registered: true,
     guest: false,
   };
-  const social = await loadSupabaseSocial(client, profile.id);
-  const games = await loadSupabaseGames(client, profile.id);
+  const [social, games] = await Promise.all([
+    loadSupabaseSocial(client, profile.id),
+    loadSupabaseGames(client, profile.id, session, checkHistory),
+  ]);
 
   return {
     user,
@@ -926,86 +934,144 @@ function localizedOpponentName(name, mode) {
   return key ? tr(key, name || '') : (name || tr('opponent', 'Соперник'));
 }
 
-async function loadSupabaseGames(client, userId) {
-  let { data, error } = await client
-    .from('rating_events')
-    .select('result_key,opponent,opponent_rating,did_win,mode,result_type,winner,score,delta,rating_after,history,created_at,review_version')
+async function loadSupabaseGames(client, userId, session, checkHistory = false) {
+  const cached = session?.id === userId && session.serverGames;
+  if (checkHistory && cached && await accountHistoryUnchanged(client, userId, cached)) {
+    return mergeGames(cached);
+  }
+
+  // Fetch only the facts used by the table. The signed journal, the complete
+  // final board and any archived room state are never part of a list request.
+  const fields = [
+    'result_key,opponent,opponent_rating,did_win,mode,result_type,winner,delta,rating_after,created_at',
+    'room_code:score->>roomCode,white:score->white,dark:score->dark,off:score->off',
+    'final_room:score->finalState->>roomCode,variant:score->finalState->>variant,final_off:score->finalState->off',
+    'phase:score->finalState->>phase,cube_mode:score->finalState->>cubeMode,cube_value:score->finalState->cube->value',
+  ].join(',');
+  let version = ',review_version';
+  let facts = ',history_summary';
+  const read = () => readRatingEvents(client, userId, fields + version + facts, 100);
+  let { data, error } = await read();
+  // Older deployments can lack either optional column. Never retry with
+  // an unbounded score or history projection.
+  while (error) {
+    const message = error.message || '';
+    if (version && /review_version/i.test(message)) version = '';
+    else if (facts === ',history_summary' && /history_summary/i.test(message)) {
+      facts = ',terminal:history->0,second_at:history->1->>at';
+    } else if (facts && /\bhistory\b/i.test(message)) facts = '';
+    else throw new Error(message);
+    ({ data, error } = await read());
+  }
+  const serverGames = (data || []).map(row => {
+    const summary = row.history_summary;
+    const terminal = summary?.terminal || row.terminal;
+    const resultEvents = terminal ? [terminal] : [];
+    if (summary?.action && !terminal?.cubeAction) resultEvents.push(summary.action);
+    if (summary?.opening && !terminal?.opening) resultEvents.push({ opening: true });
+    const roomCode = row.room_code || row.final_room;
+    return {
+      receiptOwner: userId,
+      resultKey: row.result_key,
+      reviewVersion: row.review_version,
+      ts: Date.parse(row.created_at || '') || Date.now(),
+      at: row.created_at || '',
+      opponent: row.opponent || '',
+      opponentRating: row.opponent_rating ?? null,
+      didWin: Boolean(row.did_win),
+      mode: row.mode || '',
+      resultType: row.result_type || '',
+      winner: row.winner || '',
+      roomCode,
+      variant: row.variant,
+      score: {
+        white: row.white, dark: row.dark, off: row.off || row.final_off, roomCode,
+        finalState: {
+          phase: row.phase, cubeMode: row.cube_mode,
+          cube: row.cube_value != null ? { value: row.cube_value } : undefined,
+        },
+      },
+      delta: Number(row.delta || 0),
+      ratingAfter: row.rating_after,
+      resultEvents,
+      historyCount: summary?.count,
+      hasRolls: summary?.has_rolls ?? Boolean(row.second_at || terminal?.roll || terminal?.opening || terminal?.fairDiceProof),
+      // Old receipts can have an empty history while the exact room still exists.
+      canRecoverRolls: !terminal && Date.parse(row.created_at) >= Date.now() - 96 * 60 * 60 * 1000,
+    };
+  });
+  const keys = await knownNonParticipantLocalResults(client, userId, serverGames);
+  if (session && (!isActiveSession(session) || session.historyDirty)) return [];
+  invalidLocalRemoteResults = { userId, keys };
+  if (session) session.serverGames = serverGames;
+  return mergeGames(serverGames);
+}
+
+function readRatingEvents(client, userId, fields, limit) {
+  return client.from('rating_events').select(fields)
     .eq('user_id', userId)
     .order('created_at', { ascending: false })
-    .limit(100);
-  if (error && /review_version/i.test(error.message || '')) {
-    ({ data, error } = await client.from('rating_events')
-      .select('result_key,opponent,opponent_rating,did_win,mode,result_type,winner,score,delta,rating_after,history,created_at')
-      .eq('user_id', userId).order('created_at', { ascending: false }).limit(100));
-  }
-  if (error && /history/i.test(error.message || '')) {
-    const fallback = await client
-      .from('rating_events')
-      .select('result_key,opponent,opponent_rating,did_win,mode,result_type,winner,score,delta,rating_after,created_at')
-      .eq('user_id', userId)
-      .order('created_at', { ascending: false })
-      .limit(100);
-    data = fallback.data;
-    error = fallback.error;
-  }
+    .order('result_key', { ascending: false })
+    .limit(limit);
+}
+
+async function accountHistoryUnchanged(client, userId, cached) {
+  const { data, error } = await readRatingEvents(client, userId, 'result_key,created_at', 1);
   if (error) throw new Error(error.message);
-  const serverGames = (data || []).map(row => ({
-    resultKey: row.result_key,
-    reviewVersion: row.review_version,
-    ts: Date.parse(row.created_at || '') || Date.now(),
-    at: row.created_at || '',
-    opponent: row.opponent || '',
-    opponentRating: row.opponent_rating ?? null,
-    didWin: Boolean(row.did_win),
-    mode: row.mode || '',
-    resultType: row.result_type || '',
-    winner: row.winner || '',
-    score: row.score || null,
-    delta: Number(row.delta || 0),
-    ratingAfter: row.rating_after,
+  return data?.[0]?.result_key === cached[0]?.resultKey && data?.[0]?.created_at === cached[0]?.at;
+}
+
+async function loadSupabaseRoomHistories(client, userId, game) {
+  const key = /^(.+):(white|dark):(normal|mars|koks)$/.exec(game.resultKey || '');
+  if (!key) return [];
+  const code = accountGameContext(game).roomCode;
+  const cutoffIso = new Date(Date.now() - 96 * 60 * 60 * 1000).toISOString();
+  const query = client
+    .from('rooms')
+    .select('code,finished_at:game_state->>finishedAt,winner:game_state->>winner,result_type:game_state->>resultType,history:game_state->history')
+    .or(`host_user_id.eq.${userId},guest_user_id.eq.${userId}`)
+    .eq('game_state->>finishedAt', key[1])
+    .eq('game_state->>winner', key[2])
+    .gte('updated_at', cutoffIso);
+  if (code) query.eq('code', code);
+  const { data, error } = await query.limit(2);
+  if (error) throw new Error(tr('account_game_unavailable'));
+  return (data || []).map(row => ({
+    code: row.code,
+    resultKey: `${row.finished_at}:${row.winner}:${row.result_type || 'normal'}`,
     history: Array.isArray(row.history) ? row.history : [],
   }));
-  invalidLocalRemoteResults = {
-    userId,
-    keys: await knownNonParticipantLocalResults(client, userId, serverGames),
-  };
-  const games = mergeGames(serverGames);
-  const roomHistories = await loadSupabaseRoomHistories(client, userId);
-  return attachRoomHistoriesToGames(games, roomHistories);
 }
 
-async function loadSupabaseRoomHistories(client, userId) {
-  const cutoffIso = new Date(Date.now() - 96 * 60 * 60 * 1000).toISOString();
-  const { data, error } = await client
-    .from('rooms')
-    .select('code,host_user_id,guest_user_id,host_name,guest_name,game_state,created_at,updated_at,archived_at')
-    .or(`host_user_id.eq.${userId},guest_user_id.eq.${userId}`)
-    .gte('updated_at', cutoffIso)
-    .order('updated_at', { ascending: false })
-    .limit(100);
-  if (error) return [];
-  return (data || [])
-    .map(row => roomHistoryFromRow(row, userId))
-    .filter(item => item.history.length);
-}
-
-function roomHistoryFromRow(row = {}, userId = '') {
-  const game = row.game_state && typeof row.game_state === 'object' ? row.game_state : {};
-  const resultType = game.resultType || 'normal';
-  const finishedAt = game.finishedAt || '';
-  const opponent = row.host_user_id === userId
-    ? row.guest_name
-    : row.host_name;
-  return {
-    code: row.code || game.roomCode || '',
-    resultKey: `${finishedAt}:${game.winner || ''}:${resultType}`,
-    finishedAt: Number(finishedAt) || Date.parse(game.finishedAt || '') || Date.parse(row.updated_at || row.archived_at || row.created_at || '') || 0,
-    winner: game.winner || '',
-    resultType,
-    score: game.score || null,
-    opponent: game.analysis?.botName || game.analysis?.opponentName || game.opponentName || opponent || row.guest_name || row.host_name || '',
-    history: Array.isArray(game.history) ? game.history : [],
+async function loadAccountGameDetail(game) {
+  const session = accountState.session;
+  const checkSession = () => {
+    if (!isActiveSession(session) || session.id !== game.receiptOwner) {
+      throw new Error(tr('account_login_again', 'Войдите в аккаунт заново.'));
+    }
   };
+  checkSession();
+  const client = await supabaseAccountClient();
+  checkSession();
+  const read = fields => client.from('rating_events').select(fields)
+    .eq('user_id', session.id).eq('result_key', game.resultKey).limit(2);
+  let { data, error } = await read('result_key,score,history');
+  checkSession();
+  if (error && /history/i.test(error.message || '')) {
+    ({ data, error } = await read('result_key,score'));
+    checkSession();
+  }
+  const row = data?.[0];
+  if (error || data?.length !== 1 || row?.result_key !== game.resultKey) {
+    throw new Error(tr('account_game_unavailable'));
+  }
+  const detail = { ...game, score: row.score || game.score, history: Array.isArray(row.history) ? row.history : [] };
+  const code = row.score?.roomCode || row.score?.finalState?.roomCode;
+  if (code && game.roomCode && code !== game.roomCode) throw new Error(tr('account_game_unavailable'));
+  if (detail.history.length) return detail;
+  const rooms = await loadSupabaseRoomHistories(client, session.id, detail);
+  checkSession();
+  return attachRoomHistoriesToGames([detail], rooms)[0];
 }
 
 function attachRoomHistoriesToGames(games = [], roomHistories = []) {
@@ -1120,7 +1186,7 @@ function showAccountNotice(message, tone = '') {
   notice.dataset.tone = tone;
 }
 
-async function loadAccountProfile({ silent = false } = {}) {
+async function loadAccountProfile({ silent = false, onlyIfNew = false } = {}) {
   if (!registeredUser()) {
     accountState.profile = fallbackProfile();
     showAccountNotice(tr('account_guest_notice', 'Чат и голосовые сообщения доступны после регистрации. История гостевых партий хранится только в этом браузере.'), 'warn');
@@ -1129,22 +1195,43 @@ async function loadAccountProfile({ silent = false } = {}) {
   }
 
   const session = accountState.session;
+  if (session.loadingProfile) {
+    if (!silent) session.historyDirty = true;
+    return;
+  }
+  session.loadingProfile = true;
+  const checkHistory = silent && !session.historyDirty;
+  const cachedGames = session.serverGames;
+  session.historyDirty = false;
   try {
+    if (onlyIfNew && checkHistory && session.serverGames
+        && await accountHistoryUnchanged(await supabaseAccountClient(), session.id, session.serverGames)) return;
     const data = supabaseAccountMode()
-      ? await supabaseAccountProfile()
+      ? await supabaseAccountProfile(session, checkHistory && !onlyIfNew)
       : await accountApi(`/api/account/profile?${accountQuery()}`);
-    if (!isActiveSession(session) || data.user.id !== session.id) return;
-    const localHistory = currentUser().history || [];
-    const nextUser = { ...currentUser(), ...data.user, history: data.games || localHistory };
-    NarduApp.setUser(nextUser);
-    NarduApp.paintUser();
+    if (!isActiveSession(session) || data.user.id !== session.id || session.historyDirty) return;
+    const user = currentUser();
+    // setUser also forces a presence RPC and broadcasts a storage change.
+    // Keep both out of the regular poll when nothing has changed.
+    if (!cachedGames || session.serverGames !== cachedGames
+        || Object.entries(data.user).some(([field, value]) => user[field] !== value)) {
+      const history = (data.games || user.history || []).map(game => {
+        if (!game.receiptOwner) return game;
+        const { resultEvents, receiptOwner, hasRolls, canRecoverRolls, ...record } = game;
+        return { ...record, endReason: NarduApp.gameEndReason({ history: resultEvents }) };
+      });
+      NarduApp.setUser({ ...user, ...data.user, history });
+      NarduApp.paintUser();
+    }
     accountState.profile = {
       ...data,
       games: mergeGames(data.games || []),
     };
     showAccountNotice(data.supabaseMode ? tr('account_supabase_notice', 'Supabase-профиль подключён. История друзей и сообщений переносится в Supabase.') : '');
     renderAccount();
-    await loadAdminMessages({ silent: true, markRead: adminThreadCanBeRead() });
+    // Messages already have their own timer. They must not block a pending result.
+    if (!silent || !session.loadedProfile) void loadAdminMessages({ silent: true, markRead: adminThreadCanBeRead() });
+    session.loadedProfile = true;
   } catch (err) {
     if (!isActiveSession(session)) return;
     // A transient Supabase/read failure must not make friends or history vanish.
@@ -1152,6 +1239,12 @@ async function loadAccountProfile({ silent = false } = {}) {
     showAccountNotice(err.message || tr('account_profile_load_failed', 'Не удалось загрузить профиль. Показаны локальные данные.'), 'warn');
     renderAccount();
     if (!silent) flash(err.message || tr('account_profile_load_failed', 'Не удалось загрузить профиль. Показаны локальные данные.'));
+  } finally {
+    session.loadingProfile = false;
+    // A confirmation can arrive while a query made before the commit is in flight.
+    if (session.historyDirty && isActiveSession(session) && document.visibilityState === 'visible') {
+      void loadAccountProfile({ silent: true });
+    }
   }
 }
 
@@ -1439,7 +1532,8 @@ function renderGames(games) {
   const tbody = document.getElementById('match-history-list');
   if (!tbody) return;
   const markup = games.slice(0, 50).map((game, index) => {
-    const { reason, points } = NarduApp.gameResultSummary(game);
+    const result = game.resultEvents ? { ...game, history: game.resultEvents } : game;
+    const { reason, points } = NarduApp.gameResultSummary(result);
     const score = points
       ? ` <span title="${tr('game_award')}">${game.didWin ? points + '–0' : '0–' + points}</span>`
       : '';
@@ -1447,8 +1541,8 @@ function renderGames(games) {
     const key = escapeHtml(game.resultKey || '');
     const roomCode = accountGameContext(game).roomCode;
     const reviewLink = window.NarduMatchReviewSource?.href(game);
-    const hasRolls = !game.guestReview && Array.isArray(game.history)
-      && game.history.some(item => item?.opening || item?.roll || item?.fairDiceProof);
+    const hasRolls = !game.guestReview && (game.hasRolls || game.canRecoverRolls || (Array.isArray(game.history)
+      && game.history.some(item => item?.opening || item?.roll || item?.fairDiceProof)));
     const verify = hasRolls && window.NarduVerifyUI && window.NarduVerify
       ? `<button class="ghostbtn tiny" type="button" data-verify-game="${index}" aria-haspopup="dialog">${tr('verify_rolls')}</button>`
       : '';
@@ -1458,7 +1552,7 @@ function renderGames(games) {
         <td class="game-opponent">${escapeHtml(localizedOpponentName(game.opponent, game.mode))}
           ${roomCode ? `<span class="game-meta mono">${escapeHtml(roomCode)}</span>` : ''}</td>
         <td class="game-result"><span class="result-pill ${game.didWin ? 'win' : 'loss'}">${resultText(game)}</span>${score}</td>
-        <td class="game-type">${reason || resultTypeText(game.resultType, game)}</td>
+        <td class="game-type">${reason || resultTypeText(game.resultType, result)}</td>
         <td class="game-rating mono" data-label="${tr('rating', 'Рейтинг')}">${escapeHtml(rating)}</td>
         <td class="game-buttons"><div class="game-actions">
           ${reviewLink ? `<a class="review-link" href="${escapeHtml(reviewLink)}">${tr('match_review_action', 'Разобрать')}</a>` : ''}
@@ -1576,7 +1670,25 @@ async function copyAccountGame(index) {
   const games = (accountState.profile?.games || []).slice(0, 50);
   const game = games[Number(index)];
   if (!game) return;
-  await copyTextToClipboard(gameExportText(game));
+  if (game.receiptOwner) {
+    const text = loadAccountGameDetail(game).then(gameExportText);
+    // Safari requires clipboard.write to start within the click gesture.
+    if (typeof ClipboardItem === 'function' && typeof navigator.clipboard?.write === 'function') {
+      const content = text.then(value => new Blob([value], { type: 'text/plain' }));
+      try {
+        await navigator.clipboard.write([new ClipboardItem({ 'text/plain': content })]);
+        flash(tr('game_copied', 'Партия скопирована.'));
+        return;
+      } catch {
+        // The browser may reject the write before reading the promised data.
+        // Propagate fetch failures and only retry the actual clipboard write.
+        await content;
+      }
+    }
+    await copyTextToClipboard(await text);
+  } else {
+    await copyTextToClipboard(gameExportText(game));
+  }
   flash(tr('game_copied', 'Партия скопирована.'));
 }
 
@@ -2630,20 +2742,43 @@ document.addEventListener('keydown', event => {
   }
 });
 document.getElementById('refresh-account').addEventListener('click', () => loadAccountProfile());
+async function checkAccountRolls(game, button) {
+  const panel = document.getElementById('history');
+  const dialog = panel.querySelector('dialog');
+  const output = panel.querySelector('[data-game-result]');
+  const request = {};
+  accountState.rollCheck = request;
+  window.NarduVerifyUI.setGameContext(panel, null);
+  document.getElementById('roll-check-match').textContent = [
+    localizedOpponentName(game.opponent, game.mode), accountGameContext(game).roomCode, formatDate(game.ts || game.at),
+  ].filter(Boolean).join(' · ');
+  output.hidden = false;
+  output.textContent = tr('account_game_loading');
+  dialog.showModal();
+  try {
+    const detail = game.receiptOwner ? await loadAccountGameDetail(game) : game;
+    if (!dialog.open || request !== accountState.rollCheck) return;
+    if (!detail.history?.some(item => item?.opening || item?.roll || item?.fairDiceProof)) {
+      output.textContent = tr('account_no_rolls');
+      return;
+    }
+    // The row may already have been replaced by a newer profile response.
+    // Bind only the complete journal to the stable dialog's parent.
+    window.NarduVerifyUI.setGameContext(panel, accountGameContext(detail));
+    await window.NarduVerifyUI.verifyGame(button, panel);
+  } catch (error) {
+    if (dialog.open && request === accountState.rollCheck) {
+      output.textContent = error.message || tr('account_game_unavailable');
+    }
+  }
+}
+
 document.getElementById('match-history-list')?.addEventListener('click', event => {
   const verify = event.target.closest('[data-verify-game]');
   if (verify) {
+    event.stopPropagation();
     const game = accountState.profile?.games?.[Number(verify.dataset.verifyGame)];
-    if (!game) { event.stopPropagation(); return; }
-    // Bind before the event reaches the shared verifier. The dialog stays
-    // mounted when background profile updates replace the rows.
-    const panel = document.getElementById('history');
-    const context = accountGameContext(game);
-    window.NarduVerifyUI.setGameContext(panel, context);
-    document.getElementById('roll-check-match').textContent = [
-      localizedOpponentName(game.opponent, game.mode), context.roomCode, formatDate(game.ts || game.at),
-    ].filter(Boolean).join(' · ');
-    panel.querySelector('dialog').showModal();
+    if (game) void checkAccountRolls(game, verify);
     return;
   }
   const button = event.target.closest('[data-copy-account-game]');
@@ -2905,7 +3040,12 @@ function syncAccountSession(signedOut = false) {
   const previous = accountState.session;
   if (!signedOut && previous && previous.id === user.id && previous.registered === registered) return;
   accountState.session = { id: user.id, registered };
+  previous?.stopHistoryUpdates?.();
+  if (registered) accountState.session.stopHistoryUpdates = window.NarduApp?.onGameResultSaved?.(accountResultSaved);
   if (previous) {
+    accountState.rollCheck = null;
+    document.querySelector('#history dialog[open]')?.close?.();
+    window.NarduVerifyUI?.setGameContext(document.getElementById('history'), null);
     clearAccountMessages();
     document.querySelectorAll('#account input[type="password"]').forEach(input => { input.value = ''; });
     if (!document.getElementById('delete-account-modal').hidden) closeDeleteAccountModal();
@@ -2924,24 +3064,39 @@ function syncAccountSession(signedOut = false) {
 }
 
 function resumeAccount() {
+  const session = accountState.session;
   syncAccountSession();
+  if (session?.registered && session === accountState.session && supabaseAccountMode()) {
+    void loadAccountProfile({ silent: true, onlyIfNew: true });
+  }
   touchAccountPresence({ force: true }).catch(() => {});
+}
+
+function accountResultSaved({ userId, resultKey }) {
+  const session = accountState.session;
+  if (!session?.registered || session.id !== userId || !isActiveSession(session)) return;
+  if (session.serverGames?.some(game => game.resultKey === resultKey)) return;
+  session.historyDirty = true;
+  if (document.visibilityState === 'visible') void loadAccountProfile({ silent: true });
 }
 
 window.addEventListener('storage', event => {
   // A background tab may already see the same player again when it receives the removal.
   if (event.key === 'narduh-user' || event.key === null) syncAccountSession(event.newValue === null);
 });
-window.addEventListener('pageshow', () => syncAccountSession());
+window.addEventListener('pageshow', event => event?.persisted ? resumeAccount() : syncAccountSession());
 window.addEventListener('focus', resumeAccount);
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible') resumeAccount();
 });
 window.addEventListener('nardu:langchange', repaintAccountLanguage);
-accountState.profileTimer = setInterval(() => loadAccountProfile({ silent: true }), 7000);
+accountState.profileTimer = setInterval(() => {
+  if (document.visibilityState === 'visible') void loadAccountProfile({ silent: true });
+}, 7000);
 accountState.presenceTimer = setInterval(() => touchAccountPresence(), 30000);
 window.addEventListener('pagehide', event => {
   if (event.persisted) return;
+  accountState.session?.stopHistoryUpdates?.();
   clearInterval(accountState.messageTimer);
   clearInterval(accountState.adminMessageTimer);
   clearInterval(accountState.profileTimer);
