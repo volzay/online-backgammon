@@ -6,6 +6,49 @@ const vm = require('node:vm');
 const { rules } = require('../lib/fair-dice-rules');
 const source = name => fs.readFileSync(path.join(__dirname, '..', name), 'utf8');
 
+test('a registered review picks up new results without replacing the open game', async () => {
+  const js = source('match-review.js');
+  const refresh = js.slice(js.indexOf('async function refreshList()'), js.indexOf('function playerBar'));
+  const account = { id: 'player' };
+  const controls = { picker: { open: true }, choose: { disabled: true } };
+  let loads = 0, renders = 0, reads = 0;
+  const first = { resultKey: 'one' }, second = { resultKey: 'two' };
+  let response = [first];
+  const ctx = {
+    monitor: null, account, NarduApp: { getUser: () => account },
+    document: { hidden: false }, loading: new AbortController(), listReady: true, loadingList: false,
+    games: [], game: null, $: id => controls[id],
+    load() { loads++; }, showGames() { renders++; },
+    source: {
+      keyFor: game => game.resultKey,
+      loadGames(options) { assert.equal(options.summariesOnly, true); reads++; return response; },
+    },
+  };
+  vm.runInNewContext(refresh, ctx);
+  await ctx.refreshList();
+  assert.equal(controls.choose.disabled, false);
+  assert.equal(loads, 1);
+  first.variant = 'long';
+  ctx.game = first;
+  response = [second, { resultKey: 'one' }];
+  await ctx.refreshList();
+  assert.equal(loads, 1);
+  assert.equal(renders, 1);
+  assert.equal(ctx.games[0], second);
+  assert.equal(ctx.games[1], first);
+  assert.equal(ctx.game, first);
+  ctx.document.hidden = true;
+  await ctx.refreshList();
+  ctx.document.hidden = false;
+  ctx.monitor = first;
+  await ctx.refreshList();
+  assert.equal(reads, 2);
+  ctx.monitor = null;
+  ctx.source.loadGames = () => { ctx.loading.abort(); return []; };
+  await ctx.refreshList();
+  assert.equal(ctx.games.length, 2);
+});
+
 test('client entry points, evaluator and board assets are shipped together', () => {
   const page = source('match-review.html');
   const account = source('settings.html');

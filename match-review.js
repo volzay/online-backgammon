@@ -30,6 +30,7 @@
   }
 
   let games = [], game, replay, loading, index = 0, side, after, preview, timer;
+  let loadingList = false, listReady = false;
   let cache, pending, scanning, statsOpen = false, filter = 'all';
   const signed = n => (n > 0 ? '+' : '') + n.toLocaleString(t('ru-RU','en-GB'), {minimumFractionDigits:1, maximumFractionDigits:1});
   const frame = () => replay.turns[index];
@@ -127,6 +128,7 @@
   }
   async function load() {
     stop();
+    listReady = false;
     loading?.abort();
     loading = new AbortController();
     const { signal } = loading;
@@ -139,8 +141,9 @@
     $('choose').disabled = true;
     notice(t('Загружаем партию…','Loading game…'));
     try {
-      if (!monitor && !games.length) games = await source.loadGames({summariesOnly:true});
+      const entries = monitor || games.length ? games : await source.loadGames({summariesOnly:true});
       if (signal.aborted) return;
+      games = entries;
       $('choose').disabled = !games.length;
       const params = new URLSearchParams(location.search);
       const entry = monitor || source.findGame(games, params.get('gameMatchId'));
@@ -178,6 +181,29 @@
     } catch (error) {
       if (signal.aborted) return;
       notice(t('Не удалось загрузить журнал. Проверьте подключение и вход в аккаунт.', 'Could not load the game. Check your connection and account.'), true);
+    } finally {
+      if (!signal.aborted) listReady = true;
+    }
+  }
+  // Another device may finish a game while this tab is open. Refresh just
+  // the summaries, leaving the current turn, scan and filters intact.
+  async function refreshList() {
+    if (monitor || account.guest || !listReady || loadingList || document.hidden) return;
+    const request = loading;
+    loadingList = true;
+    try {
+      const next = await source.loadGames({summariesOnly:true});
+      if (request !== loading || request.signal.aborted || account.id !== NarduApp.getUser()?.id) return;
+      if (games.length === next.length && games.every((g,i) => source.keyFor(g) === source.keyFor(next[i]))) return;
+      const previous = new Map(games.map(g => [source.keyFor(g), g]));
+      games = next.map(g => previous.get(source.keyFor(g)) || g);
+      $('choose').disabled = games.length === 0;
+      if (!game && games.length) return load();
+      if ($('picker').open) showGames();
+    } catch {
+      // Keep the last readable list when a background refresh is offline.
+    } finally {
+      loadingList = false;
     }
   }
   function playerBar(c,state) {
@@ -424,6 +450,7 @@
     $('search').value = '';
     showGames();
     openDialog('picker');
+    refreshList();
   };
   $('help').onclick = () => openDialog('explanation');
   $('close-picker').onclick = () => $('picker').close();
@@ -522,8 +549,15 @@
   });
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) stop();
+    else refreshList();
     schedule();
   });
+  if (!monitor && !account.guest) {
+    window.addEventListener('focus', refreshList);
+    setInterval(() => {
+      if (!games.length || $('picker').open) refreshList();
+    }, 15000);
+  }
   window.addEventListener('storage', () => {
     if (!monitor && NarduApp.getUser()?.id !== account.id) location.reload();
   });
