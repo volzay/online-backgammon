@@ -1553,6 +1553,7 @@ function adminSessionSummary(session, archive = null) {
     winnerName: winnerPlayer?.name || null,
     winnerPlayer: winnerPlayer || null,
     resultType: session.game?.resultType || null,
+    finishedAt: session.game?.finishedAt || null,
     borneOff: session.game?.borneOff || session.game?.off || { white: 0, dark: 0 },
     historyCount: session.game?.history?.length || 0,
     chatCount: session.game?.chat?.length || 0,

@@ -123,6 +123,9 @@ const adminDict = {
     room_deleted: "Комната {code} удалена.",
     open: "Открыть",
     watch: "На монитор",
+    review_game: "Разобрать",
+    review_pending: "Разбор доступен для новых завершённых партий с историей ходов",
+    review_changed: "Партия изменилась или её история недоступна. Обновите монитор.",
     unwatch: "Убрать",
     source: "Источник",
     active_source: "Активная",
@@ -274,6 +277,9 @@ const adminDict = {
     room_deleted: "Room {code} deleted.",
     open: "Open",
     watch: "Monitor",
+    review_game: "Review",
+    review_pending: "Review is available for newly finished games with a move history",
+    review_changed: "The result has changed or its history is unavailable. Refresh the monitor.",
     unwatch: "Remove",
     source: "Source",
     active_source: "Active",
@@ -839,6 +845,7 @@ function supabaseRoomSummary(room, options = {}) {
     borneOff,
     borneOffUnknown,
     historyCount: game.history?.length || latestArchive?.history_count || 0,
+    finishedAt: game.finishedAt || null,
     latestCompletedAt: latestArchive?.completed_at || null,
     displaysCompletedGame: archived,
     chatCount: chatMessages.length || game.chat?.length || 0,
@@ -954,6 +961,7 @@ function monitorCard(key) {
   }
   const canClose = room.source === "active" && !state.readonlyAdmin;
   const canDelete = state.backend === "supabase" || !state.readonlyAdmin;
+  const canReview = window.NarduAdminRoomData.reviewKey(room);
   return `
     <article class="room-card monitor-card selected">
       <div class="room-head">
@@ -977,6 +985,7 @@ function monitorCard(key) {
       </div>
       <div class="room-actions">
         <button class="btn ghost small" data-open="${escapeHtml(key)}">${t("open")}</button>
+        <button type="button" class="btn small" data-review="${escapeHtml(key)}" aria-haspopup="dialog" ${canReview ? "" : `disabled title="${t("review_pending")}"`}>${t("review_game")}</button>
         <button class="btn ghost small" data-watch="${escapeHtml(key)}">${t("unwatch")}</button>
         ${canClose ? `<button class="btn ghost danger small" data-admin-close="${escapeHtml(key)}">${t("close_room")}</button>` : ""}
         ${canDelete ? `<button class="btn ghost danger small" data-admin-delete-room="${escapeHtml(key)}">${t("delete_room")}</button>` : ""}
@@ -2018,27 +2027,64 @@ async function refresh() {
   restoreScrollSnapshot(snapshot);
 }
 
-async function openRoom(key) {
-  const room = roomByKey(key);
-  if (!room) return;
+async function readAdminRoom(room, review = false) {
   if (state.backend === "supabase") {
     const client = await supabaseClient();
+    if (review) {
+      const { data: allowed, error } = await client.rpc("is_admin_user");
+      if (error || allowed !== true) throw new Error(t("err_admin_access"));
+    }
     const { data, error } = await client
       .from("rooms")
-      .select(SUPABASE_ROOM_DETAIL_SELECT)
+      .select(review ? SUPABASE_ROOM_MONITOR_SELECT : SUPABASE_ROOM_DETAIL_SELECT)
       .eq("id", room.id)
       .maybeSingle();
     if (error) throw error;
     if (!data) throw new Error("Комната недоступна.");
-    state.detail = supabaseRoomDetail(data);
-    state.detailKey = key;
-    render();
-    return;
+    return supabaseRoomDetail(data);
   }
   const id = room.source === "archive" ? room.archiveId : room.id;
-  state.detail = await api(`/api/admin/sessions/${encodeURIComponent(id)}`);
+  return api(`/api/admin/sessions/${encodeURIComponent(id)}`);
+}
+
+async function openRoom(key) {
+  const room = roomByKey(key);
+  if (!room) return;
+  state.detail = await readAdminRoom(room);
   state.detailKey = key;
   render();
+}
+
+async function reviewWatchedRoom(key) {
+  const room = roomByKey(key);
+  const admin = state.admin;
+  if (!admin || !state.watch.includes(key) || !window.NarduAdminRoomData.reviewKey(room)) return;
+  const { session } = await readAdminRoom(room, true);
+  if (state.admin !== admin || !state.watch.includes(key) || state.adminTab !== "rooms"
+    || document.getElementById("monitor-review")) return;
+  const game = window.NarduAdminRoomData.reviewGame(room, session);
+  if (!game || window.NarduAdminRoomData.reviewKey(roomByKey(key)) !== game.resultKey) {
+    throw new Error(t("review_changed"));
+  }
+
+  // Keep the viewer outside the dashboard subtree refreshed every five seconds.
+  const dialog = document.createElement("dialog");
+  dialog.id = "monitor-review";
+  const frame = document.createElement("iframe");
+  frame.title = `${t("review_game")} · ${room.code}`;
+  dialog.setAttribute("aria-label", frame.title);
+  frame.monitorGame = game;
+  frame.src = "match-review.html?monitor=1";
+  dialog.append(frame);
+  document.body.append(dialog);
+  const dismiss = () => dialog.close();
+  dialog.addEventListener("close", () => {
+    window.removeEventListener("pagehide", dismiss);
+    dialog.remove();
+    app.querySelector(`[data-review="${CSS.escape(key)}"]`)?.focus({ preventScroll: true });
+  }, { once: true });
+  window.addEventListener("pagehide", dismiss);
+  dialog.showModal();
 }
 
 async function closeRoom(key) {
@@ -2436,6 +2482,11 @@ document.addEventListener("click", async event => {
       renderPreservingScroll();
     }
     if (button.dataset.open) await openRoom(button.dataset.open);
+    if (button.dataset.review) {
+      button.disabled = true;
+      try { await reviewWatchedRoom(button.dataset.review); }
+      finally { button.disabled = false; }
+    }
     if (button.dataset.adminClose) await closeRoom(button.dataset.adminClose);
     if (button.dataset.adminDeleteRoom) await deleteRoomPermanently(button.dataset.adminDeleteRoom);
     if (button.dataset.userPassword) await changeUserPassword(button.dataset.userPassword);

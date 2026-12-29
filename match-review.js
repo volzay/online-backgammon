@@ -1,7 +1,10 @@
 (() => {
   'use strict';
-  const account = NarduApp.requireAuth();
-  if (!account) return;
+  // Only the same-origin monitor frame carries an already authorised game.
+  // A URL by itself never grants access to a room or another player's ledger.
+  const monitor = window.frameElement?.monitorGame;
+  const account = monitor ? null : NarduApp.requireAuth();
+  if (!monitor && !account) return;
   const source = window.NarduMatchReviewSource;
   const analyzer = NarduMatchReviewAnalysis.create();
   const $ = id => document.getElementById(id);
@@ -27,6 +30,7 @@
   }
 
   let games = [], game, replay, loading, index = 0, side, after, preview, timer;
+  let loadingList = false, listReady = false;
   let cache, pending, scanning, statsOpen = false, filter = 'all';
   const signed = n => (n > 0 ? '+' : '') + n.toLocaleString(t('ru-RU','en-GB'), {minimumFractionDigits:1, maximumFractionDigits:1});
   const frame = () => replay.turns[index];
@@ -37,6 +41,7 @@
   const token = c => `<i class="piece ${c === 'white' ? 'light' : 'dark'}" aria-hidden="true"></i>`;
   const date = g => g.ts ? new Date(g.ts).toLocaleString(t('ru-RU','en-GB'), { day:'numeric', month:'short', year:'numeric', hour:'2-digit', minute:'2-digit' }) : '';
   function result(g) {
+    if (monitor) return `<span class="outcome win">${t('Победитель', 'Winner')} · ${esc(player(g.winner))}</span>`;
     if (typeof g.didWin !== 'boolean') return '';
     return `<span class="outcome ${g.didWin ? 'win' : 'loss'}">${g.didWin ? t('Победа','Win') : t('Поражение','Loss')}</span>`;
   }
@@ -52,6 +57,17 @@
     $('back').insertAdjacentHTML('beforeend', icon('back') + `<span>${t('Личный кабинет','My account')}</span>`);
     $('back').title = t('Вернуться к истории партий','Back to game history');
     $('back').setAttribute('aria-label', $('back').title);
+    if (monitor) {
+      $('back').innerHTML = icon('back') + `<span>${t('На монитор','Monitor')}</span>`;
+      $('back').title = t('Вернуться на монитор','Return to monitor');
+      $('back').setAttribute('aria-label', $('back').title);
+      $('back').href = 'homegate.html';
+      $('back').onclick = event => {
+        event.preventDefault();
+        window.frameElement.closest('dialog').close();
+      };
+      $('choose').hidden = true;
+    }
     const choose = t('Выбрать партию','Choose game');
     button('choose', choose, 'choose', choose);
     button('theme', t('Сменить тему','Switch theme'));
@@ -82,7 +98,7 @@
     $('columns').innerHTML = `<span>№</span><span></span><span>${t('Кости','Dice')}</span><span>${t('Ход','Move')}</span><span>${t('Удача','Luck')}</span><span>${t('Место','Rank')}</span>`;
     $('notes').insertAdjacentHTML('beforeend', `<p>${t('Ключевые ходы включают удары, пропуски, первое снятие у каждой стороны, смену лидера по пипсам, решения по кубу и последний ход. «Другой выбор» показывает оценённые ходы, для которых движок нашёл вариант сильнее.', 'Key turns include hits, passes, the first bear-off on each side, changes in the pip leader, cube decisions and the last turn. Different choice shows evaluated turns with a higher-ranked option.')}</p>
       <p>${t('Удача в пипсах показывает, как бросок изменил возможность оторваться или догнать соперника. Из максимального улучшения разницы пипсов при этом броске вычитается среднее по всем возможным броскам из той же позиции. Учитываются удары и пропуски. Эта величина не измеряет шансы на победу.', 'Pip luck compares the maximum pip swing available on this roll with the mean maximum over all possible rolls from the same position, including hits and passes. It measures distance, not winning chances.')}</p>
-      <p>${t('Ссылка на ход открывается только в вашем аккаунте. Гостю она доступна в этом браузере до выхода.', 'Turn links are private to your account. Guest links only work in this browser until sign-out.')}</p>`);
+      ${monitor ? '' : `<p>${t('Ссылка на ход открывается только в вашем аккаунте. Гостю она доступна в этом браузере до выхода.', 'Turn links are private to your account. Guest links only work in this browser until sign-out.')}</p>`}`);
   }
   function showGames() {
     const q = $('search').value.toLowerCase().trim();
@@ -112,6 +128,7 @@
   }
   async function load() {
     stop();
+    listReady = false;
     loading?.abort();
     loading = new AbortController();
     const { signal } = loading;
@@ -124,17 +141,18 @@
     $('choose').disabled = true;
     notice(t('Загружаем партию…','Loading game…'));
     try {
-      if (!games.length) games = await source.loadGames({summariesOnly:true});
+      const entries = monitor || games.length ? games : await source.loadGames({summariesOnly:true});
       if (signal.aborted) return;
+      games = entries;
       $('choose').disabled = !games.length;
       const params = new URLSearchParams(location.search);
-      const entry = source.findGame(games, params.get('gameMatchId'));
+      const entry = monitor || source.findGame(games, params.get('gameMatchId'));
       if (!entry) {
         notice(!games.length ? t('Здесь появятся новые партии после завершения игры. Прошлые результаты остаются в личном кабинете.', 'New games will appear here once finished. Past results remain in your account.')
           : t('Для этой партии разбор недоступен. Выберите новую партию.', 'Review is unavailable for this game. Choose a new game.'));
         return;
       }
-      const selected = await source.loadGame(entry);
+      const selected = monitor || await source.loadGame(entry);
       if (signal.aborted) return;
       const record = await NarduMatchReplay.buildAsync(selected, {signal});
       if (signal.aborted) return;
@@ -153,7 +171,7 @@
       cache = new Map();
       filter = 'all';
       index = 0;
-      $('bookmark').hidden = false;
+      $('bookmark').hidden = Boolean(monitor);
       $('stats').scrollTop = 0;
       side = game.playerColor || 'white';
       $('timeline').max = record.turns.length;
@@ -163,6 +181,29 @@
     } catch (error) {
       if (signal.aborted) return;
       notice(t('Не удалось загрузить журнал. Проверьте подключение и вход в аккаунт.', 'Could not load the game. Check your connection and account.'), true);
+    } finally {
+      if (!signal.aborted) listReady = true;
+    }
+  }
+  // Another device may finish a game while this tab is open. Refresh just
+  // the summaries, leaving the current turn, scan and filters intact.
+  async function refreshList() {
+    if (monitor || account.guest || !listReady || loadingList || document.hidden) return;
+    const request = loading;
+    loadingList = true;
+    try {
+      const next = await source.loadGames({summariesOnly:true});
+      if (request !== loading || request.signal.aborted || account.id !== NarduApp.getUser()?.id) return;
+      if (games.length === next.length && games.every((g,i) => source.keyFor(g) === source.keyFor(next[i]))) return;
+      const previous = new Map(games.map(g => [source.keyFor(g), g]));
+      games = next.map(g => previous.get(source.keyFor(g)) || g);
+      $('choose').disabled = games.length === 0;
+      if (!game && games.length) return load();
+      if ($('picker').open) showGames();
+    } catch {
+      // Keep the last readable list when a background refresh is offline.
+    } finally {
+      loadingList = false;
     }
   }
   function playerBar(c,state) {
@@ -374,8 +415,10 @@
     const clock = Number.isFinite(elapsed) && elapsed >= 0 && frame().at
       ? ' · ' + Math.floor(elapsed/60000) + ':' + String(Math.floor(elapsed/1000)%60).padStart(2,'0') : '';
     const linkText = t('Ссылка на ход','Turn link');
-    button('bookmark', linkText + ' ' + (index + 1) + clock, 'link', linkText + clock);
-    $('bookmark').href = source.href(game) + '&turn=' + (index+1);
+    if (!monitor) {
+      button('bookmark', linkText + ' ' + (index + 1) + clock, 'link', linkText + clock);
+      $('bookmark').href = source.href(game) + '&turn=' + (index+1);
+    }
     board();
     evaluation();
     highlightTurn();
@@ -407,6 +450,7 @@
     $('search').value = '';
     showGames();
     openDialog('picker');
+    refreshList();
   };
   $('help').onclick = () => openDialog('explanation');
   $('close-picker').onclick = () => $('picker').close();
@@ -442,7 +486,7 @@
     NarduApp.applyLang(t('en','ru'));
     const url = new URL(location.href);
     if (frameSafe()) {
-      url.searchParams.set('gameMatchId',source.keyFor(game));
+      if (!monitor) url.searchParams.set('gameMatchId',source.keyFor(game));
       url.searchParams.set('turn',index+1);
     }
     location.replace(url.href);
@@ -494,22 +538,34 @@
   };
   function frameSafe() { return !!replay?.turns.length; }
   document.addEventListener('keydown', e => {
+    if (monitor && e.key === 'Escape' && !document.querySelector('dialog[open]')) {
+      e.preventDefault();
+      window.frameElement.closest('dialog').close();
+      return;
+    }
     if (!frameSafe() || e.altKey || e.ctrlKey || e.metaKey || e.target.closest('input,dialog')) return;
     const step = { ArrowRight:1,ArrowLeft:-1 }[e.key];
     if (step) { e.preventDefault(); selectTurn(index + step); }
   });
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) stop();
+    else refreshList();
     schedule();
   });
+  if (!monitor && !account.guest) {
+    window.addEventListener('focus', refreshList);
+    setInterval(() => {
+      if (!games.length || $('picker').open) refreshList();
+    }, 15000);
+  }
   window.addEventListener('storage', () => {
-    if (NarduApp.getUser()?.id !== account.id) location.reload();
+    if (!monitor && NarduApp.getUser()?.id !== account.id) location.reload();
   });
   window.addEventListener('popstate', load);
   window.addEventListener('pagehide', () => { stop(); analyzer.cancel(); pending = null; });
   window.addEventListener('pageshow', event => {
     if (!event.persisted) return;
-    if (NarduApp.getUser()?.id !== account.id) return location.reload();
+    if (!monitor && NarduApp.getUser()?.id !== account.id) return location.reload();
     games = [];
     load();
   });

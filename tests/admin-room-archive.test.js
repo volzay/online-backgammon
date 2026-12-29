@@ -6,6 +6,75 @@ const path = require("node:path");
 const ROOT = path.join(__dirname, "..");
 const roomData = require(path.join(ROOT, "admin-room-data.js"));
 
+function monitorResult(variant = "short") {
+  const finishedAt = Date.UTC(2027, 0, 1);
+  const game = {
+    variant, finishedAt, winner: "dark", phase: "over", mode: "bot",
+    history: [{ resign: true, color: "white" }, { roll: "2:4", color: "white" }],
+    chat: [{ text: "private" }], analysis: { botMemory: {} },
+  };
+  const room = { id: "room-id", code: "TEST-ROOM", variant, winner: game.winner, finishedAt, historyCount: 2 };
+  const players = [{ color: "dark", name: "Player", id: "user-id" }, { name: "Bot", color: "white" }];
+  return { room, session: { id: room.id, code: room.code, players, game, variant } };
+}
+
+for (const variant of ["short", "long"]) test("monitor reviews only the displayed " + variant + " result", () => {
+  const { room, session } = monitorResult(variant);
+  const game = roomData.reviewGame(room, session);
+  assert.equal(game.resultKey, room.finishedAt + ":dark:normal");
+  assert.equal(game.roomCode, room.code);
+  assert.equal(game.playerColor, "dark");
+  assert.equal(game.didWin, true);
+  assert.equal(game.variant, variant);
+  assert.deepEqual(game.history, session.game.history);
+  for (const field of ["players", "chat", "analysis", "liveGame", "id"]) assert.ok(!(field in game));
+  assert.equal(roomData.reviewGame(room, { ...session, id: "other" }), null);
+  for (const patch of [
+    { finishedAt: room.finishedAt + 1 }, { roomCode: "different" }, { winner: "white" },
+    { resultType: "mars" }, { phase: "move" }, { history: [] },
+    { variant: variant === "long" ? "short" : "long" },
+  ]) {
+    assert.equal(roomData.reviewGame(room, { ...session, game: { ...session.game, ...patch } }), null);
+  }
+});
+
+test("monitor excludes old, unfinished or missing games and ignores a live rematch", () => {
+  const { room, session } = monitorResult();
+  for (const candidate of [
+    undefined, { ...room, finishedAt: Date.UTC(2026, 11, 20) },
+    { ...room, finishedAt: null }, { ...room, historyCount: 0 }, { ...room, winner: null },
+  ]) assert.equal(roomData.reviewKey(candidate), "");
+  const selected = roomData.displayedGame({
+    game_state: { phase: "move", history: [{ roll: "5:6" }] },
+    room_game_archives: [{ final_state: session.game, winner: "dark" }],
+  });
+  const result = roomData.reviewGame(room, { ...session, ...selected });
+  assert.deepEqual(result.history, session.game.history);
+});
+
+test("monitor checks Supabase admin rights before fetching a snapshot without chat", async () => {
+  const source = fs.readFileSync(path.join(ROOT, "homegate.js"), "utf8");
+  const body = source.slice(source.indexOf("async function readAdminRoom("), source.indexOf("async function openRoom("));
+  const calls = [];
+  let allowed = false;
+  const client = {
+    rpc(name) { calls.push(name); return { data: allowed }; },
+    from(table) { calls.push(table); return this; },
+    select(fields) { calls.push(fields); return this; },
+    eq(field, id) { calls.push([field, id]); return this; },
+    maybeSingle() { return { data: { id: "123" } }; },
+  };
+  const read = require("node:vm").runInNewContext(body + "\nreadAdminRoom", {
+    state: { backend: "supabase" }, supabaseClient: () => client,
+    t: key => key, supabaseRoomDetail: room => room, SUPABASE_ROOM_MONITOR_SELECT: "monitor-fields",
+  });
+  await assert.rejects(read({ id: "123" }, true), /err_admin_access/);
+  assert.deepEqual(calls, ["is_admin_user"]);
+  allowed = true;
+  assert.equal((await read({ id: "123" }, true)).id, "123");
+  assert.deepEqual(calls.slice(1), ["is_admin_user", "rooms", "monitor-fields", ["id", "123"]]);
+});
+
 test("admin preview uses the latest completed game without losing the live rematch", () => {
   const finishedHistory = Array.from({ length: 306 }, (_, index) => ({
     color: index % 2 ? "white" : "dark",
