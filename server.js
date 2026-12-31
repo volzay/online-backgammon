@@ -5,6 +5,7 @@ const crypto = require("crypto");
 const { URL } = require("url");
 const { isDeepStrictEqual } = require("node:util");
 const Cube = require("./doubling-cube");
+const { rules, validateNewGame, validateTransition } = require("./lib/fair-dice-rules");
 
 const HOST = process.env.HOST || "127.0.0.1";
 const PORT = Number(process.env.PORT || 4177);
@@ -425,6 +426,8 @@ function publicRoom(room, includePassword = false, viewerGuestId = "") {
     rollMode: room.rollMode === "manual" ? "manual" : "auto",
     doublingCube: room.doublingCube === true,
     matchTarget: room.matchTarget === undefined ? 5 : room.matchTarget,
+    matchClockSeconds: room.matchClockSeconds || 0,
+    gameInitialized: Boolean(room.gameState),
     access: room.access,
     status: room.status,
     allowSpectators: Boolean(room.allowSpectators),
@@ -1358,18 +1361,35 @@ function networkLossMessage() {
   return "Соединение потеряно, игра принудительно завершена";
 }
 
-function forceNetworkLoss(room, loserColor, now = Date.now()) {
+function clockAck(room, now = Date.now()) {
+  return room.matchClockSeconds ? { matchClock: room.gameState?.matchClock, serverNowMs: now } : {};
+}
+
+function settleMatchClock(room, now = Date.now()) {
+  if (!room.matchClockSeconds || room.status !== "joined" || room.gameState?.winner
+    || !Cube.clockView(room.gameState, now)?.expired) return false;
+  const next = deepClone(room.gameState);
+  if (!Cube.syncMatchClock(room.gameState, next, now, room.matchClockSeconds)) return false;
+  room.gameState = next;
+  room.gameVersion = (room.gameVersion || 0) + 1;
+  room.gameUpdatedAt = new Date(now).toISOString();
+  archiveFinishedRoom(room);
+  return true;
+}
+
+function forfeitRoom(room, loserColor, now, reason) {
   if (room.gameState?.phase === "over" || room.gameState?.winner) return false;
   const winnerColor = opponentColor(loserColor);
   const at = new Date(now).toISOString();
   const state = room.gameState && typeof room.gameState === "object"
-    ? JSON.parse(JSON.stringify(room.gameState))
+    ? deepClone(room.gameState)
     : {
         points: {},
         off: { white: 0, dark: 0 },
         score: { white: 0, dark: 0 },
         history: [],
-        matchScore: { white: 0, dark: 0, target: 5, recordedWinner: null },
+        matchScore: { white: 0, dark: 0, target: room.matchTarget === null ? -1 : room.matchTarget ?? 5, recordedWinner: null },
+        variant: room.variant,
       };
   state.dice = [];
   state.rolled = [];
@@ -1378,30 +1398,30 @@ function forceNetworkLoss(room, loserColor, now = Date.now()) {
   state.phase = "over";
   if (state.cube) state.cube.pending = null;
   state.finishedAt ||= now;
-  state.networkLoss = {
-    loserColor,
-    winnerColor,
-    message: networkLossMessage(),
-    at,
-  };
+  if (reason === "network_loss") {
+    state.networkLoss = { loserColor, winnerColor, message: networkLossMessage(), at };
+  }
   state.history ||= [];
   state.history.unshift({
-    networkLoss: true,
+    ...(state.networkLoss ? { networkLoss: true, message: state.networkLoss.message } : { leave: true }),
+    ...(room.matchSeries ? { matchForfeit: true } : {}),
     color: loserColor,
     winnerColor,
-    message: networkLossMessage(),
     at,
   });
+  if (room.matchSeries) Cube.recordScore(state);
+  Cube.syncMatchClock(room.gameState, state, now, room.matchClockSeconds);
   room.gameState = state;
   room.networkLoss = state.networkLoss;
   room.gameVersion = (room.gameVersion || 0) + 1;
   room.gameUpdatedAt = at;
-  archiveFinishedRoom(room, "network_loss");
+  archiveFinishedRoom(room, reason);
   return true;
 }
 
 function updatePresenceStatus(room, now = Date.now()) {
   if (!room || room.status !== "joined") return;
+  if (settleMatchClock(room, now) || isBotAnalysisRoom(room)) return;
   const presence = ensurePresence(room);
   ["white", "dark"].forEach(color => {
     const item = presence[color];
@@ -1410,7 +1430,7 @@ function updatePresenceStatus(room, now = Date.now()) {
     if (now <= lostAt) return;
     item.disconnectedAt ||= lostAt;
     item.deadlineAt ||= item.disconnectedAt + NETWORK_GRACE_MS;
-    if (now >= item.deadlineAt) forceNetworkLoss(room, color, now);
+    if (now >= item.deadlineAt) forfeitRoom(room, color, now, "network_loss");
   });
 }
 
@@ -1429,7 +1449,7 @@ function publicPresence(room, viewerColor) {
     opponent: {
       color: opponent,
       name: opponentPresence?.name || "",
-      online: Boolean(opponentPresence?.lastSeen) && !disconnected,
+      online: isBotAnalysisRoom(room) || (Boolean(opponentPresence?.lastSeen) && !disconnected),
       disconnected,
       disconnectedAt: opponentPresence?.disconnectedAt || null,
       deadlineAt: opponentPresence?.deadlineAt || null,
@@ -1442,7 +1462,7 @@ function publicPresence(room, viewerColor) {
 
 function statusForAdmin(room) {
   if (room.closedByAdmin) return "closed";
-  if (isFinalGameState(room.gameState)) return "closed";
+  if (isFinalGameState(room.gameState) && !matchContinues(room)) return "closed";
   if (room.status === "joined") return "playing";
   return room.status || "waiting";
 }
@@ -1624,12 +1644,14 @@ function validatePublishedGameState(gameState, previous = null) {
   if (gameState.winner && !["white", "dark"].includes(gameState.winner)) {
     return "Некорректно указан победитель.";
   }
+  if (gameState.networkLoss || (Array.isArray(gameState.history)
+    && gameState.history.some(event => event?.timeout || event?.matchTimeout || event?.networkLoss))) {
+    return "Потерю связи и истечение времени фиксирует сервер.";
+  }
   if (gameState.winner) {
     const borneOffWin = Number(gameState.off?.[gameState.winner]) === 15;
     const history = Array.isArray(gameState.history) ? gameState.history : [];
-    const conceded = Boolean(gameState.networkLoss) || history.some(item => (
-      item && (item.resign || item.networkLoss || item.leave || item.timeout)
-    ));
+    const conceded = history[0]?.resign === true || history[0]?.leave === true;
     let cubeDrop = false;
     if (Cube.uses(gameState) && previous && history[0]?.cubeAction === 'drop') {
       try {
@@ -1646,10 +1668,65 @@ function validatePublishedGameState(gameState, previous = null) {
   return null;
 }
 
+// Local games lack the coordinator's signed roll receipts. The match policy,
+// score, concessions, epoch and clock still belong to the server.
+function acceptMatchState(room, state, actorColor, now) {
+  const previous = room.gameState;
+  delete state.matchClock;
+  if (!room.matchSeries) return;
+  if (state.variant !== room.variant || !Array.isArray(state.history)
+    || (state.mode !== undefined && state.mode !== (room.opponent === "bot" ? "bot" : "remote"))
+    || (room.status === "waiting" && state.phase !== "opening")
+    || !["opening", "opening-result", "roll", "move", "over"].includes(state.phase)
+    || (["roll", "move"].includes(state.phase) && !["white", "dark"].includes(state.turn))
+    || (state.phase === "over") !== Boolean(state.winner) || (!state.winner && state.finishedAt)) {
+    throw new Error("Invalid match state");
+  }
+  const options = { actorColor, matchTarget: room.matchTarget, botOwner: isBotAnalysisRoom(room) };
+  if (previous?.winner) {
+    validateNewGame(previous, state, { ...options, resetMatch: Cube.matchFinished(previous) });
+  } else {
+    const base = previous?.matchScore || { white: 0, dark: 0, target: room.matchTarget, recordedWinner: null };
+    if (!previous && state.phase === "opening") {
+      validateTransition(null, state, { ...options, allowInitial: true, diceRollMode: room.rollMode });
+    }
+    if (previous && (previous.startedAt !== state.startedAt
+      || (["roll", "move"].includes(previous.phase) && ["opening", "opening-result"].includes(state.phase))
+      || (options.botOwner && state.analysis?.playerColor !== previous.analysis?.playerColor))) {
+      throw new Error("Cannot restart a live match");
+    }
+    if (room.doublingCube) {
+      const expected = previous?.cube || Cube.initial(base);
+      if (state.cube.crawford !== expected.crawford || state.cube.crawfordUsed !== expected.crawfordUsed) {
+        throw new Error("Crawford rule changed");
+      }
+      if (!isDeepStrictEqual(state.cube, expected)) {
+        if (!previous) throw new Error("Incorrect initial cube");
+        validateTransition(previous, state, options);
+      }
+    }
+    if (state.history.some(event => event?.resign || event?.leave || event?.gameResign
+      || event?.matchResign || event?.matchForfeit)) {
+      if (!previous || !state.winner) throw new Error("Unexpected concession");
+      validateTransition(previous, state, options);
+    } else if (state.winner && state.off[state.winner] === 15 && state.resultType !== rules.resultTypeFor(state, state.winner)) {
+      throw new Error("Invalid result type");
+    }
+    const expected = { ...state, matchScore: { ...base } };
+    if (state.winner) Cube.recordScore(expected);
+    if (!isDeepStrictEqual(state.matchScore, base) && !isDeepStrictEqual(state.matchScore, expected.matchScore)) {
+      throw new Error("Invalid match score");
+    }
+    state.matchScore = expected.matchScore;
+  }
+  Cube.syncMatchClock(previous, state, now, room.matchClockSeconds);
+}
+
 function archiveReasonForRoom(room) {
   const game = room.gameState || {};
   const latest = Array.isArray(game.history) ? game.history[0] : null;
   if (room.closedByAdmin || game.adminClosed) return "admin_closed";
+  if (latest?.matchTimeout) return "timeout";
   if (room.networkLoss || game.networkLoss || latest?.networkLoss) return "network_loss";
   if (latest?.resign || latest?.cubeAction === "drop") return "resignation";
   if (latest?.leave) return "player_leave";
@@ -1686,8 +1763,15 @@ function archiveRoom(room, reason = "snapshot", adminReason = "") {
   return entry;
 }
 
+function matchContinues(room) {
+  return room.matchSeries && Cube.betweenGames(room.gameState);
+}
+
 function archiveFinishedRoom(room, reason = archiveReasonForRoom(room)) {
   if (!room || !isFinalGameState(room.gameState)) return null;
+  if (matchContinues(room)) {
+    return archiveRoom({ ...room, id: room.id + "-" + room.gameState.startedAt }, reason);
+  }
   room.status = "closed";
   return archiveRoom(room, reason);
 }
@@ -2645,6 +2729,7 @@ async function handleApi(req, res, url) {
           ok: true,
           existing: true,
           version: Number(existing.gameVersion || 0),
+          ...clockAck(existing),
         });
         return;
       }
@@ -2690,6 +2775,13 @@ async function handleApi(req, res, url) {
         sendJson(res, 422, { error: stateError });
         return;
       }
+      const matchTarget = state.matchScore?.target === -1 ? null : state.matchScore?.target ?? 5;
+      const matchClockSeconds = state.matchClock?.seconds ?? 0;
+      if ((body.matchTarget !== undefined && body.matchTarget !== matchTarget)
+        || (matchTarget !== null && (!Number.isInteger(matchTarget) || matchTarget < 1 || matchTarget > 100))
+        || (matchClockSeconds !== 0 && !Cube.clockOptions(state.variant, matchTarget).includes(matchClockSeconds))) {
+        sendJson(res, 422, { error: "Некорректный лимит очков или контроль времени." }); return;
+      }
       if (isAdminUserBanned(hostName)) {
         sendJson(res, 403, { error: "Этот игрок заблокирован администратором." });
         return;
@@ -2718,7 +2810,9 @@ async function handleApi(req, res, url) {
         botDifficulty: state.botDifficulty,
         rollMode: state.diceRollMode === "manual" ? "manual" : "auto",
         doublingCube: state.cubeMode === "doubling-cube-v1",
-        matchTarget: state.matchScore?.target === -1 ? null : state.matchScore?.target ?? 5,
+        matchTarget,
+        matchClockSeconds,
+        matchSeries: Number.isInteger(body.matchTarget) || matchClockSeconds > 0,
         variant: state.variant,
         access: "open",
         password: "",
@@ -2729,12 +2823,15 @@ async function handleApi(req, res, url) {
         leftPlayers: {},
         createdAt,
         joinedAt: createdAt,
-        gameState: state,
+        gameState: null,
         gameVersion: 0,
         gameUpdatedAt: createdAt,
         chat: [],
         chatVersion: 0,
       };
+      try { acceptMatchState(room, state, state.analysis.playerColor, Date.now()); }
+      catch { sendJson(res, 422, { error: "Некорректное начальное состояние матча." }); return; }
+      room.gameState = state;
       touchAdminUser({
         name: hostName,
         email: hostProfile?.email || "",
@@ -2746,7 +2843,7 @@ async function handleApi(req, res, url) {
       });
       saveAdminState();
       rooms.unshift(room);
-      sendJson(res, 201, { ok: true, existing: false, version: 0, room: publicRoomForRequest(req, room) });
+      sendJson(res, 201, { ok: true, existing: false, version: 0, room: publicRoomForRequest(req, room), ...clockAck(room) });
       return;
     }
 
@@ -2755,6 +2852,11 @@ async function handleApi(req, res, url) {
       if (body.matchTarget !== undefined && body.matchTarget !== null
         && (!Number.isInteger(body.matchTarget) || body.matchTarget < 1 || body.matchTarget > 100)) {
         sendJson(res, 400, { error: "Укажите целое число очков от 1 до 100 или оставьте поле пустым." }); return;
+      }
+      const matchClockSeconds = body.matchClockSeconds === undefined ? 0 : body.matchClockSeconds;
+      if (matchClockSeconds !== 0 && !Cube.clockOptions(body.variant === "short" ? "short" : "long",
+        body.matchTarget === undefined ? 5 : body.matchTarget).includes(matchClockSeconds)) {
+        sendJson(res, 400, { error: "Выберите контроль времени, соответствующий виду нард и лимиту очков." }); return;
       }
       const access = body.access === "closed" ? "closed" : "open";
       const password = access === "closed" ? String(body.password || "").trim() : "";
@@ -2798,6 +2900,8 @@ async function handleApi(req, res, url) {
         rollMode: body.rollMode === "manual" ? "manual" : "auto",
         doublingCube: body.doublingCube === true,
         matchTarget: body.matchTarget === undefined ? 5 : body.matchTarget,
+        matchClockSeconds,
+        matchSeries: Number.isInteger(body.matchTarget) || matchClockSeconds > 0,
         access,
         password,
         status: "waiting",
@@ -2869,6 +2973,7 @@ async function handleApi(req, res, url) {
       const version = room.gameVersion || 0;
       const unchanged = version > 0 && url.searchParams.get("knownVersion") === String(version);
       sendJson(res, 200, { state: unchanged ? null : room.gameState || null, version,
+        ...clockAck(room),
         ...(unchanged ? { unchanged: true } : {}),
         ...(room.gameState?.winner && requestRoomParticipantColor(req, room) && !isBotAnalysisRoom(room)
           ? { rematchControl: roomRematchControl(room) } : {}) }, { "Cache-Control": "no-store" });
@@ -2882,7 +2987,17 @@ async function handleApi(req, res, url) {
         return;
       }
       const body = await readJsonBody(req);
-      if (!["waiting", "joined"].includes(room.status)) {
+      const acceptedAt = Date.now();
+      settleMatchClock(room, acceptedAt);
+      // A completed match is archived and closed. Only a fresh opening after
+      // both players agreed to a rematch may re-use its code.
+      const restarting = room.status === "closed" && room.matchSeries && !room.closedByAdmin
+        && room.opponent === "player" && Cube.matchFinished(room.gameState)
+        && body.state?.phase === "opening" && room.rematchControl?.rematch?.status === "accepted"
+        && roomRematchControl(room).available && room.rematchControl.startedAt === room.gameState.startedAt
+        && !findActiveRoomForPlayer(room.hostName, room.hostUserId, room.code)
+        && !findActiveRoomForPlayer(room.guestName, room.guestUserId, room.code);
+      if (!restarting && !["waiting", "joined"].includes(room.status)) {
         sendJson(res, 409, { error: "Эта игровая сессия уже завершена.", version: Number(room.gameVersion) || 0 });
         return;
       }
@@ -2913,7 +3028,7 @@ async function handleApi(req, res, url) {
         sendJson(res, 403, { error: "Завершить ход может только сделавший его игрок.", version: currentVersion });
         return;
       }
-      if (room.gameState?.winner && body.state.startedAt !== room.gameState.startedAt && !botRoom) {
+      if (room.gameState?.winner && !matchContinues(room) && body.state.startedAt !== room.gameState.startedAt && !botRoom) {
         const control = roomRematchControl(room);
         if (!control.available || (room.rematchControl && control.rematch?.status !== 'accepted')) {
           sendJson(res, 409, { code: 'REMATCH_UNAVAILABLE', error: "Повторная игра недоступна.", version: currentVersion }); return;
@@ -2954,6 +3069,19 @@ async function handleApi(req, res, url) {
         canonicalNeuralBotState(body.state, roomMetadata);
         body.state.roomCode = room.code;
       }
+      try {
+        acceptMatchState(room, body.state, botRoom ? room.gameState.analysis.playerColor : actorColor, acceptedAt);
+      } catch {
+        sendJson(res, 422, { error: "Некорректное изменение состояния матча.", version: currentVersion }); return;
+      }
+      if (restarting) {
+        room.id = crypto.randomUUID();
+        room.status = "joined";
+        room.presence = { white: null, dark: null };
+        room.joinedAt = new Date(acceptedAt).toISOString();
+        delete room.networkLoss;
+      }
+      if (room.gameState?.startedAt !== body.state.startedAt) delete room.rematchControl;
       room.gameState = body.state;
       room.gameVersion = currentVersion + 1;
       room.gameUpdatedAt = new Date().toISOString();
@@ -2961,7 +3089,7 @@ async function handleApi(req, res, url) {
         room.gameState.finishedAt ||= Date.now();
         archiveFinishedRoom(room);
       }
-      sendJson(res, 200, { ok: true, version: room.gameVersion });
+      sendJson(res, 200, { ok: true, version: room.gameVersion, ...clockAck(room) });
       return;
     }
 
@@ -3099,16 +3227,19 @@ async function handleApi(req, res, url) {
         return;
       }
       const body = await readJsonBody(req);
-      const color = requestRoomParticipantColor(req, room);
+      const color = isBotAnalysisRoom(room)
+        ? requestCanAccessBotRoom(req, room, req.headers["x-bot-owner"]) && room.gameState.analysis.playerColor
+        : requestRoomParticipantColor(req, room);
       if (!color || (body.color && body.color !== color)) {
         sendJson(res, 403, { error: "Обновлять присутствие может только соответствующий участник." });
         return;
       }
-      touchPresence(room, color, color === "white" ? room.hostName : room.guestName);
+      touchPresence(room, color, isBotAnalysisRoom(room) || color === "white" ? room.hostName : room.guestName);
       updatePresenceStatus(room);
       sendJson(res, 200, {
         ok: true,
         presence: publicPresence(room, color),
+        serverNowMs: Date.now(),
         state: room.gameState || null,
         version: room.gameVersion || 0,
       });
@@ -3157,7 +3288,8 @@ async function handleApi(req, res, url) {
       }
       const room = rooms[index];
       const body = await readJsonBody(req);
-      const color = requestRoomParticipantColor(req, room);
+      const seat = requestRoomParticipantColor(req, room);
+      const color = seat && isBotAnalysisRoom(room) ? room.gameState.analysis.playerColor : seat;
       if (!color) {
         sendJson(res, 403, { ok: false, removed: false, error: "Покинуть комнату может только участник партии." });
         return;
@@ -3166,10 +3298,14 @@ async function handleApi(req, res, url) {
         sendJson(res, 403, { ok: false, removed: false, error: "Нельзя завершить сессию другого участника." });
         return;
       }
+      const leftAt = Date.now();
+      if (room.matchSeries && room.gameState && room.status === "joined" && !settleMatchClock(room, leftAt)) {
+        forfeitRoom(room, color, leftAt, "player_leave");
+      }
       room.leftPlayers ||= {};
-      room.leftPlayers[color] = true;
-      room.lastLeftAt = new Date().toISOString();
-      room.lastLeftBy = String(color === "white" ? room.hostName : room.guestName).slice(0, 32);
+      room.leftPlayers[seat] = true;
+      room.lastLeftAt = new Date(leftAt).toISOString();
+      room.lastLeftBy = String(seat === "white" ? room.hostName : room.guestName).slice(0, 32);
 
       if (room.status === "waiting" || (room.leftPlayers.white && room.leftPlayers.dark)) {
         archiveFinishedRoom(room);
@@ -3288,5 +3424,5 @@ const server = http.createServer((req, res) => {
 });
 
 server.listen(PORT, HOST, () => {
-  console.log(`Nardy portal is running at http://${HOST}:${PORT}`);
+  console.log(`Nardy portal is running at http://${HOST}:${server.address().port}`);
 });

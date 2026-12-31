@@ -50,6 +50,12 @@ window.NarduController = (function () {
   let onRender = null;           /* the existing renderQuad-chain renderer */
   let timers = [];
   let statTimer = null;
+  let clockOffsetMs = 0;
+  let clockWarningFor = null;
+  let expiryCheckAt = 0;
+  let continuationEpoch = null;
+  let continuationRetry = null;
+  let resignationChoice = null;
   let dragState = null;
   let suppressClickUntil = 0;
   let undoStack = [];
@@ -217,7 +223,13 @@ window.NarduController = (function () {
       unrated: 'Без рейтинга',
       undo_last_title: 'Отменить последний ход',
       no_undo_title: 'Нет хода для отмены',
-      resign_title: 'Сдаться и завершить партию',
+      resign_title: 'Сдаться',
+      resign_game: 'Сдаться в этой партии', resign_match: 'Сдаться во всём матче',
+      resign_score: 'Счёт после сдачи партии — {white} : {dark}', resign_cancel: 'Продолжить игру',
+      resign_ends: 'Сдача этой партии завершит матч.',
+      next_game: 'Следующая партия', next_retry: 'Повторить сохранение',
+      clock_main: 'Идёт основное время', clock_expired: 'Время вышло', clock_delay: 'На ход',
+      crawford: 'Кроуфорд',
       cannot_resign_title: 'Сдаться сейчас нельзя',
       resigning: 'Подтверждаем сдачу на сервере…',
       resign_failed: 'Сдача не подтверждена. Нажмите «Сдаться» ещё раз.',
@@ -339,7 +351,13 @@ window.NarduController = (function () {
       unrated: 'Unrated',
       undo_last_title: 'Undo the last move',
       no_undo_title: 'No move to undo',
-      resign_title: 'Resign and finish the game',
+      resign_title: 'Resign',
+      resign_game: 'Resign this game', resign_match: 'Resign the entire match',
+      resign_score: 'Score after resigning this game — {white} : {dark}', resign_cancel: 'Continue playing',
+      resign_ends: 'Resigning this game will end the match.',
+      next_game: 'Next game', next_retry: 'Retry saving',
+      clock_main: 'Main time is running', clock_expired: 'Time expired', clock_delay: 'Turn delay',
+      crawford: 'Crawford',
       cannot_resign_title: 'You cannot resign right now',
       resigning: 'Confirming resignation with the server…',
       resign_failed: 'Resignation was not confirmed. Try again.',
@@ -1169,6 +1187,14 @@ window.NarduController = (function () {
   function init(opts = {}) {
     cancelBotTurnActivity();
     const startupGeneration = ++botAnalysisStartupGeneration;
+    resignationChoice = null;
+    continuationEpoch = null;
+    continuationRetry = null;
+    expiryCheckAt = 0;
+    clockWarningFor = null;
+    if (!opts.previousMatch) clockOffsetMs = 0;
+    document.getElementById('match-resign')?.close?.();
+    document.getElementById('match-between')?.setAttribute('hidden', '');
     botAnalysisRestoreAbort?.abort();
     botAnalysisRestoreAbort = null;
     const url = new URL(location.href);
@@ -1254,6 +1280,19 @@ window.NarduController = (function () {
       || url.searchParams.get('doublingCube') === 'true' || storedBotConfig?.doublingCube === true || storedBotConfig?.doublingCube === 'yes')) {
       window.NarduCube.initialize(state, opts.previousCubeState || storedBotConfig?.previousCubeState);
     }
+    if (!practiceMode && !restoredState && window.NarduCube?.clockOptions) {
+      // With the cube switched off the same one-game notice still applies.
+      if (!state.cube && state.matchScore.target > 0) {
+        const flags = window.NarduCube.initial(state.matchScore, { cube: { crawfordUsed: opts.previousMatch?.matchCrawfordUsed } });
+        state.matchCrawford = flags.crawford;
+        state.matchCrawfordUsed = flags.crawfordUsed;
+      }
+      const seconds = Number(opts.matchClockSeconds ?? url.searchParams.get('matchClockSeconds')
+        ?? storedBotConfig?.matchClockSeconds ?? 0);
+      if (window.NarduCube.clockOptions(variant, state.matchScore.target).includes(seconds)) {
+        window.NarduCube.syncMatchClock(opts.previousMatch, state, matchNow(), seconds);
+      }
+    }
     cubeBusy = false;
     if (cubeBotResponseTimer) clearTimeout(cubeBotResponseTimer);
     cubeBotResponseTimer = null;
@@ -1269,7 +1308,7 @@ window.NarduController = (function () {
       if (practiceMode) window.NarduLongBotEngine?.freezeExperience?.(longBotExperienceSessionKey(roomCode));
       window.NarduStrongBot?.syncLocalExperience?.();
     }
-    remoteVersion = 0;
+    remoteVersion = opts.previousRemoteVersion || 0;
     incomingMoveTarget = null;
     isAnimating = false;
     remoteResignation = null;
@@ -1287,7 +1326,8 @@ window.NarduController = (function () {
     botAnalysisRestorePending = false;
     botAnalysisRestoreError = '';
     botAnalysisConflictRedirected = false;
-    botAnalysisVersion = 0;
+    botAnalysisVersion = opts.previousBotVersion || 0;
+    if (opts.reuseBotRoom) botAnalysisReady = true;
     invalidateBotAnalysisEnsureAttempt();
     // An older request may still be awaiting the network while a new game is
     // initialized in the same document. Do not make that old drain look idle
@@ -1369,7 +1409,7 @@ window.NarduController = (function () {
     }
     if (mode === 'bot') {
       persistRoomSnapshot();
-      queueBotAnalysisPublish(900);
+      if (!opts.reuseBotRoom) queueBotAnalysisPublish(900);
     }
     if (roomSettingsPending) {
       void loadRoomRollMode(startupGeneration, opts.skipAutoStart === true);
@@ -1409,7 +1449,10 @@ window.NarduController = (function () {
       cardRoom = room.code?.toUpperCase() === code.toUpperCase() ? room : null;
       roomDiceRollMode = room.rollMode === 'manual' ? 'manual' : 'auto';
       state.diceRollMode = roomDiceRollMode;
-      if (!room.gameInitialized && state.phase === 'opening') state.matchScore = normalizedMatchScore({ ...state.matchScore, target: room.matchTarget });
+      if (!room.gameInitialized && state.phase === 'opening') {
+        state.matchScore = normalizedMatchScore({ ...state.matchScore, target: room.matchTarget });
+        window.NarduCube?.syncMatchClock?.(null, state, matchNow(), room.matchClockSeconds);
+      }
       if (room.doublingCube && !room.gameInitialized && state.phase === 'opening') window.NarduCube.initialize(state);
       if(roomDiceRollMode==='manual'&&window.NARDU_ENV?.fairDiceUrl){
         if(!window.NarduIndividualOpening)throw new Error('Individual opening dice unavailable');
@@ -1536,6 +1579,12 @@ window.NarduController = (function () {
   async function leaveRestoredBotResult(startupGeneration) {
     const finished = state;
     state.gameOverPublishedAt = new Date().toISOString();
+    if (window.NarduCube?.betweenGames?.(state)) {
+      botAnalysisRestorePending = false;
+      render();
+      onGameOver();
+      return true;
+    }
     clearRoomSnapshots();
     try {
       const player = window.NarduApp?.getUser?.();
@@ -1831,6 +1880,7 @@ window.NarduController = (function () {
       doublingCube: window.NarduCube?.uses(state) === true,
       matchTarget: state?.matchScore?.target === -1 ? null : state?.matchScore?.target ?? 5,
       matchScore: normalizedMatchScore(state?.matchScore),
+      matchClockSeconds: state.matchClock?.seconds || 0,
       previousCubeState: state?.cube ? { cube: { ...state.cube } } : null,
       updatedAt: new Date().toISOString(),
     };
@@ -1847,6 +1897,7 @@ window.NarduController = (function () {
     url.searchParams.set('rollMode', config.rollMode);
     url.searchParams.set('doublingCube', String(config.doublingCube));
     url.searchParams.set('matchTarget', String(config.matchTarget === null ? -1 : config.matchTarget));
+    if (config.matchClockSeconds) url.searchParams.set('matchClockSeconds', String(config.matchClockSeconds));
     url.searchParams.set('opp', opponentName);
     url.searchParams.set('oppR', String(opponentRating));
     if (url.href !== location.href) history.replaceState(null, '', url);
@@ -2229,6 +2280,7 @@ window.NarduController = (function () {
         }
         botAnalysisReady = true;
         botAnalysisVersion = Number.isFinite(data?.version) ? data.version : Number(data?.version || 0);
+        if (state.matchClock) receiveMatchClock(data);
         return true;
       } catch (error) {
         if (ensureGeneration !== botAnalysisEnsureGeneration) return false;
@@ -2283,6 +2335,7 @@ window.NarduController = (function () {
       const data = await window.NarduRooms.putGameState(code, payload, botAnalysisVersion, { waitForRetry: current.waitForRetry, isCurrent: currentGame, reserveRoll: current.reserveRoll });
       if (!currentGame()) return false;
       if (Number.isFinite(data?.version)) botAnalysisVersion = data.version;
+      if (state.matchClock) receiveMatchClock(data);
       return true;
     } catch (error) {
       if (!currentGame()) return false;
@@ -2296,6 +2349,7 @@ window.NarduController = (function () {
         const savedState = await window.NarduRooms.getGameState(code);
         if (!currentGame()) return false;
         if (Number.isFinite(savedState?.version)) botAnalysisVersion = savedState.version;
+        if (state.matchClock) acceptTimedBotResult(savedState);
         if (
           savedState?.state?.phase === 'over' ||
           savedState?.state?.winner ||
@@ -2306,6 +2360,7 @@ window.NarduController = (function () {
         const saved = await window.NarduRooms.putGameState(code, payload, botAnalysisVersion, { waitForRetry: current.waitForRetry, isCurrent: currentGame, reserveRoll: current.reserveRoll });
         if (!currentGame()) return false;
         if (Number.isFinite(saved?.version)) botAnalysisVersion = saved.version;
+        if (state.matchClock) receiveMatchClock(saved);
         return true;
       } catch (retryError) {
         if (!currentGame()) return false;
@@ -2431,6 +2486,7 @@ window.NarduController = (function () {
           );
           if (!currentGame()) return false;
           if (Number.isFinite(saved?.version)) botAnalysisVersion = saved.version;
+          if (state.matchClock) receiveMatchClock(saved);
           state.gameOverPublishedAt = new Date().toISOString();
           if (saved?.trainingArchived === true) {
             botTrainingArchiveDone = true;
@@ -2453,6 +2509,10 @@ window.NarduController = (function () {
                 BOT_ANALYSIS_WRITE_TIMEOUT_MS, 'Finished bot game confirmation timed out');
               if (!currentGame()) return false;
               if (current?.state?.startedAt && current.state.startedAt !== payload.startedAt) return false;
+              if (current?.state?.history?.[0]?.matchTimeout) {
+                acceptTimedBotResult(current);
+                return false;
+              }
               if (Number.isFinite(current?.version)) botAnalysisVersion = current.version;
               if (rememberFinishedResult(current?.state, payload)) {
                 if (trainingState) {
@@ -2506,6 +2566,7 @@ window.NarduController = (function () {
           const saved = await window.NarduRooms.finishRoomGame(code, payload, remoteVersion);
           if (!currentGame()) return false;
           if (Number.isFinite(saved?.version)) remoteVersion = Math.max(remoteVersion, saved.version);
+          if (state.matchClock) receiveMatchClock(saved);
           state.gameOverPublishedAt = new Date().toISOString();
           return true;
         } catch (error) {
@@ -2513,6 +2574,10 @@ window.NarduController = (function () {
           try {
             const current = await window.NarduRooms.getGameState(code);
             if (!currentGame()) return false;
+            if (current?.state?.history?.[0]?.matchTimeout && current.state.startedAt === payload.startedAt) {
+              receiveRemoteState(current.state, current.version);
+              return false;
+            }
             if (Number.isFinite(current?.version)) remoteVersion = Math.max(remoteVersion, current.version);
             if (rememberFinishedResult(current?.state, payload)) return true;
           } catch (readError) {
@@ -2582,6 +2647,7 @@ window.NarduController = (function () {
     try {
       if (window.NarduRooms?.configured?.()) {
         const data = await window.NarduRooms.putGameState(remoteCode, payload, version, options);
+        if (isCurrent() && payload.matchClock) receiveMatchClock(data);
         if (isCurrent() && Number.isFinite(data.version)) remoteVersion = Math.max(remoteVersion, data.version);
         return;
       }
@@ -2594,7 +2660,9 @@ window.NarduController = (function () {
         body: JSON.stringify({ state: payload, version }),
       });
       const data = await response.json().catch(() => ({}));
+      if (isCurrent() && response.ok && payload.matchClock) receiveMatchClock(data);
       if (isCurrent() && response.ok && Number.isFinite(data.version)) remoteVersion = Math.max(remoteVersion, data.version);
+      if (response.status === 409 && payload.matchClock) await pollRemoteState({ force: true });
     } catch (error) {
       if (!isCurrent()) return;
       if (error?.status === 409) {
@@ -2830,7 +2898,7 @@ window.NarduController = (function () {
     let previousStateForAnimation = state;
     const cubeChanged = Boolean(state?.cube && nextState.cube
       && JSON.stringify(state.cube) !== JSON.stringify(nextState.cube));
-    if (cubeChanged) {
+    if (cubeChanged || nextState.history?.[0]?.matchTimeout) {
       botAnalysisStartupGeneration += 1;
       if (typeof retryDiceNow === 'function') retryDiceNow();
       fairDiceInFlight = false;
@@ -2878,6 +2946,9 @@ window.NarduController = (function () {
     if (cubeChanged && roomSettingsPending) void loadRoomRollMode(botAnalysisStartupGeneration);
     if (!state.winner && state.startedAt !== previousStartedAt) {
       document.getElementById('game-over')?.remove();
+      document.getElementById('match-between')?.setAttribute('hidden', '');
+      continuationEpoch = null;
+      continuationRetry = null;
       rematchActionFailed = false; rematchActionBusy = false; gameOverActionStarted = null;
     }
     undoStack = restoreCurrentTurnUndo(remoteState);
@@ -3159,7 +3230,7 @@ window.NarduController = (function () {
   function renderResign() {
     const btn = document.getElementById('resign-btn');
     if (!btn) return;
-    const canResign = state
+    const canResign = state && !spectatorMode
       && state.phase !== 'waiting'
       && state.phase !== 'over'
       && !state.winner
@@ -3170,6 +3241,23 @@ window.NarduController = (function () {
       && !botAnalysisRestorePending;
     btn.disabled = !canResign;
     btn.title = canResign ? tr('resign_title') : tr('cannot_resign_title');
+    const flag = document.getElementById('resign-flag');
+    if (flag) {
+      flag.hidden = spectatorMode || practiceMode || !(state?.matchScore?.target > 0) || ['waiting', 'over'].includes(state.phase);
+      flag.disabled = !canResign;
+      flag.title = btn.title;
+      flag.setAttribute('aria-label', tr('resign_title'));
+    }
+    const dialog = document.getElementById('match-resign');
+    if (!dialog?.open) return;
+    if (state.winner || spectatorMode || resignationChoice?.key !== resignationKey()) {
+      dialog.close();
+      return;
+    }
+    // A checker animation may briefly block submission. Leave the choice
+    // open while the player, current stake and projected score are unchanged.
+    document.getElementById('resign-game').disabled = !canResign;
+    document.getElementById('resign-match').disabled = !canResign;
   }
 
   /* ── dice & roll button rendering ─────────── */
@@ -3485,14 +3573,96 @@ window.NarduController = (function () {
     if (side) side.textContent = visible ? `${sideName(color)} · ${rating}` : sideName(color);
   }
 
+  function matchNow() { return Date.now() + clockOffsetMs; }
+
+  // Only the coordinator can finalize an online timeout. Use the same
+  // heartbeat as the room, including after waking a suspended phone.
+  function receiveMatchClock(data) {
+    if (!data || !state) return;
+    if (Number.isFinite(data.version) && data.version < (mode === 'bot' ? botAnalysisVersion : remoteVersion)) return;
+    if (Number.isSafeInteger(data.serverNowMs)) clockOffsetMs = data.serverNowMs - Date.now();
+    const clock = data.matchClock || data.state?.matchClock;
+    if (!clock || !state.matchClock || data.state && data.state.startedAt !== state.startedAt) return;
+    if (clock.active !== window.NarduCube.clockPlayer(state)) return;
+    state.matchClock = { ...clock };
+  }
+
+  async function checkExpiredMatch() {
+    if (spectatorMode || state.winner || Date.now() < expiryCheckAt || !remoteCode || botAnalysisRestorePending) return;
+    expiryCheckAt = Date.now() + 1500;
+    const game = state.startedAt, code = remoteCode;
+    try {
+      const data = await window.NarduRooms.updatePresence(code, { color: playerColor });
+      if (state?.startedAt !== game || remoteCode !== code) return;
+      receiveMatchClock(data);
+      if (data.state?.startedAt !== game || !data.state?.winner) return;
+      if (mode === 'remote') receiveRemoteState(data.state, data.version);
+      else if (mode === 'bot') acceptTimedBotResult(data);
+    } catch { /* Reconcile on the next heartbeat, never manufacture a winner. */ }
+  }
+
+  function acceptTimedBotResult(data) {
+    if (!data.state?.history?.[0]?.matchTimeout || data.state.startedAt !== state.startedAt
+      || state.history?.[0]?.matchTimeout || data.version < botAnalysisVersion) return;
+    botAnalysisStartupGeneration++;
+    cancelBotTurnActivity();
+    isRolling = isAnimating = isChainingMove = false;
+    fairDiceError = '';
+    gameOverPublishPromise = null;
+    botAnalysisVersion = data.version;
+    state = normalizeRestoredState(data.state, new URL(location.href));
+    state.gameOverPublishedAt = new Date().toISOString();
+    attachRuntimeStateFields(remoteCode);
+    render();
+    onGameOver();
+  }
+
+  function updateMatchClock() {
+    if (!state?.matchClock) return;
+    const cube = window.NarduCube;
+    const now = matchNow();
+    const view = cube.clockView(state, now);
+    const online = mode !== 'hotseat' && remoteCode && window.NarduRooms?.updatePresence;
+    if (view.expired && !state.winner) {
+      if (online) void checkExpiredMatch();
+      else {
+        cube.syncMatchClock(state, state, now, state.matchClock.seconds);
+        clearSelection();
+        undoStack = [];
+        cancelBotTurnActivity();
+        render();
+        onGameOver();
+        return;
+      }
+    }
+    if (view.active !== cube.clockPlayer(state) && !view.expired) {
+      cube.syncMatchClock(state, state, now, state.matchClock.seconds);
+    }
+    const current = cube.clockView(state, now);
+    const warn = current.active && !current.delayMs && !state.winner;
+    const mine = mode === 'hotseat' || current.active === playerColor;
+    const message = document.getElementById('clock-warning');
+    if (message) {
+      message.hidden = !warn || spectatorMode || !mine;
+      const label = tr(current.expired ? 'clock_expired' : 'clock_main');
+      if (!message.hidden && message.textContent !== label) message.textContent = label;
+    }
+    if (warn && !spectatorMode && mine && clockWarningFor !== current.active) {
+      clockWarningFor = current.active;
+      window.NarduSound?.clockWarning?.();
+    }
+    if (!warn) clockWarningFor = null;
+  }
+
   function startStatTimer() {
     renderPlayerStats();
-    statTimer = setInterval(renderPlayerStats, 1000);
+    statTimer = setInterval(renderPlayerStats, state.matchClock ? 200 : 1000);
   }
 
   function renderPlayerStats() {
     if (!state) return;
     syncTurnClock();
+    if (state.matchClock) updateMatchClock();
     const score = normalizedMatchScore(state.matchScore);
     const pill = document.querySelector('[data-match-target]');
     if (pill) {
@@ -3515,15 +3685,25 @@ window.NarduController = (function () {
     }
     const matchNode = card.querySelector('[data-stat="match"]');
     if (matchNode?.parentElement) matchNode.parentElement.hidden = normalizedMatchScore(state.matchScore).target < 0;
+    const clock = state.matchClock && window.NarduCube.clockView(state, matchNow());
+    const time = card.querySelector('[data-stat="time"]');
+    if (time?.dataset) {
+      const active = clock && !state.winner && clock.active === color;
+      time.dataset.clock = !clock ? '' : !active ? 'paused' : clock.delayMs ? 'delay' : 'main';
+      const delay = active && clock.delayMs ? Math.ceil(clock.delayMs / 1000) : 0;
+      if (delay) time.dataset.delay = String(delay);
+      else delete time.dataset.delay;
+      time.title = delay ? tr('clock_delay') + ' · ' + delay : active ? tr('clock_main') : '';
+    }
     const stats = {
-      time: formatElapsed(turnClockMs(color)),
+      time: formatElapsed(clock ? Math.ceil(clock[color] / 1000) * 1000 : turnClockMs(color)),
       onboard: String(onBoardCount(color)),
       match: formatMatchScore(color),
       towin: String(remainingPips(color)),
     };
     Object.entries(stats).forEach(([key, value]) => {
       const node = card.querySelector(`[data-stat="${key}"]`);
-      if (node) node.textContent = value;
+      if (node && node.textContent !== value) node.textContent = value;
     });
   }
 
@@ -3681,6 +3861,9 @@ window.NarduController = (function () {
       }
       if (item.roll) {
         return historyMarkup(number, item.color, tr('history_rolls', { name: turnName(item.color) }), item.roll, item.sha256, item);
+      }
+      if (item.matchTimeout) {
+        return historyMarkup(number, item.color, tr('clock_expired'), tr('history_victory', { winner: turnName(item.winnerColor) }));
       }
       if (item.networkLoss) {
         return historyMarkup(number, item.color, localizedMessage(item.message) || tr('history_connection_lost'), tr('history_victory', { winner: turnName(item.winnerColor) }));
@@ -4227,6 +4410,11 @@ window.NarduController = (function () {
     if (!bar) return;
     const enabled = window.NarduCube?.uses(state) === true;
     board.classList.toggle('has-doubling-cube', enabled);
+    const badge = document.getElementById('crawford-badge');
+    if (badge) {
+      badge.hidden = !(enabled && state.cube.crawford) && !state.matchCrawford;
+      badge.textContent = tr('crawford');
+    }
     let button = bar.querySelector('.doubling-cube');
     if (!enabled) { button?.remove(); document.getElementById('cube-offer-dialog')?.remove(); return; }
     if (!button) {
@@ -4237,6 +4425,7 @@ window.NarduController = (function () {
     const cube = state.cube;
     button.textContent = cube.value === 1 ? '64' : String(cube.value);
     button.dataset.value = String(cube.value);
+    button.dataset.crawford = String(cube.crawford);
     button.dataset.owner = cube.owner || 'center';
     button.style.setProperty('--cube-position', '50%');
     if (cube.owner) {
@@ -4253,7 +4442,7 @@ window.NarduController = (function () {
     button.title = cube.crawford ? tr('cube_crawford') : available ? tr('cube_offer')
       : cube.pending ? tr('cube_wait') : cubeDeadReason(color)
         || (cube.owner ? `${tr('cube_owner')}: ${sideName(cube.owner)}` : tr('cube_center'));
-    button.setAttribute('aria-label', `${button.title}. ${tr('cube_stake')}: ${cube.value}`);
+    button.setAttribute('aria-label', `${button.title.replace(/\.$/, '')}. ${tr('cube_stake')}: ${cube.value}`);
     const recipient = cube.pending && !spectatorMode && (mode === 'hotseat' || cube.pending.to === playerColor);
     let dialog = document.getElementById('cube-offer-dialog');
     if (!recipient) { dialog?.remove(); return; }
@@ -4839,6 +5028,7 @@ window.NarduController = (function () {
 
   function afterTurn() {
     render();
+    if (mode === 'bot' && state.matchClock && !state.winner) void publishBotAnalysisState({ force: true });
     if (mode !== 'bot') persistRoomSnapshot();
     if (state.winner) { onGameOver(); return; }
     ensureAutoProgress(mode === 'bot' ? NEXT_ROLL_DELAY_MS : 200);
@@ -5696,27 +5886,71 @@ window.NarduController = (function () {
     autoEndTimer = null;
     syncTurnClock();
     const currentTurnClock = normalizedTurnClock(state.turnClock);
+    const currentMatchClock = state.matchClock;
     const previous = undoStack.pop();
     if (mode === 'bot' && variant === 'long' && botDifficulty === 'hard') previous.analysis = state.analysis;
     state = previous;
     undoneRoll = { startedAt: state.startedAt, turn: state.turn, token: state.rollToken };
     state.turnClock = currentTurnClock;
+    if (currentMatchClock) state.matchClock = currentMatchClock;
     clearSelection();
     NarduSound.click();
     render();
     persistIntermediateMove();
   }
 
-  function resignGame() {
-    if (spectatorMode || botAnalysisRestorePending || !state || state.phase === 'waiting'
-      || state.phase === 'over' || state.winner || isAnimating || isRolling || isChainingMove) return;
-    if (mode === 'remote' && window.NarduRooms?.fairDicePolicy) return resignRemoteGame();
-    resignFromLocalState();
+  function resigningColor() {
+    return mode === 'hotseat' ? state.cube?.pending?.to || state.turn || playerColor : playerColor;
   }
 
-  async function resignRemoteGame() {
+  function resignationKey() {
+    const loser = resigningColor();
+    return [state.startedAt, loser, state.matchScore.white, state.matchScore.dark, state.cube?.value,
+      state.cube?.pending?.by, window.NarduCube.resignationType(state, loser, NarduGame)].join('/');
+  }
+
+  function requestResignation() {
+    if (!(state?.matchScore?.target > 0) || practiceMode) return resignGame();
+    const dialog = document.getElementById('match-resign');
+    if (!dialog || document.getElementById('resign-btn')?.disabled || spectatorMode) return;
+    document.querySelector('.room-menu')?.removeAttribute('open');
+    const loser = resigningColor();
+    const resultType = window.NarduCube.resignationType(state, loser, NarduGame);
+    const preview = { ...state, winner: NarduGame.opponentOf(loser), resultType,
+      history: [{ resign: true, gameResign: true }], matchScore: { ...state.matchScore } };
+    window.NarduCube.recordScore(preview);
+    resignationChoice = { key: resignationKey(), resultType };
+    for (const id of ['title', 'game', 'match', 'cancel', 'ends']) {
+      document.getElementById('resign-' + id).textContent = tr('resign_' + id);
+    }
+    const score = preview.matchScore;
+    document.getElementById('resign-score').textContent = [
+      resultTypeLabel(resultType), tr('resign_score', score),
+    ].filter(Boolean).join(' · ');
+    document.getElementById('resign-ends').hidden = !window.NarduCube.matchFinished(preview);
+    dialog.showModal();
+    renderResign();
+  }
+
+  function confirmResignation(scope) {
+    const dialog = document.getElementById('match-resign');
+    if (!dialog?.open || isAnimating || isRolling || isChainingMove) return;
+    dialog.close();
+    if (resignationChoice?.key !== resignationKey()) return;
+    return resignGame(scope);
+  }
+
+  function resignGame(scope = 'game') {
+    if (spectatorMode || botAnalysisRestorePending || !state || state.phase === 'waiting'
+      || state.phase === 'over' || state.winner || isAnimating || isRolling || isChainingMove) return;
+    if (mode === 'remote' && window.NarduRooms?.fairDicePolicy) return resignRemoteGame(scope);
+    resignFromLocalState(scope);
+  }
+
+  async function resignRemoteGame(scope) {
     if (remoteResignation) return;
-    const request = { code: remoteCode, startedAt: state.startedAt, color: playerColor };
+    const request = { code: remoteCode, startedAt: state.startedAt, color: playerColor,
+      scope, resultType: resignationChoice?.resultType, stake: state.cube?.value };
     const currentGame = () => remoteResignation === request && mode === 'remote'
       && remoteCode === request.code && state?.startedAt === request.startedAt;
     remoteResignation = request;
@@ -5730,7 +5964,7 @@ window.NarduController = (function () {
       const policy = await promiseWithTimeout(window.NarduRooms.fairDicePolicy(request.code), 12000, 'Room policy timed out');
       if (!currentGame() || state.winner) return;
       if (!policy?.required) {
-        resignFromLocalState();
+        resignFromLocalState(scope);
         return;
       }
       await publishProtectedResignation(request, currentGame);
@@ -5777,12 +6011,19 @@ window.NarduController = (function () {
         || board.winner || !Number.isSafeInteger(current.version)) throw new Error('Active game changed');
       const winner = NarduGame.opponentOf(request.color);
       const finishedAt = Date.now();
+      const details = resignationDetails(board, request.color, request.scope);
+      if (details.event.gameResign && (details.resultType !== request.resultType || board.cube?.value !== request.stake)) {
+        throw new Error('Resignation cost changed');
+      }
       // Preserve the proved history and exact board; the state write uses its server version.
       const finalState = {
-        ...board, dice: [], rolled: [], winner, resultType: null, phase: 'over', finishedAt,
-        history: [{ resign: true, color: request.color, winnerColor: winner, at: new Date(finishedAt).toISOString() },
+        ...board, dice: [], rolled: [], winner, resultType: details.resultType, phase: 'over', finishedAt,
+        history: [{ resign: true, ...details.event, color: request.color, winnerColor: winner, at: new Date(finishedAt).toISOString() },
           ...board.history],
       };
+      if (board.cube) finalState.cube = { ...board.cube, pending: null };
+      if (board.matchScore) finalState.matchScore = { ...board.matchScore };
+      if (board.matchScore?.target > 0) window.NarduCube?.recordScore?.(finalState);
       try {
         const saved = await rooms.putGameState(request.code, finalState, current.version);
         if (showTerminal(saved)) return;
@@ -5798,15 +6039,20 @@ window.NarduController = (function () {
     }
   }
 
-  function resignFromLocalState() {
+  function resignationDetails(board, loser, scope) {
+    if (!scope || !(board.matchScore?.target > 0) || !window.NarduCube) return { event: {}, resultType: null };
+    if (scope === 'match') return { event: { matchResign: true }, resultType: null };
+    return { event: { gameResign: true }, resultType: window.NarduCube.resignationType(board, loser, NarduGame) };
+  }
+
+  function resignFromLocalState(scope) {
     if (autoRollTimer) clearTimeout(autoRollTimer);
     if (autoEndTimer) clearTimeout(autoEndTimer);
     autoRollTimer = null;
     autoEndTimer = null;
 
-    const loser = mode === 'hotseat' && (state.turn === 'white' || state.turn === 'dark')
-      ? state.turn
-      : playerColor;
+    const loser = resigningColor();
+    const details = resignationDetails(state, loser, practiceMode ? null : scope);
     const winner = NarduGame.opponentOf(loser);
     syncTurnClock();
     clearSelection();
@@ -5814,12 +6060,13 @@ window.NarduController = (function () {
     state.dice = [];
     state.rolled = [];
     state.winner = winner;
-    state.resultType = null;
+    state.resultType = details.resultType;
     state.phase = 'over';
     if (state.cube) state.cube.pending = null;
     state.finishedAt ||= Date.now();
     state.history.unshift({
       resign: true,
+      ...details.event,
       color: loser,
       winnerColor: winner,
       at: new Date().toISOString(),
@@ -5849,6 +6096,7 @@ window.NarduController = (function () {
     state.finishedAt ||= Date.now();
     state.history.unshift({
       leave: true,
+      ...(state.matchScore?.target > 0 ? { matchForfeit: true } : {}),
       color: loser,
       winnerColor: winner,
       at: new Date().toISOString(),
@@ -6932,9 +7180,12 @@ window.NarduController = (function () {
     }
     const matchScore = normalizedMatchScore(state.matchScore);
     if (matchScore.recordedWinner !== state.winner) {
-      matchScore[state.winner] = (matchScore[state.winner] || 0) + (window.NarduCube?.points(state) || 1);
-      matchScore.recordedWinner = state.winner;
       state.matchScore = matchScore;
+      if (window.NarduCube?.recordScore) window.NarduCube.recordScore(state);
+      else {
+        matchScore[state.winner] += window.NarduCube?.points(state) || 1;
+        matchScore.recordedWinner = state.winner;
+      }
     }
   }
 
@@ -6942,10 +7193,16 @@ window.NarduController = (function () {
   function onGameOver() {
     if (spectatorMode && (state?.phase === 'over' || state?.winner)) {
       document.getElementById('game-over')?.remove();
+      if (state?.matchScore?.target > 0 && window.NarduCube?.betweenGames?.(state)) { render(); return; }
       leaveRoomToLobby(true);
       return;
     }
     if (!state?.winner) return;
+    if (state.history?.[0]?.matchTimeout) {
+      continuationEpoch = null;
+      continuationRetry = null;
+      document.getElementById('match-between')?.setAttribute('hidden', '');
+    }
     if (practiceMode) {
       recordMatchGame();
       renderPlayerStats();
@@ -7260,7 +7517,49 @@ window.NarduController = (function () {
       </div>`;
   }
 
+  function showMatchProgress(retry = null) {
+    const panel = document.getElementById('match-between');
+    if (!panel) return;
+    continuationRetry = retry;
+    const { white, dark } = state.matchScore;
+    document.getElementById('match-next-label').textContent =
+      [white + ' : ' + dark, retry ? '' : tr('next_game')].filter(Boolean).join(' · ');
+    const button = document.getElementById('match-next-retry');
+    button.hidden = !retry;
+    button.textContent = tr('next_retry');
+    panel.hidden = false;
+  }
+
+  async function continueMatch() {
+    const epoch = state.startedAt;
+    if (continuationEpoch === epoch) return;
+    continuationEpoch = epoch;
+    document.getElementById('game-over')?.remove();
+    showMatchProgress();
+    // Only the host starts a new epoch. The other player and spectators
+    // adopt the new board through ordinary versioned room updates.
+    if (mode === 'remote' && !isRemoteHost()) return;
+    const current = () => state?.startedAt === epoch && continuationEpoch === epoch && window.NarduCube.betweenGames(state);
+    const saved = mode === 'remote' ? await ensureRemoteFinalStatePublished()
+      : canPublishBotAnalysis({ force: true }) ? await waitForFinishedBotPersistence() : true;
+    if (!current()) return;
+    if (!saved) {
+      showMatchProgress(() => {
+        if (!current()) return;
+        continuationEpoch = null;
+        onGameOver();
+      });
+      return;
+    }
+    await Promise.all([wait(950), waitForResultRating().catch(() => {})]);
+    if (current()) startNextGame({ publish: mode === 'remote' });
+  }
+
   function renderGameOverModal() {
+    if (!practiceMode && window.NarduCube?.betweenGames?.(state)) {
+      void continueMatch();
+      return;
+    }
     const didWin = state.winner === playerColor;
     const resultLabel = resultTypeLabel();
     const rating = lastRatingResult?.key === gameResultKey() ? lastRatingResult : null;
@@ -7287,7 +7586,8 @@ window.NarduController = (function () {
     const matchFinished = match.target > 0 && Math.max(match.white, match.dark) >= match.target;
     const recipient = mode === 'hotseat' ? sideName(state.winner) : tr(didWin ? 'you' : 'opponent');
     const award = points ? `${recipient} — ${points} ${tr('point_' + new Intl.PluralRules(lang()).select(points))}` : '';
-    const stake = window.NarduCube?.uses(state) && points ? `${tr('cube_stake')} ×${state.cube.value}` : '';
+    const wholeMatch = state.history?.[0]?.matchResign || state.history?.[0]?.matchTimeout || state.history?.[0]?.matchForfeit;
+    const stake = !wholeMatch && window.NarduCube?.uses(state) && points ? `${tr('cube_stake')} ×${state.cube.value}` : '';
     const resultBlock = [matchFinished ? tr('match_finished', match) : '', [stake, award].filter(Boolean).join(' · ')]
       .filter(Boolean).map(label => `<div><div class="go-result">${label}</div></div>`).join('');
     const ratingBlock = (rating?.rating !== null && rating?.rating !== undefined) ? `
@@ -7412,15 +7712,25 @@ window.NarduController = (function () {
     }
     const nextRollMode = manualRollMode() ? 'manual' : 'auto';
     const nextCubeMode = window.NarduCube?.uses(state) === true;
-    const previousCubeState = nextCubeMode ? JSON.parse(JSON.stringify(state)) : null;
+    const previousMatch = state;
+    const previousCubeState = nextCubeMode ? { cube: { ...state.cube } } : null;
+    const reuseBotRoom = mode === 'bot' && botAnalysisReady && window.NarduCube?.betweenGames?.(state);
+    const previousRemoteVersion = remoteVersion, previousBotVersion = botAnalysisVersion;
     nextMatchScore.recordedWinner = null;
     clearRoomSnapshots();
     document.getElementById('game-over')?.remove();
     clearAll();
     schedule(async () => {
+      if (state !== previousMatch) return;
       const deferRemoteStart = mode === 'remote' && publish;
       init({
         mode,
+        previousMatch,
+        matchClockSeconds: previousMatch.matchClock?.seconds || 0,
+        roomCode: remoteCode,
+        previousRemoteVersion,
+        reuseBotRoom,
+        previousBotVersion: reuseBotRoom ? previousBotVersion : 0,
         opponent: opponentName,
         opponentRating,
         difficulty: botDifficulty,
@@ -7432,9 +7742,23 @@ window.NarduController = (function () {
         matchScore: nextMatchScore,
         freshGame: true,
         skipRemoteSync: deferRemoteStart,
-        skipAutoStart: deferRemoteStart || !autoStart,
+        skipAutoStart: deferRemoteStart || reuseBotRoom || !autoStart,
       });
       state.rematch = null;
+      if (reuseBotRoom) {
+        const proposed = state;
+        const commit = async () => {
+          if (state !== proposed || state.phase !== 'opening') return;
+          showMatchProgress();
+          const saved = await publishBotAnalysisState({ force: true });
+          if (state !== proposed) return;
+          if (!saved) { showMatchProgress(commit); return; }
+          document.getElementById('match-between')?.setAttribute('hidden', '');
+          if (autoStart) ensureAutoProgressAfterExperience(650);
+        };
+        await commit();
+        return;
+      }
       if (publish) {
         const proposedEpoch = state.startedAt;
         await publishRemoteState();
@@ -7521,7 +7845,12 @@ window.NarduController = (function () {
   document.getElementById('bear-btn')?.addEventListener('click', onBearButtonClick);
   document.getElementById('roll-btn')?.addEventListener('click', rollFromButton);
   document.getElementById('undo-btn')?.addEventListener('click', undoLastMove);
-  document.getElementById('resign-btn')?.addEventListener('click', resignGame);
+  document.getElementById('resign-btn')?.addEventListener('click', requestResignation);
+  document.getElementById('resign-flag')?.addEventListener('click', requestResignation);
+  document.getElementById('resign-game')?.addEventListener('click', () => confirmResignation('game'));
+  document.getElementById('resign-match')?.addEventListener('click', () => confirmResignation('match'));
+  document.getElementById('resign-cancel')?.addEventListener('click', () => document.getElementById('match-resign').close());
+  document.getElementById('match-next-retry')?.addEventListener('click', () => continuationRetry?.());
   document.getElementById('practice-confirm')?.addEventListener('click', confirmPracticeTurn);
   document.getElementById('turn-confirmation')?.addEventListener('change', event => {
     const enabled = event.currentTarget.checked;
@@ -7552,6 +7881,7 @@ window.NarduController = (function () {
     onPointClick,
     publishRemoteState,
     receiveRemoteState,
+    receiveMatchClock,
     prepareRoomReload,
     concedeRemoteGameByLobbyExit,
     startBotGameInNewRoom,

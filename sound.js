@@ -129,6 +129,11 @@ window.NarduSound = (function () {
       tone(190, 0.045, 'triangle', 0.08);
       setTimeout(() => tone(120, 0.07, 'sine', 0.08), 28);
     },
+    clockWarning() {
+      prime();
+      tone(830, 0.12, 'sine', 0.16);
+      setTimeout(() => tone(830, 0.15, 'sine', 0.16), 165);
+    },
     /* selection click */
     click() {
       prime();

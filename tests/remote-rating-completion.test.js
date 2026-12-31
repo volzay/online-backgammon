@@ -251,7 +251,7 @@ test('protected resignation rebases on the latest proved board and retries a ver
       },
     } },
   });
-  vm.runInContext(sourceBetween('  async function publishProtectedResignation(', '  function resignFromLocalState()'), context);
+  vm.runInContext(sourceBetween('  async function publishProtectedResignation(', '  function resignFromLocalState('), context);
   await vm.runInContext('publishProtectedResignation({ code: state.roomCode, startedAt: state.startedAt, color: "white" }, () => true)', context);
   assert.equal(writes, 2);
   assert.equal(accepted.length, 1);
@@ -270,7 +270,7 @@ test('a protected resignation intent does not write into a newer round', async (
       putGameState: async () => assert.fail('a newer round must remain untouched'),
     } },
   });
-  vm.runInContext(sourceBetween('  async function publishProtectedResignation(', '  function resignFromLocalState()'), context);
+  vm.runInContext(sourceBetween('  async function publishProtectedResignation(', '  function resignFromLocalState('), context);
   await assert.rejects(
     vm.runInContext('publishProtectedResignation({ code: state.roomCode, startedAt: state.startedAt, color: "white" }, () => true)', context),
     /Active game changed/,

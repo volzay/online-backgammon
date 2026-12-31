@@ -130,6 +130,7 @@ function finishedGameContext({
   deferFinalState = false,
   deferArchive = false,
   autoFinish = true,
+  match = false,
   guest = false,
   atomicTraining = null,
   decisionRecovery = null,
@@ -173,6 +174,13 @@ function finishedGameContext({
   };
   const localStorage = memoryStorage();
   const sessionStorage = memoryStorage();
+  if (match) {
+    for (const id of ["resign-flag", "resign-btn", "resign-score", "resign-title", "resign-ends",
+      "resign-game", "resign-match", "resign-cancel", "clock-warning", "match-next-label", "match-between", "match-next-retry"]) makeElement(id);
+    const dialog = makeElement("match-resign");
+    dialog.showModal = () => { dialog.open = true; };
+    dialog.close = () => { dialog.open = false; };
+  }
   const search = mode === "remote"
     ? "?mode=remote&room=TEST-RM1&host=1&variant=long"
     : "?mode=bot&game=TEST-RM1&variant=long&difficulty=hard";
@@ -213,7 +221,10 @@ function finishedGameContext({
     NarduRooms: {
       configured() { return true; },
       async ensureBotAnalysisRoom() { return { version: 0 }; },
-      async getGameState() { const error = new Error("not found"); error.status = 404; throw error; },
+      async getGameState() {
+        if (match && mode === 'remote') return { version: 0, unchanged: true };
+        const error = new Error("not found"); error.status = 404; throw error;
+      },
       async putGameState() {
         roomCalls.finalStates += 1;
         roomCalls.putCalls += 1;
@@ -299,13 +310,19 @@ function finishedGameContext({
   const source = fs.readFileSync(path.join(ROOT, "game-controller.js"), "utf8")
     .replace(
       "    preferredMoveAction,\n  };",
-      "    preferredMoveAction,\n    __test: { onGameOver, resignGame, publishBotAnalysisState, receiveRemoteRematch, pollRemoteState },\n  };",
+      "    preferredMoveAction,\n    __test: { onGameOver, resignGame, publishBotAnalysisState, receiveRemoteRematch, pollRemoteState, renderPlayerStats, clearAll },\n  };",
     );
   vm.runInContext(source, context, { filename: "game-controller.js" });
 
   const controller = window.NarduController;
+  if (match) {
+    window.NarduCube = require('../doubling-cube');
+    window.NarduSound = context.NarduSound;
+    context.NarduSound.clockWarning = () => { roomCalls.warnings = (roomCalls.warnings || 0) + 1; };
+  }
   controller.init({
     mode,
+    ...(match ? { matchTarget: 3, matchClockSeconds: 120, doublingCube: true, rollMode: 'manual' } : {}),
     roomCode: "TEST-RM1",
     variant: "long",
     difficulty: "hard",
@@ -1798,4 +1815,99 @@ test("long-bot experience refreshes when browser storage is unavailable", async 
   assert.equal(rpcCalls, 2);
   const lastServerApplication = applied.filter(item => item.source === "server").at(-1);
   assert.equal(lastServerApplication.patterns[0].actionKey, pattern.actionKey);
+});
+
+for (const mode of ['bot', 'remote']) {
+  test(mode + ' limited match carries a bank, starts Crawford without a modal and persists the next opening', async t => {
+    const h = finishedGameContext({ mode, match: true, autoFinish: false, guest: true });
+    const { controller, document, roomCalls } = h;
+    t.after(controller.__test.clearAll);
+    const first = controller.getState();
+    first.turn = 'white';
+    controller.__test.renderPlayerStats();
+    assert.equal(first.matchClock.active, 'white');
+    first.matchClock.at -= 12000;
+    controller.__test.renderPlayerStats();
+    controller.__test.renderPlayerStats();
+    assert.equal(roomCalls.warnings, 1);
+    assert.equal(document.getElementById('clock-warning').hidden, false);
+    await document.getElementById('resign-flag').click();
+    assert.match(document.getElementById('resign-score').textContent, /Марс.+0 : 2/);
+    await document.getElementById('resign-cancel').click();
+    assert.equal(first.winner, null);
+    await document.getElementById('resign-flag').click();
+    await document.getElementById('resign-game').click();
+    assert.equal(document.getElementById('game-over'), null);
+    assert.equal(first.history[0].gameResign, true);
+    assert.equal(first.matchScore.dark, 2);
+    assert.equal(first.matchClock.active, null);
+    assert.ok(first.matchClock.white <= 116000);
+    assert.equal(document.getElementById('clock-warning').hidden, true);
+    await new Promise(resolve => setTimeout(resolve, 320));
+    const next = controller.getState();
+    assert.notEqual(next.startedAt, first.startedAt);
+    assert.equal(next.phase, 'opening');
+    assert.equal(next.matchScore.dark, 2);
+    assert.equal(next.matchScore.recordedWinner, null);
+    assert.equal(next.cube.crawford, true);
+    assert.equal(next.matchClock.white, first.matchClock.white);
+    assert.equal(next.matchClock.dark, 120000);
+    assert.ok(roomCalls.putCalls >= 1);
+    assert.equal(document.getElementById('game-over'), null);
+    assert.equal(roomCalls.lobby, 0);
+  });
+}
+
+test('match surrender from the flag ends the entire match with a single final dialog', async t => {
+  const { controller, document } = finishedGameContext({ match: true, autoFinish: false, guest: true });
+  t.after(controller.__test.clearAll);
+  const state = controller.getState();
+  state.matchScore.white = 1;
+  await document.getElementById('resign-flag').click();
+  await document.getElementById('resign-match').click();
+  assert.equal(state.history[0].matchResign, true);
+  assert.equal(state.matchScore.dark, 3);
+  assert.equal(state.matchScore.white, 1);
+  assert.ok(document.getElementById('game-over'));
+  assert.equal(document.getElementById('resign-flag').hidden, true);
+});
+
+for (const mode of ['bot', 'remote']) {
+  test(mode + ' server timeout supersedes a last-moment game resignation even with the same winner', async t => {
+    const { context, controller, document, roomCalls } = finishedGameContext({ mode, match: true, autoFinish: false, guest: true });
+    t.after(controller.__test.clearAll);
+    const first = controller.getState();
+    first.turn = 'white';
+    controller.__test.renderPlayerStats();
+    const official = JSON.parse(JSON.stringify(first));
+    const cube = context.window.NarduCube;
+    assert.ok(cube.syncMatchClock(official, official, first.matchClock.at + 128000, 120));
+    context.window.NarduRooms.finishRoomGame = async () => { throw Object.assign(new Error('expired'), { status: 409 }); };
+    context.window.NarduRooms.getGameState = async () => ({ state: official, version: 5 });
+    controller.__test.resignGame('game');
+    await new Promise(resolve => setTimeout(resolve, 40));
+    const final = controller.getState();
+    assert.equal(final.history[0].matchTimeout, true);
+    assert.equal(final.matchScore.dark, 3);
+    assert.equal(final.matchClock.white, 0);
+    assert.equal(roomCalls.putCalls, 0);
+    assert.ok(document.getElementById('game-over'));
+    assert.equal(document.getElementById('match-next-retry').hidden, true);
+  });
+}
+
+test('resign dialog survives an extra move, but expires when the loss changes', async t => {
+  const { controller, document } = finishedGameContext({ mode: 'remote', match: true, autoFinish: false, guest: true });
+  t.after(controller.__test.clearAll);
+  const state = controller.getState();
+  const dialog = document.getElementById('match-resign');
+  await document.getElementById('resign-flag').click();
+  state.history.unshift({ color: 'dark', from: 13, to: 14, die: 1 });
+  controller.render();
+  assert.equal(dialog.open, true);
+  state.off.white = 1;
+  controller.render();
+  assert.equal(dialog.open, false);
+  await document.getElementById('resign-game').click();
+  assert.equal(state.winner, null);
 });

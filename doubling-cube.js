@@ -69,13 +69,108 @@
     state.history.unshift(event);
     return event;
   }
+  function clockOptions(variant, target) {
+    if (variant !== 'long' && variant !== 'short') return [];
+    if (target === 3) return [120, 180];
+    if (target === 5) return variant === 'long' ? [300, 600] : [300];
+    if (target === 7) return [840];
+    if (target === 9 && variant === 'short') return [1080];
+    return [];
+  }
+
+  // A delay clock, not a cumulative per-turn bonus. The stored balance is
+  // measured at 'at'. Reading the clock never changes the signed position.
+  const DELAY_MS = 8000;
+  function clockView(state, nowMs) {
+    const clock = state?.matchClock;
+    if (!clock?.seconds) return null;
+    const { white, dark, active, delayMs, at } = clock;
+    const result = { white, dark, active, delayMs, expired: false };
+    if (!active) return result;
+    const elapsed = Math.max(0, nowMs - at);
+    result.delayMs = Math.max(0, delayMs - elapsed);
+    result[active] = Math.max(0, clock[active] - Math.max(0, elapsed - delayMs));
+    result.expired = !result.delayMs && result[active] === 0;
+    return result;
+  }
+
+  function clockPlayer(state) {
+    if (!state || state.winner || !['roll', 'move'].includes(state.phase)) return null;
+    return state.cube?.pending?.to || (colors.includes(state.turn) ? state.turn : null);
+  }
+
+  function matchFinished(state) {
+    const score = state?.matchScore;
+    return score?.target > 0 && Math.max(score.white, score.dark) >= score.target;
+  }
+
+  function syncMatchClock(previous, next, nowMs, seconds) {
+    if (!seconds) { delete next.matchClock; return false; }
+    if (!Number.isSafeInteger(nowMs) || !clockOptions(next.variant, next.matchScore.target).includes(seconds))
+      throw new Error('Invalid match clock');
+    const fresh = !previous?.matchClock || (previous.phase === 'over'
+      && next.phase === 'opening' && matchFinished(previous));
+    const view = fresh ? { white: seconds * 1000, dark: seconds * 1000, active: null }
+      : clockView(previous, nowMs);
+    if (view.expired) {
+      // Discard any move that arrived at or after the deadline.
+      const color = view.active, winner = other(color);
+      const finishedAt = previous.matchClock.at + previous.matchClock.delayMs + previous.matchClock[color];
+      const event = { timeout: true, matchTimeout: true, color, winnerColor: winner, at: new Date(finishedAt).toISOString() };
+      if (next !== previous) {
+        for (const key of Object.keys(next)) delete next[key];
+        Object.assign(next, JSON.parse(JSON.stringify(previous)));
+      }
+      Object.assign(next, { phase: 'over', winner, resultType: null, finishedAt, dice: [], rolled: [] });
+      if (next.cube) next.cube.pending = null;
+      next.history.unshift(event);
+      recordScore(next);
+    }
+    const active = clockPlayer(next);
+    next.matchClock = {
+      seconds, white: view.white, dark: view.dark, active,
+      delayMs: !active ? 0 : active === view.active ? view.delayMs : DELAY_MS,
+      at: fresh ? nowMs : Math.max(previous.matchClock.at, nowMs),
+    };
+    return Boolean(view.expired);
+  }
+
+  // Online matches follow 3.3.3: score the position at resignation,
+  // without projecting any rolls or unplayed moves (exception to 50.7).
+  function resignationType(state, loser, rules) {
+    if (state.off[loser] > 0) return null;
+    return state.variant === 'short' ? rules.resultTypeFor(state, other(loser)) : 'mars';
+  }
+
+  function betweenGames(state) {
+    if (!state?.winner || !(state.matchScore?.target > 0)) return false;
+    const final = { ...state, matchScore: { ...state.matchScore } };
+    recordScore(final);
+    return !matchFinished(final);
+  }
+
   function points(state) {
     if (!state?.winner) return 0;
-    if (!uses(state)) return 1;
     const terminal = state.history?.[0];
-    const conceded = terminal && (terminal.cubeAction === 'drop' || terminal.resign || terminal.leave || terminal.timeout || terminal.networkLoss);
-    const multiplier = conceded ? 1 : state.resultType === 'koks' ? 3 : state.resultType === 'mars' ? 2 : 1;
-    return state.cube.value * multiplier;
+    const score = state.matchScore;
+    const limited = score?.target > 0;
+    if (limited && (terminal?.matchResign || terminal?.matchTimeout || terminal?.matchForfeit)) {
+      return score.recordedWinner === state.winner ? score.target : Math.max(0, score.target - score[state.winner]);
+    }
+    if (!uses(state) && !limited) return 1;
+    const conceded = terminal && (terminal.cubeAction === 'drop' || (terminal.resign && !terminal.gameResign)
+      || terminal.leave || terminal.timeout || terminal.networkLoss);
+    const type = limited && state.variant === 'long' && state.resultType === 'koks' ? 'mars' : state.resultType;
+    const multiplier = conceded ? 1 : type === 'koks' ? 3 : type === 'mars' ? 2 : 1;
+    return (uses(state) ? state.cube.value : 1) * multiplier;
+  }
+
+  function recordScore(state) {
+    const { winner, matchScore: score } = state;
+    if (!winner || score.recordedWinner === winner) return;
+    score[winner] += points(state);
+    if (score.target > 0) score[winner] = Math.min(score[winner], score.target);
+    score.recordedWinner = winner;
   }
   // Deliberately separate from checker selection. Cube decisions do not change
   // the certified move engine or its learned board evaluations.
@@ -96,5 +191,6 @@
       || rules.pathFor(color, state).slice(index + 1).every(p => state.points[p]?.color !== other(color)));
     return race && chance >= .74 && chance <= .92 && canOffer(state, color) ? 'offer' : null;
   }
-  return { MODE, uses, initial, initialize, assert, canOffer, apply, points, winEstimate, botAction };
+  return { MODE, uses, initial, initialize, assert, canOffer, apply, points, winEstimate, botAction,
+    clockOptions, clockView, clockPlayer, syncMatchClock, recordScore, matchFinished, betweenGames, resignationType };
 });
