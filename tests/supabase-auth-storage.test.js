@@ -78,6 +78,88 @@ test('an invalid or plaintext admin alias cannot redirect credentials away from 
   }
 });
 
+const portal = 'https://api.201-51-7-193.sslip.io';
+const dual = 'https://api.201-51-7-193.2a03-6f00-a--ae1e.sslip.io';
+const production = {
+  supabaseUrl: portal, fairDiceUrl: portal + '/fair-dice/v1',
+  fairDicePublicKey: 'e644c8245a4aa58f0de567a0dca8a5e1c77e816968b375110aafa7562f088322',
+  adminApiUrl: 'https://admin.example.test',
+};
+const healthy = key => ({ ok: true, json: async () => ({ ok: true, publicKey: key }) });
+
+test('pinned production route warms a credential-free connection and keeps guest and session identity', async () => {
+  const guestId = 'guest:sha256:' + 'b'.repeat(64), proof = 'gproof:' + 'a'.repeat(64);
+  const storage = quotaStorage({
+    'narduh-user': JSON.stringify({ guest: true, id: guestId }),
+    'narduh-guest-credential-v1': JSON.stringify({ version: 1, guestId, proof }),
+    'sb-api-auth-token': 'preserved',
+  });
+  const requests = [];
+  const client = await loadClient(storage, { env: production, fetchImpl: async (url, init) => {
+    requests.push({ url, init });
+    return healthy(production.fairDicePublicKey);
+  } });
+  assert.equal((await client.api.client()).url, dual);
+  assert.equal(client.api.config().url, dual);
+  assert.equal(client.storage.getItem(client.options.auth.storageKey), 'preserved');
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].url, dual + '/fair-dice/v1/health');
+  assert.equal(requests[0].init.credentials, 'omit');
+  assert.equal(requests[0].init.redirect, 'error');
+  assert.equal(requests[0].init.headers, undefined);
+  const rpc = dual + '/rest/v1/rpc/create_room';
+  await client.options.global.fetch(rpc, { method: 'POST' });
+  assert.equal(requests.length, 2);
+  assert.equal(requests[1].url, rpc);
+  assert.equal(requests[1].init.headers['X-Guest-Proof'], proof);
+  assert.match(requests[1].init.headers['X-Client-Info'], /nardu-fair-dice/);
+});
+
+test('unverified or unreachable dual-stack route falls back without sending credentials', async () => {
+  for (const reason of ['network','key','invalid']) {
+    const calls = [];
+    const client = await loadClient(quotaStorage(), { env: production, fetchImpl: async (url, init) => {
+      calls.push([url,init.headers]);
+      if (url.startsWith(portal)) return healthy(production.fairDicePublicKey);
+      if (reason === 'network') throw new TypeError('offline');
+      if (reason === 'invalid') return { ok: false };
+      return healthy('different key');
+    } });
+    assert.equal(client.api.config().url, portal);
+    assert.deepEqual(calls, [dual,portal].map(base => [base + '/fair-dice/v1/health', undefined]));
+  }
+});
+
+test('route deadline and first healthy response abort outstanding probes and clear timers', async () => {
+  for (const winner of [portal, dual, null]) {
+    const timers = new Map(), probes = new Map();
+    const pending = loadClient(quotaStorage(), { env: production,
+      setTimeoutImpl(fn, ms) { timers.set(ms, fn); return ms; },
+      clearTimeoutImpl(ms) { timers.delete(ms); },
+      fetchImpl: (url, init) => new Promise(resolve => probes.set(new URL(url).origin, { resolve, signal: init.signal })),
+    });
+    assert.equal(probes.size, 1);
+    timers.get(350)();
+    assert.equal(probes.size, 2);
+    if (winner) probes.get(winner).resolve(healthy(production.fairDicePublicKey));
+    else timers.get(2200)();
+    const client = await pending;
+    assert.equal(timers.size, 0);
+    assert.ok([...probes.values()].every(p => p.signal.aborted));
+    assert.equal(client.api.config().url, winner || portal);
+  }
+});
+
+test('custom deployments and admin pages never participate in player route selection', async () => {
+  for (const diff of [{supabaseUrl: 'https://another.test'}, {fairDicePublicKey: 'other'}, {fairDiceUrl: 'https://other.test'}, null]) {
+    let attempts = 0;
+    const {api} = await loadClient(quotaStorage(), {env: {...production, ...diff}, adminDocument: !diff,
+      fetchImpl: async () => { attempts++; return healthy(production.fairDicePublicKey); }});
+    assert.equal(attempts, 0);
+    assert.equal(api.config().url, diff ? diff.supabaseUrl || portal : production.adminApiUrl);
+  }
+});
+
 test('Supabase auth token storage evicts reproducible game caches before losing a session', async () => {
   const storage = quotaStorage({
     'narduh-long-bot-server-experience-v15': 'x'.repeat(620),

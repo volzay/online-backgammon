@@ -49,7 +49,7 @@ The self-hosted authentication stack still uses the Supabase SDK internally;
 this is not a connection to the former Supabase cloud project. Do not remove
 the SDK or change accounts to repair a network timeout.
 
-The additional admin-only hostname
+The additional hostname
 `api.201-51-7-193.2a03-6f00-a--ae1e.sslip.io` resolves to the existing VPS
 over both IPv4 and IPv6. `admin-dual-stack.caddy` retains the original portal
 hostname, API routes and dashboard basic authentication. The installer validates
@@ -58,10 +58,8 @@ the original on reload failure. It was applied on 19 October; its backup is
 `/var/backups/online-backgammon/Caddyfile-before-admin-dual-stack-20261019`.
 Do not rerun the installer over that backup.
 
-Pages uses the additional hostname only on `#admin-app`, retaining the original
-authentication storage key. Player endpoints and tokens are not migrated.
-Custom `SUPABASE_URL` builds do not inherit this production alias unless
-`ADMIN_API_URL` is explicitly provided.
+Only `#admin-app` reads `ADMIN_API_URL`. The player client independently
+allows the same fixed dual-stack hostname for the production deployment.
 
 An IPv6-forced HTTPS check passed with a valid certificate; an unauthenticated
 gateway 401 is a connectivity check, **not** proof of administrator sign-in.
@@ -71,6 +69,27 @@ for the dual-stack hostname. A VPN/DNS filter can therefore defeat automatic
 IPv6 selection. Verify ordinary browser access and actual sign-in from the
 administrator's network; do not disable TLS, reset passwords or weaken server
 authorization to work around transport failure.
+
+### Player connections — 31 December 2026
+
+The original hostname has only an A record. During affected connections from
+the test network the VPS received repeated IPv4 SYNs and sent SYN-ACKs without
+receiving a final ACK. The application never received an HTTP request.
+The same health endpoint responded over IPv6 during these failures.
+
+When the production Supabase URL, coordinator URL and public key match,
+the player client tries an anonymous GET of `/fair-dice/v1/health` on the
+dual-stack origin while loading the SDK. It tries the original origin after
+350 ms or immediately on failure. The first healthy response matching the
+coordinator key selects the address for Auth, REST, Realtime and dice.
+After 2.2 seconds or two failed probes the SDK defaults to the original
+address so that a coordinator outage cannot prevent ordinary authentication.
+The token key stays `sb-api-auth-token`. Selection never repeats a write.
+The existing receipt-bound dice retries still use the same request bytes.
+
+For diagnostics compare a new connection to each name and the remote address
+actually used by the browser. Some IPv4-only resolvers send both names down
+the same path. Compare the handshake separately from the service response.
 
 ### Short bot v7 reply reviews
 

@@ -595,6 +595,18 @@ for (const guest of [true, false]) {
   });
 }
 
+test('a session on the verified dual-stack origin starts there and keeps the identical retry on the portal', async () => {
+  const client = load({ interrupt(route, body, count) {
+    if (count === 1) throw new TypeError('connection closed');
+  } });
+  configureRoute(client);
+  client.window.NarduSupabase.config = () => ({ url: new URL(alternate).origin });
+  for (const version of [7, 8]) await client.rooms.putGameState(CODE, client.row.game_state, version);
+  assert.deepEqual(client.requests.map(r => r.url), [alternate, primary, alternate].map(u => u + '/state'));
+  assert.equal(client.requests[0].options.body, client.requests[1].options.body);
+  assert.equal(client.entropy.length, 0);
+});
+
 test('retries stay on the original route for custom hosts, keys, HTTP failures and session errors', async () => {
   for (const reason of ['host', 'key', '503', 'session']) {
     const client = load({ interrupt(route, body, count) {
