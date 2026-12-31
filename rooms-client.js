@@ -665,6 +665,7 @@
       rollMode: (row.dice_roll_mode ?? row.rollMode) === "manual" ? "manual" : "auto",
       doublingCube: row.doubling_cube === true || row.doublingCube === true,
       matchTarget: row.match_target !== undefined ? row.match_target : row.matchTarget !== undefined ? row.matchTarget : 5,
+      matchClockSeconds: row.match_clock_seconds ?? row.matchClockSeconds ?? 0,
       gameInitialized: Boolean(row.game_state || row.gameState),
       individualOpeningMode: row.game_state?.individualOpening || row.gameState?.individualOpening || null,
       access: row.access === "closed" ? "closed" : "open",
@@ -792,7 +793,7 @@
   async function getRoomRow(code, { includePassword = false, maybeClosed = false, signal } = {}) {
     throwIfAborted(signal);
     const client = await supabase({ signal });
-    const columns = includePassword ? "*" : "id,code,variant,access,status,host_user_id,guest_user_id,host_guest_id,guest_guest_id,host_name,guest_name,host_rating,guest_rating,host_registered,guest_registered,allow_spectators,spectators,dice_roll_mode,doubling_cube,match_target,game_state,created_at,joined_at,updated_at";
+    const columns = includePassword ? "*" : "id,code,variant,access,status,host_user_id,guest_user_id,host_guest_id,guest_guest_id,host_name,guest_name,host_rating,guest_rating,host_registered,guest_registered,allow_spectators,spectators,dice_roll_mode,doubling_cube,match_target,match_clock_seconds,game_state,created_at,joined_at,updated_at";
     let query = client
       .from("rooms")
       .select(columns)
@@ -912,7 +913,7 @@
     const client = await supabase();
     const { data, error } = await client
       .from("rooms")
-      .select("id,code,variant,access,status,host_user_id,guest_user_id,host_guest_id,guest_guest_id,host_name,guest_name,host_rating,guest_rating,host_registered,guest_registered,allow_spectators,spectators,dice_roll_mode,doubling_cube,match_target,game_state,created_at,joined_at,updated_at")
+      .select("id,code,variant,access,status,host_user_id,guest_user_id,host_guest_id,guest_guest_id,host_name,guest_name,host_rating,guest_rating,host_registered,guest_registered,allow_spectators,spectators,dice_roll_mode,doubling_cube,match_target,match_clock_seconds,game_state,created_at,joined_at,updated_at")
       .in("status", ["waiting", "joined"])
       .order("created_at", { ascending: false })
       .limit(50);
@@ -945,6 +946,12 @@
       && (!Number.isInteger(payload.matchTarget) || payload.matchTarget < 1 || payload.matchTarget > 100)) {
       throw roomError("Укажите целое число очков от 1 до 100 или оставьте поле пустым.", 400);
     }
+    const matchClockSeconds = payload.matchClockSeconds ?? 0;
+    const target = payload.matchTarget === undefined ? 5 : payload.matchTarget;
+    const variant = payload.variant === "short" ? "short" : "long";
+    if (matchClockSeconds !== 0 && !window.NarduCube?.clockOptions?.(variant, target)?.includes(matchClockSeconds)) {
+      throw roomError("Выберите контроль времени для указанного лимита очков.", 400);
+    }
     const access = payload.access === "closed" ? "closed" : "open";
     const password = access === "closed" ? String(payload.password || "").trim() : "";
     if (access === "closed" && password.length < 4) {
@@ -953,7 +960,7 @@
 
     const passwordHash = access === "closed" ? await sha256Hex(password) : null;
     const baseRow = {
-      variant: payload.variant === "short" ? "short" : "long",
+      variant,
       access,
       password_hash: passwordHash,
       status: "waiting",
@@ -970,7 +977,8 @@
       spectators: {},
       dice_roll_mode: payload.rollMode === "manual" ? "manual" : "auto",
       doubling_cube: payload.doublingCube === true,
-      match_target: payload.matchTarget === undefined ? 5 : payload.matchTarget,
+      match_target: target,
+      match_clock_seconds: matchClockSeconds,
     };
 
     let lastError = null;
@@ -1051,6 +1059,7 @@
         body: JSON.stringify({
           code: normalizedCode,
           variant,
+          matchTarget: state.matchScore?.target === -1 ? null : state.matchScore?.target,
           botName,
           botRating,
           difficulty: neuralBot ? NEURAL_BOT_DIFFICULTY : String(payload.difficulty || state.botDifficulty || "").slice(0, 20),
@@ -1100,6 +1109,7 @@
         ok: true,
         existing: true,
         version: Number(existing.game_version || 0),
+        ...(existing.game_state?.matchClock ? { matchClock: existing.game_state.matchClock } : {}),
       };
     }
 
@@ -1148,8 +1158,9 @@
         dice_roll_mode: state.diceRollMode === "manual" ? "manual" : "auto",
         doubling_cube: state.cubeMode === "doubling-cube-v1",
         match_target: state.matchScore?.target === -1 ? null : state.matchScore?.target ?? 5,
+        match_clock_seconds: state.matchClock?.seconds ?? 0,
       })
-      .select("id,game_version")
+      .select(state.matchClock ? "id,game_version,created_at,game_state" : "id,game_version")
       .maybeSingle();
     if (error) {
       if (isActiveRoomConstraintError(error)) {
@@ -1160,7 +1171,8 @@
     }
     if (data?.id) roomIdCache.set(normalizedCode, data.id);
     if (neuralBot) neuralBotMetadataByRoom.set(normalizedCode, requestedNeuralMetadata || NEURAL_BOT_METADATA);
-    return { ok: true, existing: false, version: Number(data?.game_version || 0) };
+    return { ok: true, existing: false, version: Number(data?.game_version || 0),
+      ...(data?.game_state?.matchClock ? { matchClock: data.game_state.matchClock, serverNowMs: Date.parse(data.created_at) } : {}) };
   }
 
   async function getRoom(code, options = {}) {
@@ -1553,6 +1565,7 @@
     }
     throwIfAborted(signal);
     return { ...(rematchControl ? { rematchControl } : {}), state, version: Number(data.game_version || 0),
+      ...(state?.matchClock ? { matchClock: state.matchClock } : {}),
       ...(unchanged ? { unchanged: true } : {}),
       ...(contextOnly ? { variant: data.variant } : {}),
       fairDice: fairDicePolicies.get(normalizedCode) || { required: false } };
@@ -2054,6 +2067,7 @@
     let fairSaved = null;
     if ((await fairDicePolicy(normalizedCode))?.required) {
       fairSaved = await putGameState(normalizedCode, payload, version);
+      if (fairSaved?.matchClock) payload.matchClock = fairSaved.matchClock;
     }
     if (guest && !authUser?.id) {
       const saved = fairSaved || await putGameState(normalizedCode, payload, version);
@@ -2086,6 +2100,7 @@
     return {
       ...(data || { ok: true }),
       ...(fairSaved ? { version: fairSaved.version } : {}),
+      ...(fairSaved?.matchClock ? { matchClock: fairSaved.matchClock, serverNowMs: fairSaved.serverNowMs } : {}),
       trainingArchived: isNeuralBotState(payload) || usedLegacyFinalizer ? false : data?.trainingArchived === true,
     };
   }
@@ -2371,8 +2386,10 @@
     throwIfAborted(signal);
     const normalizedCode = normalizeCode(code);
     if (!configured()) {
+      const ownerToken = botAnalysisOwnerTokens.get(botAnalysisOwnerContext(normalizedCode).cacheKey);
       return apiJson(`/api/rooms/${encodeURIComponent(normalizedCode)}/presence`, {
         method: "POST",
+        headers: ownerToken ? { 'X-Bot-Owner': ownerToken } : {},
         body: JSON.stringify(payload),
         signal,
       });

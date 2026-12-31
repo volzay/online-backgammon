@@ -304,6 +304,10 @@
       auto_roll: 'Авто-бросок кубиков',
       match_target_label: 'До скольких очков', match_unlimited: 'Без лимита',
       match_target_hint: 'Оставьте поле пустым, чтобы играть без лимита очков.',
+      match_clock_label: 'Контроль времени', match_clock_off: 'Без часов',
+      match_clock_duration: '{minutes} мин + 8 с',
+      match_clock_hint: 'Выбор времени также задаёт лимит очков. В первые 8 секунд каждого хода основное время не расходуется.',
+      match_clock_active: 'У каждого игрока {minutes} мин на матч и 8 с на ход без накопления. Если основное время истечёт, игрок проиграет весь матч.',
       match_target_invalid: 'Укажите целое число от 1 до 100 или оставьте поле пустым.', match_to: 'До {target} очков', match_to_one: 'До {target} очка',
       doubling_cube: 'Куб удвоения', cube_off: 'Без куба', cube_on: 'С кубом',
       cube_roll_hint: 'С ботом — бросок по кнопке. Между игроками с автоброском можно предложить куб во время хода соперника.',
@@ -361,6 +365,7 @@
       game_award: 'Очки за партию (вы / соперник)',
       game_pips: 'Пройдено пунктов (белые / тёмные)',
       game_resignation: 'Сдача', game_drop: 'Отказ от куба',
+      match_resignation: 'Сдача матча', match_timeout: 'Время на матч истекло',
       game_departure: 'Выход из партии', game_timeout: 'Время истекло',
       cube_offered: 'предложили удвоение', cube_taken: 'приняли куб', cube_declined: 'отказались от куба',
       mode: 'Режим',
@@ -717,6 +722,10 @@
       auto_roll: 'Auto-roll dice',
       match_target_label: 'Points to win', match_unlimited: 'No limit',
       match_target_hint: 'Leave blank to play without a points limit.',
+      match_clock_label: 'Time control', match_clock_off: 'Untimed',
+      match_clock_duration: '{minutes} min + 8 s',
+      match_clock_hint: 'Choosing a time control also sets the points target. Each turn starts with an 8-second delay that does not carry over.',
+      match_clock_active: 'Each player has {minutes} min for the match and an 8-second delay per turn. Unused seconds do not carry over. A player who runs out of time loses the match.',
       match_target_invalid: 'Enter a whole number from 1 to 100, or leave this blank.', match_to: 'To {target} points', match_to_one: 'To {target} point',
       doubling_cube: 'Doubling cube', cube_off: 'Without cube', cube_on: 'With cube',
       cube_roll_hint: 'Bot games use the roll button. With automatic rolls between players, you can offer the cube during the opponent’s turn.',
@@ -774,6 +783,7 @@
       game_award: 'Game points (you / opponent)',
       game_pips: 'Pips moved (White / Dark)',
       game_resignation: 'Resignation', game_drop: 'Double declined',
+      match_resignation: 'Match resignation', match_timeout: 'Match time expired',
       game_departure: 'Left the game', game_timeout: 'Time expired',
       cube_offered: 'offered a double', cube_taken: 'accepted the cube', cube_declined: 'declined the cube',
       mode: 'Mode',
@@ -1012,27 +1022,33 @@
     return t(one ? 'match_to_one' : 'match_to').replace('{target}', String(target));
   }
 
+  function formatMatchClock(seconds) {
+    return seconds > 0 ? t('match_clock_duration').replace('{minutes}', seconds / 60) : t('match_clock_off');
+  }
+
   // Keep the terminal fact in the compact profile, never a translated label
   // or a copy of the move journal. Fresh events always override cached data.
   const END_REASON_KEYS = {
+    matchResign: 'match_resignation', matchTimeout: 'match_timeout',
     drop: 'game_drop', resign: 'game_resignation', networkLoss: 'network_loss',
     timeout: 'game_timeout', leave: 'game_departure',
   };
   function gameEndReason(game) {
-    const event = game.history?.[0];
+    const event = game.history?.[0] || game.score?.finalState?.history?.[0];
     if (!event) {
       return typeof game.endReason === 'string' && Object.hasOwn(END_REASON_KEYS, game.endReason)
         ? game.endReason : '';
     }
     if (event.cubeAction === 'drop') return 'drop';
-    return ['resign', 'networkLoss', 'timeout', 'leave'].find(flag => event[flag]) || '';
+    return ['matchResign', 'matchTimeout', 'resign', 'networkLoss', 'timeout', 'leave'].find(flag => event[flag]) || '';
   }
 
   // Both the live game and archived rating events store distance in score.white/dark.
   // Never interpret that distance as points won or as the current match score.
   function gameResultSummary(game) {
     const final = game.phase === 'over' ? game : game.score?.finalState;
-    const history = Array.isArray(game.history) ? game.history : [];
+    const history = Array.isArray(game.history) && game.history.length ? game.history
+      : Array.isArray(final?.history) ? final.history : [];
     const last = history[0];
     const endReason = gameEndReason(game);
     const reason = endReason ? t(END_REASON_KEYS[endReason]) : '';
@@ -1042,15 +1058,26 @@
     const rules = window.NarduCube;
     if (!rules || !result.winner) return result;
     const resultType = game.resultType || final?.resultType || key?.[2] || '';
+    const award = {
+      winner, resultType, history,
+      matchScore: final?.matchScore || game.matchScore,
+      variant: final?.variant || game.variant,
+    };
+    // A compact receipt may omit the points target. Never guess a one-point
+    // award from the opening roll or a cube action for a whole-match loss.
+    if (last?.matchResign || last?.matchTimeout || last?.matchForfeit) {
+      if (award.matchScore?.target > 0) result.points = rules.points(award);
+      return result;
+    }
     // A compact bot receipt can contain just finishedAt and the journal. A take
     // records the accepted value, a drop the stake *before* the rejected offer.
     const action = history.find(event => event?.cubeAction === 'take' || event?.cubeAction === 'drop');
     const stake = rules.uses(final) ? final.cube?.value : action?.value;
     if (rules.uses(final) || action) {
       if (![1, 2, 4, 8, 16, 32, 64].includes(stake)) return result;
-      result.points = rules.points({ winner, resultType, history, cubeMode: rules.MODE, cube: { value: stake } });
+      result.points = rules.points({ ...award, cubeMode: rules.MODE, cube: { value: stake } });
     } else if (final?.phase === 'over' && !final.cubeMode && !final.cube) {
-      result.points = rules.points({ winner, resultType, history });
+      result.points = rules.points(award);
     } else if (!final?.cubeMode && !final?.cube && (!resultType || resultType === 'normal')) {
       // A retained opening proves the journal includes all accepted doubles.
       // A saved bot game can also end by resignation before either die is rolled.
@@ -1059,7 +1086,7 @@
         && last.color === (winner === 'white' ? 'dark' : 'white')
         && game.score?.white === 0 && game.score.dark === 0;
       if (beforeOpening || history.some(event => event?.opening)) {
-        result.points = rules.points({ winner, resultType, history });
+        result.points = rules.points(award);
       }
     }
     return result;
@@ -1943,7 +1970,7 @@
     applyLang, currentLang, dicts,
     getUser, setUser, beginGuestSession, logout, requireAuth, requireGuest,
     ratingTierFor, isRegisteredUser, isRatedUser, assignProfileRating, tierLabel, formatRating,
-    botDisplayName, formatMatchTarget, gameEndReason, gameResultSummary,
+    botDisplayName, formatMatchTarget, formatMatchClock, gameEndReason, gameResultSummary,
     shouldShowRatingToOthers, publicRating, syncLobbyRatingVisibility,
     createGuestUser, createGuestCredential, readGuestCredential, guestRequestHeaders, clearGuestCredential,
     compactStoredUser, touchGuestPresence, touchProfilePresence, touchPresence, refreshProfileRating,

@@ -51,7 +51,7 @@ test('drop awards the old stake once, without fabricating borne-off checkers',()
  const twice=copy(next);twice.matchScore.white=4;assert.throws(()=>validateTransition(next,twice,options),{code:'fair_match_score_invalid'});
 });
 test('cube scoring applies normal, mars and koks multipliers, with concessions at current stake',()=>{
- const s=ready();s.cube.value=4;s.cube.owner='white';s.winner='white';
+ const s=ready('short');s.cube.value=4;s.cube.owner='white';s.winner='white';
  for(const [resultType,expected] of [[null,4],['mars',8],['koks',12]]) {s.resultType=resultType;assert.equal(C.points(s),expected);}
  s.history=[{resign:true}];assert.equal(C.points(s),4);
 });

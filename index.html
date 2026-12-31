@@ -215,6 +215,16 @@
         <small id="create-match-target-hint" data-i18n="match_target_hint">Оставьте поле пустым, чтобы играть без лимита очков.</small>
       </div>
 
+      <div class="create-field create-clock-field">
+        <div>
+          <label for="create-match-clock" data-i18n="match_clock_label">Контроль времени</label>
+          <select id="create-match-clock" aria-describedby="create-match-clock-hint">
+            <option value="0" data-i18n="match_clock_off">Без часов</option>
+          </select>
+        </div>
+        <small id="create-match-clock-hint" aria-live="polite"></small>
+      </div>
+
       <div class="create-field" data-access-settings>
         <label data-i18n="access">Доступ</label>
         <div class="choice-grid two">
@@ -361,6 +371,7 @@
 <script src="runtime-config.js"></script>
 <script src="supabase-client.js?v=20260916-long-bot-v35-v37"></script>
 <script src="app.js?v=20260920-neuro-teacher-gate-v1"></script>
+<script src="doubling-cube.js"></script>
 <script src="rooms-client.js?v=20261225-coverage-5f1e5bf7"></script>
 <script src="sound.js"></script>
 <script src="game-invitations.js"></script>
@@ -807,6 +818,7 @@
       opponent: 'player',
       access: room.access || 'open',
       matchTarget: String(room.matchTarget === null ? -1 : room.matchTarget ?? 5),
+      matchClockSeconds: String(room.matchClockSeconds || 0),
     });
     if (isHost) params.set('host', '1');
     else params.set('guest', '1');
@@ -841,6 +853,7 @@
       rollMode: room.rollMode === 'manual' ? 'manual' : 'auto',
       doublingCube: room.doublingCube === true,
       matchTarget: room.matchTarget,
+      matchClockSeconds: room.matchClockSeconds || 0,
       updatedAt: new Date().toISOString(),
     };
     NarduApp.persistBotGameConfig(settings);
@@ -853,6 +866,7 @@
       rollMode: settings.rollMode,
       doublingCube: String(settings.doublingCube),
       matchTarget: String(settings.matchTarget === null ? -1 : settings.matchTarget ?? 5),
+      matchClockSeconds: String(settings.matchClockSeconds),
       variant: settings.variant,
       opponent: 'bot',
       access: 'open',
@@ -888,6 +902,7 @@
         tier: room.hostTier || '',
         variant: room.variant || 'long',
         matchTarget: room.matchTarget,
+        matchClockSeconds: room.matchClockSeconds || 0,
         doublingCube: room.doublingCube === true,
         access: room.access || 'open',
         watchers: Number(room.spectators || 0),
@@ -969,6 +984,7 @@
       opponent: 'player',
       access: room.access || 'open',
       matchTarget: String(room.matchTarget === null ? -1 : room.matchTarget ?? 5),
+      matchClockSeconds: String(room.matchClockSeconds || 0),
     });
     location.href = 'room.html?' + params.toString();
     return true;
@@ -1007,7 +1023,8 @@
           </div>
         </div>
         <div class="terms">
-          <span>${escapeHtml(mode)} · ${escapeHtml(target)}</span>
+          <span>${escapeHtml(mode)} · ${escapeHtml(target)}${t.matchClockSeconds > 0
+            ? `<span class="table-clock">${escapeHtml(NarduApp.formatMatchClock(t.matchClockSeconds))}</span>` : ''}</span>
           <span>${escapeHtml(tt(t.doublingCube ? 'cube_on' : 'cube_off'))}</span>
           ${access === 'closed' && status === 'waiting' ? accessCell(t, access) : ''}
         </div>
@@ -1210,6 +1227,8 @@
   const createGameForm = document.getElementById('create-game-form');
   const createPassword = document.getElementById('create-password');
   const createMatchTarget = document.getElementById('create-match-target');
+  const createMatchClock = document.getElementById('create-match-clock');
+  const createClockHint = document.getElementById('create-match-clock-hint');
   const createSummary = document.getElementById('create-game-summary');
   const createError = document.getElementById('create-game-error');
   const createSubmit = createGameForm.querySelector('.create-submit');
@@ -1229,6 +1248,7 @@
     rollMode: 'auto',
     doublingCube: 'no',
     matchTarget: null,
+    matchClockSeconds: 0,
   };
   const botRatings = { easy: 900, medium: 1200, hard: 1500, 'hard-neuro': 1500 };
   let createRequestPending = false;
@@ -1254,7 +1274,33 @@
     if (event.persisted) resetLobbyPendingActions();
   });
 
+  function syncMatchClock() {
+    if (!createMatchClock) return;
+    const active = createMatchClock.value;
+    const key = createState.variant + '/' + NarduApp.currentLang();
+    if (createMatchClock.dataset.options !== key) {
+      const options = [new Option(tt('match_clock_off'), '0')];
+      for (const target of [3, 5, 7, 9]) {
+        for (const seconds of NarduCube.clockOptions(createState.variant, target)) {
+          const label = NarduApp.formatMatchTarget(target) + ' · ' + NarduApp.formatMatchClock(seconds);
+          options.push(new Option(label, target + '/' + seconds));
+        }
+      }
+      createMatchClock.replaceChildren(...options);
+      createMatchClock.dataset.options = key;
+    }
+    const [target, seconds] = active.split('/').map(Number);
+    const valid = target > 0 && target === Number(createMatchTarget.value)
+      && NarduCube.clockOptions(createState.variant, target).includes(seconds);
+    createMatchClock.value = valid ? active : '0';
+    createState.matchClockSeconds = valid ? seconds : 0;
+    createClockHint.textContent = createState.matchClockSeconds
+      ? tt('match_clock_active').replace('{minutes}', createState.matchClockSeconds / 60)
+      : tt('match_clock_hint');
+  }
+
   function syncCreatePanel() {
+    syncMatchClock();
     const isBot = createState.opponent === 'bot';
     createHeading.dataset.i18n = isBot ? 'bot_game_title' : 'create_game_title';
     createSubmit.dataset.i18n = isBot ? 'bot_game_start' : 'create_game_title';
@@ -1293,6 +1339,7 @@
       tt(createState.rollMode === 'manual' ? 'dice_roll_manual' : 'dice_roll_auto'),
       tt(createState.doublingCube === 'yes' ? 'cube_on' : 'cube_off'),
       NarduApp.formatMatchTarget(createMatchTarget.value.trim()),
+      createState.matchClockSeconds ? NarduApp.formatMatchClock(createState.matchClockSeconds) : null,
       showAccessSettings ? labelFor(accessLabelKeys, createState.access) : null,
       showAccessSettings ? tt(createState.allowSpectators === 'yes' ? 'spectators_allowed' : 'spectators_denied') : null,
     ].filter(Boolean);
@@ -1357,6 +1404,11 @@
   });
 
   createMatchTarget.addEventListener('input', () => { createError.textContent = ''; syncCreatePanel(); });
+  createMatchClock?.addEventListener('change', () => {
+    if (createMatchClock.value !== '0') createMatchTarget.value = createMatchClock.value.split('/')[0];
+    createError.textContent = '';
+    syncCreatePanel();
+  });
 
   createGameForm.addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -1366,6 +1418,7 @@
       createError.textContent = tt('match_target_invalid'); createMatchTarget.focus(); return;
     }
     createState.matchTarget = target;
+    syncMatchClock();
     createState.difficulty = 'hard';
     const password = createPassword.value.trim();
     if (createState.opponent !== 'bot' && createState.access === 'closed' && password.length < 4) {
@@ -1376,6 +1429,8 @@
 
     if (createRequestPending || joinRequestPending) return;
     if (globalThis.NarduGameInvitations?.isAnswering?.()) return;
+    // Keep the variant, target and clock together throughout asynchronous room creation.
+    const requested = { ...createState };
     createRequestPending = true;
     const actionGeneration = beginLobbyAction();
     createSubmit.disabled = true;
@@ -1406,10 +1461,9 @@
         createGameForm.removeAttribute('aria-busy');
         return;
       }
-      createState.difficulty = 'hard';
       const gameCode = createLocalGameCode();
       const settings = {
-        ...createState,
+        ...requested,
         game: gameCode,
         access: 'open',
         password: '',
@@ -1419,16 +1473,17 @@
 
       const params = new URLSearchParams({
         mode: 'bot',
-        opp: tt(botNameKeys[createState.difficulty]),
-        oppR: String(botRatings[createState.difficulty]),
+        opp: tt(botNameKeys[requested.difficulty]),
+        oppR: String(botRatings[requested.difficulty]),
         game: gameCode,
-        variant: createState.variant,
+        variant: requested.variant,
         opponent: 'bot',
         access: 'open',
-        difficulty: createState.difficulty,
-        rollMode: createState.rollMode,
-        doublingCube: createState.doublingCube === 'yes',
-        matchTarget: createState.matchTarget === null ? -1 : createState.matchTarget,
+        difficulty: requested.difficulty,
+        rollMode: requested.rollMode,
+        doublingCube: requested.doublingCube === 'yes',
+        matchTarget: requested.matchTarget === null ? -1 : requested.matchTarget,
+        matchClockSeconds: requested.matchClockSeconds,
       });
       location.href = 'room.html?' + params.toString();
       return;
@@ -1455,13 +1510,14 @@
         hostRating: userRating(),
         hostUserId: userId(),
         hostRatingEligible: userRatingEligible(),
-        variant: createState.variant,
-        access: createState.access,
-        rollMode: createState.rollMode,
-        doublingCube: createState.doublingCube === 'yes',
-        matchTarget: createState.matchTarget,
-        allowSpectators: createState.allowSpectators === 'yes',
-        password: createState.access === 'closed' ? password : '',
+        variant: requested.variant,
+        access: requested.access,
+        rollMode: requested.rollMode,
+        doublingCube: requested.doublingCube === 'yes',
+        matchTarget: requested.matchTarget,
+        matchClockSeconds: requested.matchClockSeconds,
+        allowSpectators: requested.allowSpectators === 'yes',
+        password: requested.access === 'closed' ? password : '',
       });
       if (!isLobbyActionCurrent(actionGeneration)) {
         cleanupStaleCreatedRoom(data.room);
@@ -1496,6 +1552,7 @@
       opponent: 'player',
       access: room.access,
       matchTarget: String(room.matchTarget === null ? -1 : room.matchTarget ?? 5),
+      matchClockSeconds: String(room.matchClockSeconds || 0),
     });
     location.href = 'room.html?' + params.toString();
   });
@@ -1636,6 +1693,8 @@
       variant: room.variant,
       opponent: 'player',
       access: room.access,
+      matchTarget: String(room.matchTarget === null ? -1 : room.matchTarget ?? 5),
+      matchClockSeconds: String(room.matchClockSeconds || 0),
     });
     markLobbyRoomActive(room);
     NarduApp.safeStorageSet(ACTIVE_ROOM_KEY, JSON.stringify({ ...room, role: 'guest' }));

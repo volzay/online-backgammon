@@ -166,6 +166,7 @@
 .lobby .table-code { color: var(--ink-2); font-family: "JetBrains Mono", ui-monospace, monospace; white-space: nowrap; }
 .lobby .terms { display: grid; align-items: center; gap: 4px; grid-template-columns: 1.3fr 1fr 1fr; font-size: 14px; }
 .lobby .terms > span:nth-child(2) { color: var(--ink-3); }
+.lobby .table-clock { display: block; color: var(--play); font-weight: 550; font-variant-numeric: tabular-nums; }
 .lobby .terms .session-access { justify-self: start; color: var(--ink-2); }
 .lobby .room-actions { display: flex; gap: 8px; justify-content: flex-end; align-items: center; flex-wrap: wrap; }
 .lobby .room-actions .joinbtn, .lobby .online-player-invite {
@@ -210,6 +211,16 @@ html:has(.lobby dialog[open]:not(.onboarding-dialog)) { overflow: hidden; }
 .lobby .choice-btn:disabled { opacity: .48; }
 .lobby .create-field small { display: block; font-size: 12px; line-height: 1.4; margin-top: 7px; color: var(--ink-2); }
 .lobby .create-field input { font-size: 16px; min-height: 46px; }
+.lobby .create-clock-field {
+  grid-column: 1 / -1; display: grid; grid-template-columns: repeat(2, minmax(0,1fr));
+  column-gap: 15px; align-items: center;
+}
+.lobby .create-clock-field select {
+  width: 100%; min-height: 46px; border: 1px solid var(--line-2); border-radius: 12px;
+  background-color: var(--panel-2); color: var(--ink); font: inherit; font-size: 16px; padding: 0 9px;
+  cursor: pointer; font-variant-numeric: tabular-nums;
+}
+.lobby .create-clock-field select:focus-visible { outline: 2px solid var(--play); outline-offset: 2px; }
 .lobby .turn-preference {
   display: flex; align-items: center; gap: 10px; align-self: center;
   min-height: 44px; width: fit-content; color: var(--ink); font-size: 14px; cursor: pointer;
@@ -245,7 +256,7 @@ html:has(.lobby dialog[open]:not(.onboarding-dialog)) { overflow: hidden; }
   .lobby-board-art { width: 69%; right: -11%; }
   .new-game button { padding-inline: 12px; }
   .new-game .new-actions button { font-size: 13px; }
-  .lobby .create-game-form { grid-template-columns: 1fr; }
+  .lobby .create-game-form, .lobby .create-clock-field { grid-template-columns: 1fr; }
   .lobby .lobby-grid { margin-top: 12px; }
   .lobby-tabs { gap: 16px; margin-bottom: 6px; }
   .lobby-tabs button { font-size: 14px; }
