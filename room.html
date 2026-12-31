@@ -11,7 +11,7 @@
 <link rel="stylesheet" href="styles.css" />
 <link rel="stylesheet" href="roll-verification.css" />
 <link rel="stylesheet" href="onboarding.css" />
-<link rel="stylesheet" href="room.css?v=20261222-board-confirm" />
+<link rel="stylesheet" href="room.css?v=20261229-forced-move" />
 <link rel="stylesheet" href="live-effects.css" />
 <style>
   html.auth-pending body { visibility: hidden; }
@@ -360,6 +360,7 @@
               <span data-i18n="btn_confirm_turn">Подтвердить ход</span>
             </button>
             <button class="action-confirm" id="practice-confirm" type="button" data-i18n="btn_confirm_turn" hidden disabled>Подтвердить ход</button>
+            <div class="no-moves-notice" id="no-moves-notice" hidden aria-hidden="true"></div>
             <div class="board-dice-layer" id="board-dice-layer" aria-hidden="true"></div>
           </div>
         </div>
@@ -572,7 +573,7 @@
 <script src="live-effects.js"></script>
 <script src="live-nardy.js"></script>
 <script src="board-engine.js"></script>
-<script src="game-controller.js?v=20261225-coverage-5f1e5bf7-board-confirm"></script>
+<script src="game-controller.js?v=20261225-coverage-5f1e5bf7-forced-move"></script>
 
 <script>
 /* ───── Long Backgammon initial state (длинные нарды) ─────

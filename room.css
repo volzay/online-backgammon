@@ -727,6 +727,27 @@ html[data-board-style="wood"]:not([data-dark-checker="black"]) {
   touch-action: manipulation;
 }
 .game-room .board > .action-confirm[data-side="left"] { grid-column: 1 / 2; }
+.game-room .board > .no-moves-notice {
+  position: absolute;
+  z-index: 17;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  padding: .55em 1.15em;
+  border: 1px solid var(--room-link);
+  border-radius: 999px;
+  background: var(--panel);
+  color: var(--ink);
+  box-shadow: 0 4px 14px #160c0555;
+  font-size: clamp(14px, 2.2cqw, 20px);
+  font-weight: 600;
+  white-space: nowrap;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .game-room .no-moves-notice:not([hidden]) { animation: no-moves-appear 140ms ease-out; }
+  @keyframes no-moves-appear { from { opacity: 0; } }
+}
 .game-room .action-confirm:not([hidden]) ~ .board-dice-layer { visibility: hidden; }
 .game-room .center:has(.action-confirm:not([hidden])) .action-undo:enabled {
   background: #eeb45b;

@@ -45,6 +45,7 @@ window.NarduController = (function () {
   let individualAnimationPromise = Promise.resolve();
   let individualAnimationPending = false;
   let autoEndTimer = null;
+  let undoneRoll = null; // Undo keeps the remainder of this roll under player control.
   let turnConfirmation = false;
   let onRender = null;           /* the existing renderQuad-chain renderer */
   let timers = [];
@@ -188,6 +189,8 @@ window.NarduController = (function () {
   const BOT_GAME_EXIT_WAIT_MS = 12500;
   const BOT_ANALYSIS_DRAIN_TIMEOUT_MS = 1200;
   const PLAYER_AUTO_END_UNDO_MS = 550;
+  const FORCED_MOVE_PAUSE_MS = 300;
+  const NO_MOVES_NOTICE_MS = 1200;
   const NEXT_ROLL_DELAY_MS = 20;
   let gameplaySoundBusyUntil = 0;
   const UI_TEXT = {
@@ -256,6 +259,9 @@ window.NarduController = (function () {
       turn_tap_tray: 'Нажмите на лоток',
       turn_use_more_dice: 'На этом броске нужно сделать {count} хода. Например, {moves}.',
       turn_no_moves: 'Доступных ходов нет',
+      turn_played: 'Ход выполнен',
+      blocked_roll: 'Нет ходов',
+      turn_forced: 'Автоход',
       turn_other: 'Ходит {name}',
       turn_watching: 'Ход: {name}',
       turn_roll_for: '{name}: бросаем кубики',
@@ -375,6 +381,9 @@ window.NarduController = (function () {
       turn_tap_tray: 'Tap the tray',
       turn_use_more_dice: 'You must play {count} moves on this roll. Try {moves}.',
       turn_no_moves: 'No available moves',
+      turn_played: 'Move completed',
+      blocked_roll: 'No moves',
+      turn_forced: 'Automatic move',
       turn_other: '{name} is moving',
       turn_watching: 'Turn: {name}',
       turn_roll_for: '{name}: rolling dice',
@@ -1883,6 +1892,8 @@ window.NarduController = (function () {
 
   /* ── re-render orchestration ──────────────── */
   function render({ diceTransition = false } = {}) {
+    const notice = document.getElementById('no-moves-notice');
+    if (notice && !notice.hidden && turnCompletion() !== 'blocked') notice.hidden = true;
     if (diceTransition) {
       // The checkers have not moved. Update the waiting controls without
       // reprocessing the signed journal before the request or animation.
@@ -3378,13 +3389,16 @@ window.NarduController = (function () {
       return { text: tr(manualRollMode() && !isRolling ? 'turn_your_manual_roll' : 'turn_your_roll'), tone: 'active' };
     }
     if (state.phase === 'move' && !hasCurrentMoves()) {
-      return { text: tr('turn_no_moves'), tone: 'waiting' };
+      return { text: tr(state.turnMoves?.length ? 'turn_played' : 'turn_no_moves'), tone: 'waiting' };
     }
     return { text: tr('turn_choose_move'), tone: 'active' };
   }
 
   function renderTurnStatus() {
     const status = currentTurnStatus();
+    if (state.phase === 'move' && status.tone === 'active' && turnCompletion(true) === 'forced') {
+      status.text = tr('turn_forced');
+    }
     const selection = status.tone === 'active' && state.phase === 'move' && !isRolling ? pending : null;
     const example = selection?.diceUsageHint;
     if (example) {
@@ -4096,6 +4110,9 @@ window.NarduController = (function () {
   }
   function clearAll() {
     cancelBotTurnActivity();
+    undoneRoll = null;
+    const notice = document.getElementById('no-moves-notice');
+    if (notice) notice.hidden = true;
     timers.forEach(clearTimeout); timers = [];
     if (autoRollTimer) clearTimeout(autoRollTimer);
     if (autoEndTimer) clearTimeout(autoEndTimer);
@@ -4812,6 +4829,7 @@ window.NarduController = (function () {
   function endTurnUser() {
     if (autoEndTimer) clearTimeout(autoEndTimer);
     autoEndTimer = null;
+    undoneRoll = null;
     undoStack = [];
     clearSelection();
     NarduGame.endTurn(state);
@@ -4835,6 +4853,7 @@ window.NarduController = (function () {
       if (pending.from === point) {
         clearSelection();
         renderSelection();
+        resumeForcedMove();
         return;
       }
       const action = moveActionForPoint(pending.from, point);
@@ -4864,6 +4883,31 @@ window.NarduController = (function () {
       else if (showDiceUsageHint(point)) return;
     }
     renderSelection();
+    resumeForcedMove();
+  }
+
+  // As in match review, different die orders may produce the same board.
+  // Count hits separately: a checker can hit a blot and then move on.
+  function moveOutcomeKey(sequence) {
+    const delta = new Int8Array(27); // Bars are -1 and 25, off is 0.
+    let hits = 0;
+    for (const { from, to, hit } of sequence) {
+      delta[from + 1]--;
+      delta[to + 1]++;
+      if (hit) hits |= 1 << to;
+    }
+    return delta.join(',') + ':' + hits;
+  }
+
+  function forcedFirstMove(sequences) {
+    const first = sequences[0];
+    if (!first?.length) return null;
+    if (sequences.length === 1) return first[0];
+    const outcome = moveOutcomeKey(first);
+    for (let i = 1; i < sequences.length; i++) {
+      if (moveOutcomeKey(sequences[i]) !== outcome) return null;
+    }
+    return first[0];
   }
 
   // Build just the UI choices and one hint example per source, then release
@@ -4894,7 +4938,7 @@ window.NarduController = (function () {
         if (sequence[i].bearOff || sequence[i].to === 0) break;
       }
     }
-    movePreview = { key, byFrom, example: sequences[0] };
+    movePreview = { key, byFrom, example: sequences[0], forcedMove: forcedFirstMove(sequences) };
     return movePreview;
   }
 
@@ -5186,6 +5230,7 @@ window.NarduController = (function () {
   function onPointerCancel(e) {
     if (!dragState || e.pointerId !== dragState.pointerId) return;
     cleanupDrag();
+    resumeForcedMove();
   }
 
   function cleanupDrag({ restoreHidden = true, removeClone = true } = {}) {
@@ -5257,6 +5302,10 @@ window.NarduController = (function () {
       return;
     }
     animateMove(from, NarduGame.moveTo(state.turn, from, die, state), () => {
+      if (options.stillForced && !options.stillForced()) {
+        ensureAutoProgress();
+        return;
+      }
       pushUndoSnapshot();
       const applied = NarduGame.applyMove(state, from, die, { autoEnd: false });
       if (!applied) {
@@ -5403,15 +5452,21 @@ window.NarduController = (function () {
 
   // The choice is private. A peer can only pass a completely blocked roll,
   // never finish someone else's checker moves while they are reviewing them.
-  function turnCompletion() {
+  function turnCompletion(includeForced = false) {
     if (practiceMode || spectatorMode || state?.phase !== 'move' || state.winner
       || isRolling || isAnimating || isChainingMove || cubeBusy || state.cube?.pending
       || roomSettingsPending || remoteResignation || fairDiceError) return null;
     const own = isMyTurn();
     const moved = state.turnMoves?.length > 0;
     if (!own && (mode !== 'remote' || state.turn === playerColor || moved)) return null;
-    if (state.dice.length > 0 && hasCurrentMoves()) return null;
+    if (state.dice.length > 0 && hasCurrentMoves()) {
+      if (!includeForced || !own || pending || dragState) return null;
+      if (undoneRoll && undoneRoll.startedAt === state.startedAt
+        && undoneRoll.turn === state.turn && undoneRoll.token === state.rollToken) return null;
+      return currentMovePreview().forcedMove ? 'forced' : null;
+    }
     if (!own) return 'pass';
+    if (!moved && state.dice.length > 0) return 'blocked';
     return moved && turnConfirmation ? 'confirm' : 'auto';
   }
 
@@ -5437,19 +5492,48 @@ window.NarduController = (function () {
     maybeScheduleAutoEndTurn();
   }
 
+  // A tap or a long press can outlast the initial pause before an auto-move.
+  function resumeForcedMove() {
+    if (!autoEndTimer && !pending && turnCompletion(true) === 'forced') maybeScheduleAutoEndTurn();
+  }
+
   function maybeScheduleAutoEndTurn() {
     if (autoEndTimer) clearTimeout(autoEndTimer);
     autoEndTimer = null;
-    const action = turnCompletion();
+    const action = turnCompletion(true);
     if (!action || action === 'confirm') return;
+    if (action === 'forced') {
+      const source = state;
+      const token = state.rollToken;
+      const preview = currentMovePreview();
+      // Recheck both before and after the animation. A remote update can
+      // replace the board while the checker is in flight.
+      const stillForced = () => state === source && state.rollToken === token
+        && turnCompletion(true) === 'forced' && currentMovePreview() === preview;
+      autoEndTimer = schedule(() => {
+        autoEndTimer = null;
+        if (!stillForced()) return;
+        const move = preview.forcedMove;
+        doUserMove(move.from, move.die, move, { stillForced });
+      }, FORCED_MOVE_PAUSE_MS);
+      return;
+    }
 
+    const notice = action === 'blocked' && document.getElementById('no-moves-notice');
+    if (notice) {
+      notice.textContent = tr('blocked_roll');
+      notice.hidden = false;
+    }
+    const delay = action === 'pass' ? 1800 : action === 'blocked' ? NO_MOVES_NOTICE_MS
+      : mode === 'bot' ? PLAYER_AUTO_END_UNDO_MS : 1200;
     const undoStart = globalThis.NarduRollTiming?.now();
     autoEndTimer = schedule(() => {
       autoEndTimer = null;
+      if (notice) notice.hidden = true;
       if (turnCompletion() !== action) return;
       globalThis.NarduRollTiming?.record(remoteCode, 'wait.endTurn', undoStart);
       endTurnUser();
-    }, action === 'pass' ? 1800 : mode === 'bot' ? PLAYER_AUTO_END_UNDO_MS : 1200);
+    }, delay);
   }
 
   function pushUndoSnapshot() {
@@ -5615,6 +5699,7 @@ window.NarduController = (function () {
     const previous = undoStack.pop();
     if (mode === 'bot' && variant === 'long' && botDifficulty === 'hard') previous.analysis = state.analysis;
     state = previous;
+    undoneRoll = { startedAt: state.startedAt, turn: state.turn, token: state.rollToken };
     state.turnClock = currentTurnClock;
     clearSelection();
     NarduSound.click();
