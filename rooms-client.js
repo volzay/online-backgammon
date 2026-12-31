@@ -1617,7 +1617,7 @@
   }
 
   // Keep the working connection for the remaining steps of that exact
-  // reservation. A new reservation always starts on the primary endpoint.
+  // reservation. New reservations start on the route selected at sign-in.
   let alternateReceiptId = null;
 
   async function fairDiceJson(path, body, options = {}) {
@@ -1637,8 +1637,11 @@
         throw roomError("Запрос относится к предыдущей партии.", 409);
       }
     };
-    const url = `${base.href.replace(/\/$/, '')}/${path}`;
-    const retryBase = protectedStep && diceRetryBase(base);
+    const primary = base.href.replace(/\/$/, '');
+    const secondary = diceRetryBase(base);
+    const preferSecondary = secondary && window.NarduSupabase?.config?.().url === new URL(secondary).origin;
+    const url = `${preferSecondary ? secondary : primary}/${path}`;
+    const retryBase = protectedStep && (preferSecondary ? primary : secondary);
     const continuingId = path === 'challenge' ? body.requestId
       : path === 'state' && !body.reserveRoll ? body.state?.history?.[0]?.fairDiceProof?.request?.id : null;
     let alternate = Boolean(retryBase && continuingId && continuingId === alternateReceiptId);

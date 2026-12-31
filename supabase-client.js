@@ -5,6 +5,10 @@
   ];
   const SUPABASE_SDK_LOAD_TIMEOUT_MS = 5000;
   const SUPABASE_FETCH_TIMEOUT_MS = 6000;
+  const PORTAL_ORIGIN = "https://api.201-51-7-193.sslip.io";
+  const DUAL_STACK_ORIGIN = "https://api.201-51-7-193.2a03-6f00-a--ae1e.sslip.io";
+  const PRODUCTION_DICE_KEY = "e644c8245a4aa58f0de567a0dca8a5e1c77e816968b375110aafa7562f088322";
+  let useDualStack = false;
   const GUEST_CREDENTIAL_KEY = 'narduh-guest-credential-v1';
   const GUEST_PUBLIC_ID_RE = /^guest:sha256:[0-9a-f]{64}$/;
   const GUEST_PROOF_RE = /^gproof:[0-9a-f]{64}$/;
@@ -130,15 +134,62 @@
     },
   };
 
+  function isProductionPortal(env) {
+    return env.supabaseUrl === PORTAL_ORIGIN
+      && env.fairDiceUrl === PORTAL_ORIGIN + "/fair-dice/v1"
+      && env.fairDicePublicKey === PRODUCTION_DICE_KEY;
+  }
+
+  // Race only anonymous, read-only probes. Reuse the successful HTTPS
+  // connection for the SDK and coordinator, without replaying a user action.
+  async function selectPlayerRoute() {
+    if (!isProductionPortal(window.NARDU_ENV || {}) || document.querySelector?.("#admin-app")
+      || typeof AbortController !== "function" || typeof fetch !== "function") return false;
+    const controller = new AbortController();
+    const probe = async origin => {
+      const response = await fetch(origin + "/fair-dice/v1/health", {
+        signal: controller.signal, credentials: "omit", redirect: "error", cache: "no-store",
+      });
+      if (!response.ok) return false;
+      const status = await response.json();
+      return status?.ok === true && status.publicKey === PRODUCTION_DICE_KEY;
+    };
+    let fallbackTimer, deadline;
+    try {
+      return await new Promise(resolve => {
+        let startedFallback = false;
+        let failures = 0;
+        const failed = () => {
+          if (++failures === 2) resolve(false);
+          else tryPortal();
+        };
+        const tryPortal = () => {
+          if (startedFallback) return;
+          startedFallback = true;
+          probe(PORTAL_ORIGIN).then(ok => ok ? resolve(false) : failed(), failed);
+        };
+        // Keep ordinary auth available even if the coordinator itself is down.
+        deadline = setTimeout(() => resolve(false), 2200);
+        fallbackTimer = setTimeout(tryPortal, 350);
+        probe(DUAL_STACK_ORIGIN).then(ok => ok ? resolve(true) : failed(), failed);
+      });
+    } finally {
+      clearTimeout(fallbackTimer);
+      clearTimeout(deadline);
+      controller.abort();
+    }
+  }
+
   function config() {
     const env = window.NARDU_ENV || {};
     const portalUrl = String(env.supabaseUrl || "").trim();
     let url = portalUrl;
     let authStorageKey;
-    // Only the administrator page uses the dual-stack alias. Keep the
-    // existing portal token key so this is a transport repair, not a new
-    // account/session namespace. Player/game endpoints remain unchanged.
-    if (portalUrl && env.adminApiUrl && document.querySelector?.("#admin-app")) {
+    // The configurable admin endpoint must never receive player credentials.
+    if (useDualStack && isProductionPortal(env)) {
+      url = DUAL_STACK_ORIGIN;
+      authStorageKey = "sb-api-auth-token";
+    } else if (portalUrl && env.adminApiUrl && document.querySelector?.("#admin-app")) {
       try {
         const adminUrl = new URL(String(env.adminApiUrl).trim());
         const originalUrl = new URL(portalUrl);
@@ -359,7 +410,8 @@
     }
     if (!clientPromise) {
       const pending = (async () => {
-        await loadSupabaseSdk();
+        const [, selected] = await Promise.all([loadSupabaseSdk(), selectPlayerRoute()]);
+        useDualStack = selected;
         const cfg = config();
         return window.supabase.createClient(cfg.url, cfg.anonKey, {
           global: {
