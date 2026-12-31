@@ -29,14 +29,16 @@ function harness({ confirmTurn = false } = {}) {
   const undoButton = Object.assign(new EventTarget(), { disabled: true });
   const confirmButton = Object.assign(new EventTarget(), { hidden: true, dataset: {} });
   const preference = Object.assign(new EventTarget(), { checked: false });
-  const controls = { 'undo-btn': undoButton, 'confirm-turn-btn': confirmButton, 'turn-confirmation': preference };
-  const calls = { published: [] };
+  const notice = { hidden: true, textContent: '' };
+  const controls = { 'undo-btn': undoButton, 'confirm-turn-btn': confirmButton, 'turn-confirmation': preference,
+    'no-moves-notice': notice };
+  const calls = { published: [], animated: [] };
   const turnLabel = { textContent: '' };
   const turnStatus = { dataset: {}, querySelector: () => turnLabel };
   const window = { addEventListener() {}, setTimeout: setTimer,
     NarduApp: { getUser: () => ({ id: 'undo-user', name: 'Tester' }), paintUser() {}, formatRating: () => '1500',
       getTurnConfirmation: () => confirmTurn, setTurnConfirmation(enabled) { confirmTurn = enabled; return true; } },
-    NarduSound: { click() {}, prime() {}, move() {}, bearOff() {} } };
+    NarduSound: { click() {}, prime() {}, move() {}, bearOff() {}, win() {} } };
   const context = { window, Date: FixedDate, Math: math, JSON, URL, Uint8Array, TextEncoder,
     console: { warn() {}, log() {} }, localStorage: storage(), sessionStorage: storage(),
     setTimeout: setTimer, clearTimeout: id => pending.delete(id), setInterval: () => 1, clearInterval() {},
@@ -55,12 +57,12 @@ function harness({ confirmTurn = false } = {}) {
   context.NarduGame = window.NarduGame;
   context.NarduSound = window.NarduSound;
   context.NarduApp = window.NarduApp;
-  context.NarduBoardEngine = { animateCheckerMove: async () => {} };
+  context.NarduBoardEngine = { animateCheckerMove: async ({ from, to }) => { calls.animated.push([from, to]); } };
   const marker = '    preferredMoveAction,\n  };';
   const source = fs.readFileSync(path.join(ROOT, 'game-controller.js'), 'utf8');
   assert.ok(source.includes(marker));
   vm.runInContext(source.replace(marker, `    preferredMoveAction,
-    __undoTest: { ensureAutoProgress, restoreCurrentTurnUndo, cloneStateForUndo, undoLastMove, applyRemoteState,
+    __undoTest: { ensureAutoProgress, finishTurnRollAnimation, restoreCurrentTurnUndo, cloneStateForUndo, undoLastMove, applyRemoteState,
       getUndo: () => undoStack, startup: () => botAnalysisStartupPromise,
       setState(next, ownColor = next.turn, playMode = 'hotseat') { state = next; variant = next.variant; mode = playMode;
         botDifficulty = next.botDifficulty;
@@ -70,7 +72,7 @@ function harness({ confirmTurn = false } = {}) {
       onPointerUp, diceUsageAlternative },
   };`), context);
   return { context, window, game: window.NarduGame, controller: window.NarduController,
-    api: window.NarduController.__undoTest, pending, undoButton, confirmButton, preference, calls, turnLabel };
+    api: window.NarduController.__undoTest, pending, undoButton, confirmButton, preference, calls, turnLabel, notice };
 }
 
 function position(h, { variant = 'long', color = 'white', points, bar = { white: 0, dark: 0 },
@@ -459,6 +461,208 @@ async function playChecker(h, move) {
   h.controller.onPointClick(move.from);
   h.controller.onPointClick(move.to);
   await new Promise(setImmediate); // let the checker animation and publication settle
+}
+
+// Advance one timer generation at a time, letting animated moves commit before
+// the next step. Never execute the next player's roll or generate new dice.
+async function settlePlayerTurn(h) {
+  const color = h.controller.getState().turn;
+  for (let i = 0; i < 10; i++) {
+    await new Promise(setImmediate);
+    if (!h.pending.size || h.controller.getState().turn !== color) break;
+    runPendingTimers(h);
+  }
+}
+
+test('long: a forced sequence animates once, waits for confirmation and stays undone', async () => {
+  const h = harness({ confirmTurn: true });
+  const points = { 24: { color: 'white', count: 15 }, 12: { color: 'dark', count: 14 },
+    22: { color: 'dark', count: 1 } };
+  const state = enterTurn(h, position(h, { points, rolled: [2, 3] }), 'bot');
+  const receipt = clone(state.history[0]);
+  h.api.ensureAutoProgress();
+  h.api.ensureAutoProgress();
+  await settlePlayerTurn(h);
+  assert.deepEqual(h.calls.animated, [[24, 21], [21, 19]]);
+  assert.deepEqual(clone(state.history.at(-1)), receipt);
+  assert.deepEqual(clone(state.dice), []);
+  assert.equal(h.confirmButton.hidden, false);
+  assert.equal(h.undoButton.disabled, false);
+  h.undoButton.dispatchEvent(new Event('click'));
+  h.api.ensureAutoProgress();
+  await settlePlayerTurn(h);
+  const restored = h.controller.getState();
+  assert.deepEqual(clone(restored.dice), [2]);
+  assert.equal(restored.points[21].count, 1);
+  assert.equal(h.confirmButton.hidden, true);
+  assert.equal(h.calls.animated.length, 2);
+  await playChecker(h, { from: 21, to: 19 });
+  h.confirmButton.dispatchEvent(new Event('click'));
+  assert.equal(restored.turn, 'dark');
+});
+
+test('long: alternative die orders reaching the same position are forced once the roll animation ends', async () => {
+  const h = harness({ confirmTurn: true });
+  const state = enterTurn(h, position(h, { rolled: [2, 3] }), 'bot');
+  assert.equal(h.game.bestMoveSequences(state).length, 2);
+  h.api.finishTurnRollAnimation('white');
+  await settlePlayerTurn(h);
+  assert.equal(state.points[19].count, 1);
+  assert.equal(state.points[24].count, 14);
+  assert.equal(h.calls.animated.length, 2);
+  assert.equal(h.confirmButton.hidden, false);
+});
+
+test('selecting a checker pauses automatic play until the player clears the selection', async () => {
+  const h = harness({ confirmTurn: true });
+  const state = enterTurn(h, position(h, { rolled: [2, 3] }), 'bot');
+  h.api.ensureAutoProgress();
+  assert.equal(h.turnLabel.textContent, 'Автоход');
+  h.controller.onPointClick(24);
+  await settlePlayerTurn(h);
+  assert.deepEqual(h.calls.animated, []);
+  h.controller.onPointClick(24);
+  await settlePlayerTurn(h);
+  assert.equal(state.points[19].count, 1);
+  assert.equal(h.confirmButton.hidden, false);
+});
+
+test('short: alternate routes to the same point remain a choice when only one hits a blot', async () => {
+  const h = harness({ confirmTurn: true });
+  const points = { 24: { color: 'white', count: 1 }, 22: { color: 'dark', count: 1 },
+    12: { color: 'dark', count: 14 } };
+  const roll = position(h, { variant: 'short', points, rolled: [2, 3] });
+  roll.off.white = 14;
+  const state = enterTurn(h, roll, 'bot');
+  assert.equal(h.game.bestMoveSequences(state).length, 2);
+  h.api.finishTurnRollAnimation('white');
+  await settlePlayerTurn(h);
+  assert.deepEqual(h.calls.animated, []);
+  assert.deepEqual(clone(state.dice), [2, 3]);
+  assert.equal(state.bar.dark, 0);
+});
+
+test('short: only the remote owner can automatically enter from the bar and hit a blot', async () => {
+  for (const own of [false, true]) {
+    const h = harness({ confirmTurn: true });
+    const roll = position(h, { variant: 'short', color: 'dark', rolled: [2, 3], bar: { white: 0, dark: 1 },
+      points: { 24: { color: 'dark', count: 14 }, 2: { color: 'white', count: 2 },
+        3: { color: 'white', count: 1 }, 5: { color: 'white', count: 12 } } });
+    const state = enterTurn(h, roll, 'remote', own ? 'dark' : 'white');
+    h.api.ensureAutoProgress();
+    await settlePlayerTurn(h);
+    assert.deepEqual(h.calls.animated, own ? [[-1, 3]] : []);
+    assert.deepEqual(clone(state.bar), own ? { white: 1, dark: 0 } : { white: 0, dark: 1 });
+    assert.equal(h.confirmButton.hidden, !own);
+    assert.equal(h.notice.hidden, true, 'a partially played roll is not a pass');
+    assert.equal(h.calls.published.length, own ? 1 : 0);
+  }
+});
+
+test('a remote correction during a forced animation cannot commit that move on a changed board', async () => {
+  const h = harness({ confirmTurn: true });
+  let finish;
+  h.context.NarduBoardEngine.animateCheckerMove = () => new Promise(resolve => { finish = resolve; });
+  const roll = position(h, { rolled: [2, 3], points: {
+    24: { color: 'white', count: 15 }, 12: { color: 'dark', count: 14 }, 22: { color: 'dark', count: 1 } } });
+  enterTurn(h, roll, 'remote');
+  runPendingTimers(h); // Start moving, keeping the animation deadline pending.
+  await new Promise(setImmediate);
+  assert.equal(typeof finish, 'function');
+
+  // Same roll and player. 24→21 is still legal, but now the player has a choice.
+  const corrected = position(h, { rolled: [2, 3], points: {
+    24: { color: 'white', count: 14 }, 8: { color: 'white', count: 1 }, 12: { color: 'dark', count: 15 } } });
+  assert.equal(h.controller.receiveRemoteState(corrected, 2), true);
+  finish();
+  await settlePlayerTurn(h);
+  const current = h.controller.getState();
+  assert.deepEqual(clone(current.points), corrected.points);
+  assert.deepEqual(clone(current.dice), [2, 3]);
+  assert.equal(current.turnMoves.length, 0);
+  assert.equal(h.calls.published.length, 0);
+});
+
+test('a genuine choice remains manual and only the forced remainder is animated automatically', async () => {
+  const h = harness({ confirmTurn: true });
+  const points = { 24: { color: 'white', count: 14 }, 8: { color: 'white', count: 1 },
+    12: { color: 'dark', count: 14 }, 5: { color: 'dark', count: 1 } };
+  const state = enterTurn(h, position(h, { points, rolled: [2, 3] }), 'bot');
+  h.api.ensureAutoProgress();
+  await settlePlayerTurn(h);
+  assert.deepEqual(h.calls.animated, []);
+  assert.deepEqual(clone(state.dice), [2, 3]);
+  await playChecker(h, { from: 24, to: 22 });
+  await settlePlayerTurn(h);
+  assert.deepEqual(h.calls.animated, [[24, 22], [22, 19]]);
+  assert.equal(h.confirmButton.hidden, false);
+});
+
+test('forced doubles bear off each checker and finish the turn without confirmation', async () => {
+  const h = harness();
+  const points = { 1: { color: 'white', count: 15 }, 12: { color: 'dark', count: 15 } };
+  const state = enterTurn(h, position(h, { variant: 'short', points, rolled: [1, 1, 1, 1] }), 'bot');
+  h.api.ensureAutoProgress();
+  await settlePlayerTurn(h);
+  assert.equal(state.off.white, 4);
+  assert.deepEqual(h.calls.animated, [[1, 0], [1, 0], [1, 0], [1, 0]]);
+  assert.equal(state.turn, 'dark');
+  assert.equal(h.notice.hidden, true);
+});
+
+for (const variant of ['long', 'short']) {
+  test(variant + ': a choice between bearing off one checker or two stays manual', async () => {
+    const h = harness();
+    const roll = position(h, { variant, rolled: [1, 4], points: {
+      1: { color: 'white', count: 14 }, 4: { color: 'white', count: 1 }, 12: { color: 'dark', count: 15 } } });
+    const state = enterTurn(h, roll, 'bot');
+    h.api.finishTurnRollAnimation('white');
+    await settlePlayerTurn(h);
+    assert.deepEqual(h.calls.animated, []);
+    assert.deepEqual(clone(state.dice), [1, 4]);
+    assert.equal(state.off.white, 0);
+    assert.equal(h.notice.hidden, true);
+  });
+
+  test(variant + ': automatically bring the last checker home, bear it off and finish the game', async () => {
+    const h = harness();
+    const modal = { classList: { add() {} } };
+    const getElement = h.context.document.getElementById;
+    h.context.document.getElementById = id => id === 'game-over' ? modal : getElement(id);
+    const roll = position(h, { variant, rolled: [2, 5], points: {
+      7: { color: 'white', count: 1 }, 12: { color: 'dark', count: 15 } } });
+    roll.off.white = 14;
+    const state = enterTurn(h, roll, 'hotseat');
+    h.api.finishTurnRollAnimation('white');
+    await settlePlayerTurn(h);
+    assert.equal(state.off.white, 15);
+    assert.equal(state.winner, 'white');
+    assert.equal(state.phase, 'over');
+    assert.equal(h.calls.animated.length, 2);
+    assert.equal(h.calls.animated[1][1], 0);
+    assert.match(modal.innerHTML, /go-title/);
+    assert.equal(h.notice.hidden, true);
+  });
+
+  test(variant + ': a completely blocked roll briefly shows “Нет ходов” and passes without confirmation', async () => {
+    const h = harness({ confirmTurn: true });
+    const short = variant === 'short';
+    const points = { 24: { color: 'white', count: short ? 14 : 15 }, 12: { color: 'dark', count: 11 },
+      22: { color: 'dark', count: 2 }, [short ? 23 : 21]: { color: 'dark', count: 2 } };
+    const state = enterTurn(h, position(h, { variant, points, bar: { white: short ? 1 : 0, dark: 0 },
+      rolled: [2, 3] }), 'bot');
+    h.api.ensureAutoProgress();
+    assert.equal(h.notice.hidden, false);
+    assert.equal(h.notice.textContent, 'Нет ходов');
+    assert.ok([...h.pending.values()].some(timer => timer.ms === 1200));
+    assert.equal([...h.pending.values()].filter(timer => timer.ms === 1200).length, 1);
+    assert.equal(state.turn, 'white');
+    await settlePlayerTurn(h);
+    assert.equal(h.notice.hidden, true);
+    assert.equal(state.turn, 'dark');
+    assert.equal(h.confirmButton.hidden, true);
+    assert.deepEqual(h.calls.animated, []);
+  });
 }
 
 test('confirmation follows the moving side on a shared board', async () => {
