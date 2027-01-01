@@ -180,7 +180,7 @@ test('waiting-room invitation contains a join deep link and never puts its passw
   assert.match(room, /t\('invite_copy_manual'\)/);
 });
 
-test('limited match scoring counts mars without a cube, caps at target and records only once', () => {
+test('limited match scoring records the full mars once, including cube points above the target', () => {
   assert.match(room, /data-stat="match"/);
   assert.match(controller, /function formatMatchScore\(color\)/);
   assert.match(controller, /return score.target < 0 \? '' : `\$\{score\[color\] \|\| 0\}\/\$\{score\.target\}`/);
@@ -194,6 +194,7 @@ test('limited match scoring counts mars without a cube, caps at target and recor
   for (const enabled of [false, true]) {
     const state = { winner:'white', resultType:'mars', history:[], matchScore:{white:0,dark:0,target:5,recordedWinner:null} };
     if (enabled) { Cube.initialize(state); state.cube.value=4; state.cube.owner='dark'; }
-    assert.deepEqual(run(state,{NarduCube:Cube}),{white:enabled?5:2,dark:0,target:5,recordedWinner:'white'});
+    assert.deepEqual(run(state,{NarduCube:Cube}),{white:enabled?8:2,dark:0,target:5,recordedWinner:'white'});
+    assert.equal(Cube.matchFinished(state), enabled);
   }
 });
