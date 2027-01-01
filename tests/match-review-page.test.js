@@ -159,7 +159,7 @@ test('a guest, monitor or different account cannot receive personal review updat
 test('monitor picker switches within the room without opening an account link', () => {
   const js = source('match-review.js');
   const games = ['white', 'dark'].map((winner, i) => ({
-    winner, playerColor: winner, playerName: 'Player ' + (i + 1), opponent: 'Bot', ts: Date.now(),
+    winner, resultKey: 'game-' + i, playerColor: winner, playerName: 'Player ' + (i + 1), opponent: 'Bot', ts: Date.now(),
     matchScore: { white: 1, dark: i, target: 3 },
   }));
   const monitor = { monitorGames: games, monitorGame: games[1] };

@@ -168,8 +168,8 @@
   function recordScore(state) {
     const { winner, matchScore: score } = state;
     if (!winner || score.recordedWinner === winner) return;
+    // The target ends the match. The last game still earns its full stake.
     score[winner] += points(state);
-    if (score.target > 0) score[winner] = Math.min(score[winner], score.target);
     score.recordedWinner = winner;
   }
   // Deliberately separate from checker selection. Cube decisions do not change

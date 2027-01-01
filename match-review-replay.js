@@ -20,6 +20,24 @@
     return null;
   }
 
+  // Older archives stopped the winning total at the target. Restore the
+  // overflow for display only when the room supplies the preceding score.
+  function withFullScore(game, previous) {
+    const { winner, matchScore: score } = game;
+    const before = previous?.matchScore;
+    const loser = winner === 'white' ? 'dark' : 'white';
+    if (!before || !(score?.target > 0) || !colors.includes(winner)
+      || score.recordedWinner !== winner || score[winner] !== score.target
+      || !game.roomCode || previous.roomCode !== game.roomCode || previous.variant !== game.variant
+      || !(Number(previous.finishedAt) < Number(game.startedAt))
+      || (cube.uses(game) && !Number.isInteger(game.cube?.value))
+      || before.target !== score.target || cube.matchFinished(previous)
+      || before[loser] !== score[loser] || !Number.isInteger(before[winner])) return game;
+    const completed = { ...game, matchScore: { ...before, recordedWinner: null } };
+    cube.recordScore(completed);
+    return completed.matchScore[winner] > score.target ? completed : game;
+  }
+
   function startState(game, variant, rules) {
     const state = rules.initialState(variant);
     state.startedAt = game.startedAt || 1;
@@ -29,7 +47,8 @@
     state.matchScore = { white: score?.white || 0, dark: score?.dark || 0, target: score?.target || -1, recordedWinner: null };
     // A saved match score may already include points for this game.
     if (colors.includes(game.winner) && score?.recordedWinner === game.winner) {
-      state.matchScore[game.winner] -= game.cube ? cube.points(game) : 1;
+      const earned = cube.uses(game) && !game.cube ? 1 : cube.points(game);
+      state.matchScore[game.winner] = Math.max(0, state.matchScore[game.winner] - earned);
     }
     if (game.cube || game.cubeMode || game.history.some(item => item.cubeAction !== undefined)) {
       cube.initialize(state, game.cube?.crawfordUsed && !game.cube.crawford ? game : null);
@@ -235,5 +254,5 @@
     }
   }
 
-  return Object.freeze({ build, buildAsync });
+  return Object.freeze({ build, buildAsync, withFullScore });
 });

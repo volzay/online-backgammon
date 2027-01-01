@@ -155,7 +155,7 @@ test('time runs out for the cube recipient even when it is the other player’s 
   assert.equal(s.matchScore.white, 3);
 });
 
-test('a game resignation pays the stake times the penalty, capped at the target, only once', () => {
+test('a game resignation pays the full stake times the penalty only once, even past the target', () => {
   for (const factor of [1, 2]) for (const [resultType, penalty] of [[null, 1], ['mars', 2], ['koks', 3]]) {
     const s = game();
     if (factor === 2) {
@@ -168,7 +168,7 @@ test('a game resignation pays the stake times the penalty, capped at the target,
     assert.equal(C.points(s), factor * penalty);
     C.recordScore(s);
     C.recordScore(s);
-    assert.equal(s.matchScore.dark, Math.min(3, factor * penalty));
+    assert.equal(s.matchScore.dark, factor * penalty);
     assert.equal(C.matchFinished(s), factor * penalty >= 3);
   }
 });

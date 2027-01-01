@@ -3,6 +3,8 @@
   // Only the same-origin monitor frame carries already authorised games.
   // A URL by itself never grants access to a room or another player's ledger.
   const monitor = window.frameElement?.monitorGame ? window.frameElement : null;
+  const roomGames = monitor && (monitor.monitorGames || [monitor.monitorGame])
+    .map((g, i, rows) => NarduMatchReplay.withFullScore(g, rows[i-1]));
   const account = monitor ? null : NarduApp.requireAuth();
   if (!monitor && !account) return;
   const source = window.NarduMatchReviewSource;
@@ -111,7 +113,7 @@
     const q = $('search').value.toLowerCase().trim();
     $('games').innerHTML = games.map((g, i) => {
       if (monitor) {
-        return `<button class="monitor-game" data-game="${i}" aria-current="${g === monitor.monitorGame}">
+        return `<button class="monitor-game" data-game="${i}" aria-current="${g.resultKey === monitor.monitorGame.resultKey}">
           <span><strong>${t('Партия','Game')} ${i+1}</strong> · ${date(g)}
           <small>${matchScore(g)}</small></span>${result(g)}${icon('next')}</button>`;
       }
@@ -153,14 +155,15 @@
     $('choose').disabled = true;
     notice(t('Загружаем партию…','Loading game…'));
     try {
-      const entries = monitor ? monitor.monitorGames || [monitor.monitorGame]
+      const entries = monitor ? roomGames
         : games.length ? games : await source.loadGames({summariesOnly:true});
       if (signal.aborted) return;
       if (!monitor && !games.length) lastListRead = Date.now();
       games = entries;
       $('choose').disabled = !games.length;
       const params = new URLSearchParams(location.search);
-      const entry = monitor ? monitor.monitorGame : source.findGame(games, params.get('gameMatchId'));
+      const entry = monitor ? games.find(g => g.resultKey === monitor.monitorGame.resultKey)
+        : source.findGame(games, params.get('gameMatchId'));
       if (monitor && games.length > 1) {
         const count = `${games.indexOf(entry)+1}/${games.length}`;
         button('choose', `${t('Выбрать партию','Choose game')} · ${count}`, 'choose', t('Партия','Game'));

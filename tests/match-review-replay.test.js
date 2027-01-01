@@ -117,6 +117,26 @@ test('cube events restore the stake and owner without becoming checker turns', (
   assert.equal(build(row).issue, 'invalid-history');
 });
 
+test('legacy room finals recover the full award only from a matching previous game', () => {
+  const previous = { roomCode: 'TEST-ROOM', variant: 'short', finishedAt: 100,
+    matchScore: { white: 1, dark: 2, target: 3, recordedWinner: 'white' } };
+  const row = { ...game('short', legacy, { resign: true, gameResign: true, color: 'white' }),
+    roomCode: previous.roomCode, startedAt: 101, winner: 'dark', resultType: 'mars',
+    matchScore: { white: 1, dark: 3, target: 3, recordedWinner: 'dark' } };
+  const restored = replay.withFullScore(row, previous);
+  assert.equal(restored.matchScore.dark, 4);
+  assert.equal(row.matchScore.dark, 3);
+  assert.equal(build(restored).initial.matchScore.dark, 2);
+  assert.equal(replay.withFullScore(restored, previous), restored);
+  for (const other of [null, { ...previous, roomCode: 'OTHER' }, { ...previous, finishedAt: 102 },
+    { ...previous, matchScore: { ...previous.matchScore, white: 0 } },
+    { ...previous, matchScore: { ...previous.matchScore, white: 3 } }]) {
+    assert.equal(replay.withFullScore(row, other), row);
+  }
+  const timeout = { ...row, history: [{ timeout: true, matchTimeout: true }] };
+  assert.equal(replay.withFullScore(timeout, previous), timeout);
+});
+
 test('rejects a cube offer in a Crawford game and allows a post-Crawford offer', () => {
   const row = game('short', legacy,
     { cubeAction: 'offer', color: 'white', value: 2 },

@@ -201,6 +201,32 @@ test('a game resignation carries both clocks and starts Crawford, a match resign
   assert.equal(match.state.history[0].matchResign, true);
 });
 
+test('a final bear-off at 2–1 commits the full 4–1 mars in a match to three', async t => {
+  const { room, post } = coordinator(t, { variant: 'short' });
+  Object.assign(room.state, {
+    phase: 'move', turn: 'dark', dice: [1], rolled: [1, 2],
+    matchScore: { white: 1, dark: 2, target: 3, recordedWinner: null },
+    points: { 4: { color: 'white', count: 15 }, 24: { color: 'dark', count: 1 } },
+    off: { white: 0, dark: 14 },
+  });
+  Cube.initialize(room.state, { cube: { crawfordUsed: true } });
+  Cube.syncMatchClock(null, room.state, start, 120);
+  const state = copy(room.state);
+  assert.equal(rules.applyMove(state, 24, 1, { autoEnd: false }), true);
+  assert.equal(state.resultType, 'mars');
+  state.finishedAt = start + 100;
+  room.serverNowMs = state.finishedAt;
+  Cube.recordScore(state);
+  const forged = copy(state);
+  forged.matchScore.dark = 5;
+  assert.equal((await post('state', { version: 0, state: forged }, 'dark')).status, 422);
+  const accepted = await post('state', { version: 0, state }, 'dark');
+  assert.equal(accepted.status, 200);
+  assert.deepEqual(room.state.matchScore, { white: 1, dark: 4, target: 3, recordedWinner: 'dark' });
+  assert.equal((await post('state', { version: 0, state }, 'dark')).unchanged, true);
+  assert.equal(room.state.matchScore.dark, 4);
+});
+
 test('a short-game koks counts three points on resignation, even without an accepted double', async t => {
   const { post } = coordinator(t, { variant: 'short' });
   const game = await post('leave', { scope: 'game', startedAt: start }, 'dark');

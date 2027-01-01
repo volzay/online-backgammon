@@ -4208,6 +4208,19 @@ body.board-focus .action-tray .dice-wait::before {
   margin: 0 0 4px;
 }
 .go-sub { color: var(--ink-3); font-size: 13px; margin: 0 0 16px; }
+.go-match { margin-bottom: 12px; color: var(--ink-2); font-size: 13px; }
+.go-match-score {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  gap: 12px;
+  align-items: center;
+  color: var(--ink);
+  font-size: 16px;
+  font-weight: 600;
+}
+.go-match-score span:first-child { text-align: right; }
+.go-match-score span:last-child { text-align: left; }
+.go-match-score strong { font-size: 30px; font-variant-numeric: tabular-nums; }
 .go-result {
   display: inline-flex;
   align-items: center;
@@ -4282,7 +4295,10 @@ body.board-focus .action-tray .dice-wait::before {
 
 @media (max-width: 480px) {
   .go-btn { padding: 10px 12px; }
-  .go-result { letter-spacing: 0.04em; }
+  .go-result { letter-spacing: 0.04em; text-wrap: balance; }
+}
+@media (max-width: 350px) {
+  .go-result { font-size: 11px; padding-inline: 8px; letter-spacing: 0.02em; }
 }
 
 /* Leave space for the result, rating and both actions on a landscape phone. */
@@ -4290,7 +4306,8 @@ body.board-focus .action-tray .dice-wait::before {
   .go-card { padding: 12px 18px; }
   .go-emoji { display: none; }
   .go-title { font-size: 26px; line-height: 1.1; }
-  .go-sub, .go-result, .go-rating, .go-note { margin-bottom: 8px; }
+  .go-sub, .go-match, .go-result, .go-rating, .go-note { margin-bottom: 8px; }
+  .go-match-score strong { font-size: 22px; }
   .go-result { padding: 4px 10px; letter-spacing: 0.04em; }
   .go-rating { padding: 4px 12px; }
   .go-r-num { font-size: 22px; }
