@@ -5,7 +5,7 @@ const crypto = require("crypto");
 const { URL } = require("url");
 const { isDeepStrictEqual } = require("node:util");
 const Cube = require("./doubling-cube");
-const { rules, validateNewGame, validateTransition } = require("./lib/fair-dice-rules");
+const { rules, validateNewGame, validateTransition, normalizeCappedFinish } = require("./lib/fair-dice-rules");
 
 const HOST = process.env.HOST || "127.0.0.1";
 const PORT = Number(process.env.PORT || 4177);
@@ -1683,6 +1683,7 @@ function acceptMatchState(room, state, actorColor, now) {
     throw new Error("Invalid match state");
   }
   const options = { actorColor, matchTarget: room.matchTarget, botOwner: isBotAnalysisRoom(room) };
+  normalizeCappedFinish(previous, state);
   if (previous?.winner) {
     validateNewGame(previous, state, { ...options, resetMatch: Cube.matchFinished(previous) });
   } else {

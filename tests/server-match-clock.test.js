@@ -201,7 +201,7 @@ test('a game resignation carries both clocks and starts Crawford, a match resign
   assert.equal(match.state.history[0].matchResign, true);
 });
 
-test('a final bear-off at 2–1 commits the full 4–1 mars in a match to three', async t => {
+for (const legacy of [false, true]) test('a final bear-off at 2–1 commits the full 4–1 mars, old tab=' + legacy, async t => {
   const { room, post } = coordinator(t, { variant: 'short' });
   Object.assign(room.state, {
     phase: 'move', turn: 'dark', dice: [1], rolled: [1, 2],
@@ -217,9 +217,16 @@ test('a final bear-off at 2–1 commits the full 4–1 mars in a match to three'
   state.finishedAt = start + 100;
   room.serverNowMs = state.finishedAt;
   Cube.recordScore(state);
+  if (legacy) state.matchScore.dark = 3;
   const forged = copy(state);
   forged.matchScore.dark = 5;
   assert.equal((await post('state', { version: 0, state: forged }, 'dark')).status, 422);
+  const wrongLoser = copy(state);
+  wrongLoser.matchScore.white = 0;
+  assert.equal((await post('state', { version: 0, state: wrongLoser }, 'dark')).status, 422);
+  const wrongMove = copy(state);
+  wrongMove.history[0].from = 12;
+  assert.equal((await post('state', { version: 0, state: wrongMove }, 'dark')).status, 422);
   const accepted = await post('state', { version: 0, state }, 'dark');
   assert.equal(accepted.status, 200);
   assert.deepEqual(room.state.matchScore, { white: 1, dark: 4, target: 3, recordedWinner: 'dark' });
