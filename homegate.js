@@ -7,7 +7,7 @@ const ROOM_ARCHIVE_RETENTION_HOURS = 96;
 const SUPABASE_ROOM_BASE_SELECT = "id,code,variant,access,status,host_user_id,guest_user_id,host_name,guest_name,host_rating,guest_rating,host_registered,guest_registered,game_state,game_version,presence,left_players,created_at,joined_at,updated_at,archived_at,closed_reason";
 const SUPABASE_ROOM_LIST_BASE_SELECT = "id,code,variant,access,status,host_user_id,guest_user_id,host_name,guest_name,host_rating,guest_rating,host_registered,guest_registered,game_version,presence,left_players,created_at,joined_at,updated_at,archived_at,closed_reason";
 const SUPABASE_ROOM_LIST_SELECT = `${SUPABASE_ROOM_LIST_BASE_SELECT},room_game_archives(id,room_code,result_key,winner,result_type,borne_off,history_count,completed_at),bot_training_games(id,room_code,winner,result_type,bot_color,decision_count,completed_at)`;
-const SUPABASE_ROOM_MONITOR_SELECT = `${SUPABASE_ROOM_BASE_SELECT},room_game_archives(id,room_code,result_key,winner,result_type,borne_off,history_count,final_state,completed_at),bot_training_games(id,room_code,winner,result_type,bot_color,decision_count,final_state,completed_at)`;
+const SUPABASE_ROOM_MONITOR_SELECT = `${SUPABASE_ROOM_BASE_SELECT},room_game_archives(id,room_code,variant,host_name,guest_name,result_key,winner,result_type,borne_off,history_count,final_state,completed_at),bot_training_games(id,room_code,winner,result_type,bot_color,decision_count,final_state,completed_at)`;
 const SUPABASE_ROOM_DETAIL_SELECT = `${SUPABASE_ROOM_MONITOR_SELECT},room_messages(id,sender_user_id,sender_name,color,kind,text,audio_data,mime_type,duration,created_at)`;
 let adminScrollInteractionUntil = 0;
 let autoRefreshInFlight = false;
@@ -811,8 +811,16 @@ async function loadRoomRollStats(client, rooms) {
   return room => byId.has(room.id) ? { ...room, adminRollStats: byId.get(room.id) } : room;
 }
 
+function supabaseRoomReviews(room) {
+  return window.NarduAdminRoomData.reviewGames(room, (game, archive) => supabasePlayersForRoom({
+    host_name: archive?.host_name || room.host_name,
+    guest_name: archive?.guest_name || room.guest_name,
+  }, game, {}, archive?.bot_color));
+}
+
 function supabaseRoomSummary(room, options = {}) {
   const { game, liveGame, archive: latestArchive, archived } = window.NarduAdminRoomData.displayedGame(room);
+  const reviews = options.reviews || supabaseRoomReviews(room);
   const chatMessages = supabaseRoomMessages(room);
   const stats = room.adminRollStats || rollStats(game);
   const players = supabasePlayersForRoom(room, game, stats, archived ? latestArchive?.bot_color : null);
@@ -846,6 +854,8 @@ function supabaseRoomSummary(room, options = {}) {
     borneOffUnknown,
     historyCount: game.history?.length || latestArchive?.history_count || 0,
     finishedAt: game.finishedAt || null,
+    reviewCount: reviews.length,
+    lastReviewKey: reviews.at(-1)?.resultKey || "",
     latestCompletedAt: latestArchive?.completed_at || null,
     displaysCompletedGame: archived,
     chatCount: chatMessages.length || game.chat?.length || 0,
@@ -853,8 +863,9 @@ function supabaseRoomSummary(room, options = {}) {
   };
 }
 
-function supabaseRoomDetail(room) {
-  const summary = supabaseRoomSummary(room);
+function supabaseRoomDetail(room, review = false) {
+  const reviews = review ? supabaseRoomReviews(room) : undefined;
+  const summary = supabaseRoomSummary(room, { reviews });
   const selected = window.NarduAdminRoomData.displayedGame(room);
   const liveGame = { ...selected.liveGame };
   liveGame.history = Array.isArray(liveGame.history) ? liveGame.history : [];
@@ -867,6 +878,7 @@ function supabaseRoomDetail(room) {
   game.borneOff = game.off;
   return {
     summary,
+    reviews,
     session: {
       id: room.id,
       code: room.code,
@@ -949,6 +961,10 @@ function roomCard(room) {
     </article>`;
 }
 
+function monitorReviewKey(room) {
+  return room?.lastReviewKey ?? window.NarduAdminRoomData.reviewKey(room);
+}
+
 function monitorCard(key) {
   const room = roomByKey(key);
   if (!room) {
@@ -961,7 +977,7 @@ function monitorCard(key) {
   }
   const canClose = room.source === "active" && !state.readonlyAdmin;
   const canDelete = state.backend === "supabase" || !state.readonlyAdmin;
-  const canReview = window.NarduAdminRoomData.reviewKey(room);
+  const canReview = monitorReviewKey(room);
   return `
     <article class="room-card monitor-card selected">
       <div class="room-head">
@@ -985,7 +1001,7 @@ function monitorCard(key) {
       </div>
       <div class="room-actions">
         <button class="btn ghost small" data-open="${escapeHtml(key)}">${t("open")}</button>
-        <button type="button" class="btn small" data-review="${escapeHtml(key)}" aria-haspopup="dialog" ${canReview ? "" : `disabled title="${t("review_pending")}"`}>${t("review_game")}</button>
+        <button type="button" class="btn small" data-review="${escapeHtml(key)}" aria-haspopup="dialog" ${canReview ? "" : `disabled title="${t("review_pending")}"`}>${t("review_game")}${room.reviewCount > 1 ? ` (${room.reviewCount})` : ""}</button>
         <button class="btn ghost small" data-watch="${escapeHtml(key)}">${t("unwatch")}</button>
         ${canClose ? `<button class="btn ghost danger small" data-admin-close="${escapeHtml(key)}">${t("close_room")}</button>` : ""}
         ${canDelete ? `<button class="btn ghost danger small" data-admin-delete-room="${escapeHtml(key)}">${t("delete_room")}</button>` : ""}
@@ -2041,7 +2057,7 @@ async function readAdminRoom(room, review = false) {
       .maybeSingle();
     if (error) throw error;
     if (!data) throw new Error("Комната недоступна.");
-    return supabaseRoomDetail(data);
+    return supabaseRoomDetail(data, review);
   }
   const id = room.source === "archive" ? room.archiveId : room.id;
   return api(`/api/admin/sessions/${encodeURIComponent(id)}`);
@@ -2058,12 +2074,15 @@ async function openRoom(key) {
 async function reviewWatchedRoom(key) {
   const room = roomByKey(key);
   const admin = state.admin;
-  if (!admin || !state.watch.includes(key) || !window.NarduAdminRoomData.reviewKey(room)) return;
-  const { session } = await readAdminRoom(room, true);
+  const expected = monitorReviewKey(room);
+  if (!admin || !state.watch.includes(key) || !expected) return;
+  const { session, reviews } = await readAdminRoom(room, true);
   if (state.admin !== admin || !state.watch.includes(key) || state.adminTab !== "rooms"
     || document.getElementById("monitor-review")) return;
-  const game = window.NarduAdminRoomData.reviewGame(room, session);
-  if (!game || window.NarduAdminRoomData.reviewKey(roomByKey(key)) !== game.resultKey) {
+  const games = reviews ?? [window.NarduAdminRoomData.reviewGame(room, session)].filter(Boolean);
+  const game = games.at(-1);
+  if (session?.id !== room.id || session.code !== room.code || session.variant !== room.variant
+    || game?.resultKey !== expected || monitorReviewKey(roomByKey(key)) !== expected) {
     throw new Error(t("review_changed"));
   }
 
@@ -2074,6 +2093,7 @@ async function reviewWatchedRoom(key) {
   frame.title = `${t("review_game")} · ${room.code}`;
   dialog.setAttribute("aria-label", frame.title);
   frame.monitorGame = game;
+  frame.monitorGames = games;
   frame.src = "match-review.html?monitor=1";
   dialog.append(frame);
   document.body.append(dialog);

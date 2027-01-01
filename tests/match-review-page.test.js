@@ -156,6 +156,36 @@ test('a guest, monitor or different account cannot receive personal review updat
   assert.equal(reads.length, 0);
 });
 
+test('monitor picker switches within the room without opening an account link', () => {
+  const js = source('match-review.js');
+  const games = ['white', 'dark'].map((winner, i) => ({
+    winner, resultKey: 'game-' + i, playerColor: winner, playerName: 'Player ' + (i + 1), opponent: 'Bot', ts: Date.now(),
+    matchScore: { white: 1, dark: i, target: 3 },
+  }));
+  const monitor = { monitorGames: games, monitorGame: games[1] };
+  const elements = { games: {}, search: { value: '' }, picker: { close() {} } };
+  let url, selected;
+  const context = {
+    monitor, games, game: games[1], $: id => elements[id], icon: () => '', esc: String, t: ru => ru,
+    history: { replaceState: (_, __, target) => { url = target; } },
+    load() { selected = monitor.monitorGame; },
+  };
+  vm.runInNewContext([
+    js.slice(js.indexOf('const opponent ='), js.indexOf('function notation(')),
+    js.slice(js.indexOf('function matchScore('), js.indexOf('function issueMessage(')),
+    js.slice(js.indexOf("  $('games').onclick"), js.indexOf("  $('theme').onclick")),
+    'showGames();',
+  ].join('\n'), context);
+  assert.match(elements.games.innerHTML, /Партия 1[\s\S]*Белые 1–0 Тёмные[\s\S]*Player 1/);
+  assert.match(elements.games.innerHTML, /data-game="1" aria-current="true"/);
+  elements.games.onclick({ target: { closest: () => ({ dataset: { game: '0' } }) } });
+  assert.equal(selected, games[0]);
+  assert.equal(url, '?monitor=1');
+  context.showGames();
+  assert.match(elements.games.innerHTML, /data-game="0" aria-current="true"/);
+  assert.match(elements.games.innerHTML, /data-game="1" aria-current="false"/);
+});
+
 test('client entry points, evaluator and board assets are shipped together', () => {
   const page = source('match-review.html');
   const account = source('settings.html');

@@ -207,7 +207,8 @@ window.NarduController = (function () {
       cube_wait: 'Соперник решает, принять ли куб удвоения', cube_prompt: 'Соперник предлагает куб удвоения',
       cube_points: 'Очки', cube_stake: 'Ставка', cube_crawford: 'Кроуфорд: куб недоступен в этой партии',
       cube_owner: 'Владелец куба', cube_center: 'Куб в центре', cube_before_roll: 'Предложите удвоение или бросьте кубики',
-      match_finished: 'Матч завершён: {white}–{dark}',
+      match_finished: 'Итог матча',
+      last_game_points: 'За последнюю партию',
       cube_dead: 'Удвоение недоступно: ставки {value} уже достаточно для победы в матче до {target} очков.',
 
       bot_easy: 'Бот лёгкий',
@@ -335,7 +336,8 @@ window.NarduController = (function () {
       cube_wait: 'Your opponent is deciding whether to accept the cube', cube_prompt: 'Your opponent offers a double',
       cube_points: 'Points', cube_stake: 'Stake', cube_crawford: 'Crawford: no doubling in this game',
       cube_owner: 'Cube owner', cube_center: 'Centered cube', cube_before_roll: 'Offer a double or roll the dice',
-      match_finished: 'Match completed: {white}–{dark}',
+      match_finished: 'Final match score',
+      last_game_points: 'Last game',
       cube_dead: 'Doubling is unavailable: the current stake of {value} already suffices to win this match to {target}.',
 
       bot_easy: 'Easy bot',
@@ -7578,18 +7580,35 @@ window.NarduController = (function () {
       ? (state.winner === 'white' ? tr('white_won') : tr('dark_won'))
       : (didWin ? tr('win') : tr('lose'));
     const { points, reason } = window.NarduApp?.gameResultSummary?.(state) || {};
+    const match = normalizedMatchScore(state.matchScore);
+    const matchFinished = match.target > 0 && Math.max(match.white, match.dark) >= match.target;
+    const terminal = state.history?.[0];
+    const wholeMatch = terminal?.matchResign || terminal?.matchTimeout || terminal?.matchForfeit;
+    const stake = !wholeMatch && window.NarduCube?.uses(state) && points ? `${tr('cube_stake')} ×${state.cube.value}` : '';
     const subline = [
       mode === 'hotseat' ? '' : `${tr('opponent')} — ${localizedName(opponentName)}`,
       reason || resultLabel,
+      matchFinished ? stake : '',
     ].filter(Boolean).join(' · ');
-    const match = normalizedMatchScore(state.matchScore);
-    const matchFinished = match.target > 0 && Math.max(match.white, match.dark) >= match.target;
-    const recipient = mode === 'hotseat' ? sideName(state.winner) : tr(didWin ? 'you' : 'opponent');
-    const award = points ? `${recipient} — ${points} ${tr('point_' + new Intl.PluralRules(lang()).select(points))}` : '';
-    const wholeMatch = state.history?.[0]?.matchResign || state.history?.[0]?.matchTimeout || state.history?.[0]?.matchForfeit;
-    const stake = !wholeMatch && window.NarduCube?.uses(state) && points ? `${tr('cube_stake')} ×${state.cube.value}` : '';
-    const resultBlock = [matchFinished ? tr('match_finished', match) : '', [stake, award].filter(Boolean).join(' · ')]
-      .filter(Boolean).map(label => `<div><div class="go-result">${label}</div></div>`).join('');
+    const loser = state.winner === 'white' ? 'dark' : 'white';
+    const label = color => {
+      if (mode === 'hotseat') return sideName(color);
+      if (color === playerColor) return tr('you');
+      return mode === 'bot' && opponentName ? localizedName(opponentName).replace(/[&<>"']/g, escapeHtml) : tr('opponent');
+    };
+    const matchResult = matchFinished ? `
+      <div class="go-match">
+        <div>${tr('match_finished')}</div>
+        <div class="go-match-score">
+          <span>${label(state.winner)}</span>
+          <strong>${match[state.winner]}–${match[loser]}</strong>
+          <span>${label(loser)}</span>
+        </div>
+      </div>` : '';
+    const recipient = matchFinished ? tr('last_game_points')
+      : mode === 'hotseat' ? sideName(state.winner) : tr(didWin ? 'you' : 'opponent');
+    const award = points && !wholeMatch ? `${recipient} — ${points} ${tr('point_' + new Intl.PluralRules(lang()).select(points))}` : '';
+    const resultBlock = award ? `<div><div class="go-result">${[!matchFinished && stake, award].filter(Boolean).join(' · ')}</div></div>` : '';
     const ratingBlock = (rating?.rating !== null && rating?.rating !== undefined) ? `
       <div class="go-rating">
         <span class="go-r-num">${rating.rating}</span>
@@ -7603,6 +7622,7 @@ window.NarduController = (function () {
         <h2 class="go-title">${headline}</h2>
         <p class="go-sub">${subline.replace(/[&<>"']/g, escapeHtml)}</p>
         ${gameOverNoticeBlock()}
+        ${matchResult}
         ${resultBlock}
         ${ratingBlock}
         ${rematchActionFailed ? `<div class="go-note">${tr('rematch_check_failed')}</div>` : ''}

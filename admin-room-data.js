@@ -134,15 +134,40 @@
     // Whitelist only the replay data. Never forward messages, credentials,
     // player identifiers, training data or the admin session to the viewer.
     const { phase, winner, resultType, history, startedAt, finishedAt, points, bar,
-      off, cubeMode, cube, openingDiceMode, openingRoll, mode } = game;
+      off, cubeMode, cube, openingDiceMode, openingRoll, diceRollMode, matchScore, mode } = game;
     return {
       phase, winner, resultType, history, startedAt, finishedAt, points, bar,
-      off, cubeMode, cube, openingDiceMode, openingRoll, mode,
+      off, cubeMode, cube, openingDiceMode, openingRoll, diceRollMode, matchScore, mode,
       variant: room.variant, roomCode: room.code, resultKey: key, ts: Number(finishedAt),
       playerColor, playerName: host?.name || "", opponent: guest?.name || "",
       didWin: winner === playerColor,
     };
   }
 
-  return { archives, latestArchive, borneOff, rollStats, botPlayerColor, displayedGame, reviewKey, reviewGame };
+  // A match reuses the room. Its last game can also appear in game_state
+  // and in the bot training data, sometimes without a complete move log.
+  function reviewGames(room, playersForGame) {
+    const { id, code, variant } = room;
+    const games = new Map();
+    function add(game, archive) {
+      if (!game?.history?.length || (archive?.room_code && archive.room_code !== code)
+        || (archive?.variant && archive.variant !== variant)
+        || (archive?.room_id && archive.room_id !== id)) return;
+      const result = {
+        id, code, variant, finishedAt: game.finishedAt, historyCount: game.history.length,
+        winner: archive?.winner || game.winner, resultType: archive?.result_type || game.resultType,
+      };
+      const key = reviewKey(result);
+      if (!key || games.has(key) || (archive?.result_key && /^\d+:/.test(archive.result_key)
+        && archive.result_key !== key)) return;
+      const review = reviewGame(result, { id, code, variant, game, players: playersForGame(game, archive) });
+      if (review) games.set(key, review);
+    }
+    for (const archive of room.room_game_archives || []) add(archive.final_state, archive);
+    add(room.game_state);
+    for (const training of room.bot_training_games || []) add(training.final_state, training);
+    return [...games.values()].sort((a, b) => a.ts - b.ts);
+  }
+
+  return { archives, latestArchive, borneOff, rollStats, botPlayerColor, displayedGame, reviewKey, reviewGame, reviewGames };
 });

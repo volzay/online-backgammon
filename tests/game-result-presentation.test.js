@@ -50,9 +50,56 @@ function fixture(language = 'ru') {
     },
     exportText: account.gameExportText,
     render(game) { account.renderGames([game]); return table.innerHTML; },
-    finish(state) { controller.state = state; controller.renderGameOverModal(); return modal.innerHTML; },
+    finish(state, options = {}) {
+      Object.assign(controller, options, { state });
+      controller.renderGameOverModal();
+      return modal.innerHTML;
+    },
   };
 }
+
+test('KKJ8-Z87G shows the full 4–1 match and the two points for the last game separately', () => {
+  const ui = fixture();
+  const state = { phase: 'over', variant: 'short', mode: 'bot', matchScore: { white: 0, dark: 0, target: 3 } };
+  for (const [winner, resultType] of [['dark', null], ['dark', null], ['white', null], ['dark', 'mars']]) {
+    state.matchScore.recordedWinner = null;
+    Object.assign(state, { winner, resultType, history: [{ color: winner, to: 'снято' }] });
+    cube.initialize(state, state);
+    cube.recordScore(state);
+    cube.recordScore(state);
+  }
+  assert.deepEqual(state.matchScore, { white: 1, dark: 4, target: 3, recordedWinner: 'dark' });
+  assert.equal(cube.betweenGames(state), false);
+  const html = ui.finish(state, { mode: 'bot', opponentName: 'Бот' });
+  assert.match(html, /Итог матча[\s\S]*Бот<\/span>\s*<strong>4–1<\/strong>\s*<span>Вы/);
+  assert.match(html, /Марс/);
+  assert.match(html, /За последнюю партию — 2 очка/);
+  assert.equal(ui.finish(state), html);
+  const win = fixture('en').finish(state, { playerColor: 'dark' });
+  assert.match(win, /You<\/span>\s*<strong>4–1<\/strong>\s*<span>Opponent/);
+  assert.match(win, /Last game — 2 points/);
+});
+
+test('the final score distinguishes game stakes from forfeiting the whole match', () => {
+  const ui = fixture();
+  const state = { phase: 'over', variant: 'long', winner: 'white', resultType: 'mars',
+    history: [{ color: 'white', to: 'снято' }], matchScore: { white: 3, dark: 2, target: 5 } };
+  cube.initialize(state);
+  state.cube.value = 2;
+  cube.recordScore(state);
+  const twice = ui.finish(state);
+  assert.match(twice, /7–2/);
+  assert.match(twice, /Ставка ×2/);
+  assert.match(twice, /За последнюю партию — 4 очка/);
+  for (const event of ['matchTimeout', 'matchResign', 'matchForfeit']) {
+    state.matchScore = { white: 3, dark: 2, target: 5 };
+    state.history = [{ color: 'dark', [event]: true }];
+    cube.recordScore(state);
+    const html = ui.finish(state);
+    assert.match(html, /5–2/);
+    assert.doesNotMatch(html, /За последнюю партию|Ставка/);
+  }
+});
 
 test('the points target uses the genitive after до and matches the selected language', () => {
   const ru = fixture('ru').matchLabel, en = fixture('en').matchLabel;
