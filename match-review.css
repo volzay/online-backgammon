@@ -132,6 +132,15 @@
 #games [aria-current=true] { background:var(--wash); }
 #games button span:first-child { flex:1; overflow-wrap:anywhere; }
 #games small { display:block; font-weight:400; margin-top:4px; color:var(--ink-3); }
+#games .monitor-game .outcome { overflow-wrap:anywhere; max-width:45%; }
+@media (max-width:510px) {
+  #games .monitor-game {
+    display:grid; grid-template-columns:minmax(0,1fr) auto; gap:5px 8px;
+    padding:10px 8px; font-size:14px; justify-items:start;
+  }
+  #games .monitor-game .outcome { max-width:100%; }
+  #games .monitor-game svg { grid-column:2; grid-row:1/3; }
+}
 @media (max-width:1070px) {
   .review { padding:12px; }
   .review-grid { gap:10px; grid-template-columns:minmax(0,1fr) 360px; }

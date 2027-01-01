@@ -1,8 +1,8 @@
 (() => {
   'use strict';
-  // Only the same-origin monitor frame carries an already authorised game.
+  // Only the same-origin monitor frame carries already authorised games.
   // A URL by itself never grants access to a room or another player's ledger.
-  const monitor = window.frameElement?.monitorGame;
+  const monitor = window.frameElement?.monitorGame ? window.frameElement : null;
   const account = monitor ? null : NarduApp.requireAuth();
   if (!monitor && !account) return;
   const source = window.NarduMatchReviewSource;
@@ -38,11 +38,11 @@
   const timestamp = at => Number(at) || Date.parse(at || '');
   const variant = v => v === 'short' ? t('Короткие нарды','Backgammon') : v === 'long' ? t('Длинные нарды','Long narde') : t('Нарды','Narde');
   const opponent = g => (g.mode === 'bot' ? NarduApp.botDisplayName(g.opponent) || t('Бот','Bot') : g.opponent) || t('Соперник','Opponent');
-  const player = c => game.playerColor ? (c === game.playerColor ? game.playerName || t('Вы','You') : opponent(game)) : c === 'white' ? t('Белые','White') : t('Тёмные','Dark');
+  const player = (c, g = game) => g.playerColor ? (c === g.playerColor ? g.playerName || t('Вы','You') : opponent(g)) : c === 'white' ? t('Белые','White') : t('Тёмные','Dark');
   const token = c => `<i class="piece ${c === 'white' ? 'light' : 'dark'}" aria-hidden="true"></i>`;
   const date = g => g.ts ? new Date(g.ts).toLocaleString(t('ru-RU','en-GB'), { day:'numeric', month:'short', year:'numeric', hour:'2-digit', minute:'2-digit' }) : '';
   function result(g) {
-    if (monitor) return `<span class="outcome win">${t('Победитель', 'Winner')} · ${esc(player(g.winner))}</span>`;
+    if (monitor) return `<span class="outcome win">${t('Победитель', 'Winner')} · ${esc(player(g.winner, g))}</span>`;
     if (typeof g.didWin !== 'boolean') return '';
     return `<span class="outcome ${g.didWin ? 'win' : 'loss'}">${g.didWin ? t('Победа','Win') : t('Поражение','Loss')}</span>`;
   }
@@ -67,7 +67,8 @@
         event.preventDefault();
         window.frameElement.closest('dialog').close();
       };
-      $('choose').hidden = true;
+      $('choose').hidden = !(monitor.monitorGames?.length > 1);
+      $('search').hidden = true;
     }
     const choose = t('Выбрать партию','Choose game');
     button('choose', choose, 'choose', choose);
@@ -101,9 +102,19 @@
       <p>${t('Удача в пипсах показывает, как бросок изменил возможность оторваться или догнать соперника. Из максимального улучшения разницы пипсов при этом броске вычитается среднее по всем возможным броскам из той же позиции. Учитываются удары и пропуски. Эта величина не измеряет шансы на победу.', 'Pip luck compares the maximum pip swing available on this roll with the mean maximum over all possible rolls from the same position, including hits and passes. It measures distance, not winning chances.')}</p>
       ${monitor ? '' : `<p>${t('Ссылка на ход открывается только в вашем аккаунте. Гостю она доступна в этом браузере до выхода.', 'Turn links are private to your account. Guest links only work in this browser until sign-out.')}</p>`}`);
   }
+  function matchScore(g) {
+    const score = g.matchScore;
+    if (!(score?.target > 0) || !Number.isInteger(score.white) || !Number.isInteger(score.dark)) return '';
+    return `${t('Белые','White')} ${score.white}–${score.dark} ${t('Тёмные','Dark')}`;
+  }
   function showGames() {
     const q = $('search').value.toLowerCase().trim();
     $('games').innerHTML = games.map((g, i) => {
+      if (monitor) {
+        return `<button class="monitor-game" data-game="${i}" aria-current="${g === monitor.monitorGame}">
+          <span><strong>${t('Партия','Game')} ${i+1}</strong> · ${date(g)}
+          <small>${matchScore(g)}</small></span>${result(g)}${icon('next')}</button>`;
+      }
       const title = opponent(g);
       if (![title,g.roomCode,variant(g.variant),date(g)].join(' ').toLowerCase().includes(q)) return '';
       return `<button data-game="${i}" aria-current="${!!game && source.keyFor(g) === source.keyFor(game)}">
@@ -142,19 +153,25 @@
     $('choose').disabled = true;
     notice(t('Загружаем партию…','Loading game…'));
     try {
-      const entries = monitor || games.length ? games : await source.loadGames({summariesOnly:true});
+      const entries = monitor ? monitor.monitorGames || [monitor.monitorGame]
+        : games.length ? games : await source.loadGames({summariesOnly:true});
       if (signal.aborted) return;
       if (!monitor && !games.length) lastListRead = Date.now();
       games = entries;
       $('choose').disabled = !games.length;
       const params = new URLSearchParams(location.search);
-      const entry = monitor || source.findGame(games, params.get('gameMatchId'));
+      const entry = monitor ? monitor.monitorGame : source.findGame(games, params.get('gameMatchId'));
+      if (monitor && games.length > 1) {
+        const count = `${games.indexOf(entry)+1}/${games.length}`;
+        button('choose', `${t('Выбрать партию','Choose game')} · ${count}`, 'choose', t('Партия','Game'));
+        $('choose').append(count);
+      }
       if (!entry) {
         notice(!games.length ? t('Здесь появятся новые партии после завершения игры. Прошлые результаты остаются в личном кабинете.', 'New games will appear here once finished. Past results remain in your account.')
           : t('Для этой партии разбор недоступен. Выберите новую партию.', 'Review is unavailable for this game. Choose a new game.'));
         return;
       }
-      const selected = monitor || await source.loadGame(entry);
+      const selected = monitor ? entry : await source.loadGame(entry);
       if (signal.aborted) return;
       const record = await NarduMatchReplay.buildAsync(selected, {signal});
       if (signal.aborted) return;
@@ -165,7 +182,8 @@
       $('workspace').hidden = false;
       $('viewer').parentElement.hidden = !record.turns.length;
       const summary = NarduApp.gameResultSummary(game);
-      const score = summary.points && typeof game.didWin === 'boolean' ? (game.didWin ? summary.points+'–0' : '0–'+summary.points) : '';
+      const points = summary.points && typeof game.didWin === 'boolean' ? (game.didWin ? summary.points+'–0' : '0–'+summary.points) : '';
+      const score = monitor ? matchScore(game) || points : points;
       $('meta').innerHTML = `<strong>${variant(record.variant)}</strong>${result(game)}
         <span>${esc(score)} ${esc(summary.reason)}</span>${game.roomCode ? `<span class="code">${esc(game.roomCode)}</span>` : ''}<time>${date(game)}</time>`;
       notice(record.issue ? issueMessage(record.issue) : record.turns.length ? '' : t('Партия завершилась до первого хода.', 'The game ended before the first turn.'));
@@ -491,7 +509,8 @@
     $('search').value = '';
     showGames();
     openDialog('picker');
-    refreshPicker();
+    if (monitor) $('games').querySelector('[aria-current=true]')?.focus();
+    else refreshPicker();
   };
   $('help').onclick = () => openDialog('explanation');
   $('close-picker').onclick = () => $('picker').close();
@@ -519,7 +538,10 @@
     const el = e.target.closest('[data-game]');
     if (!el) return;
     $('picker').close();
-    history.pushState(null,'',source.href(games[el.dataset.game]));
+    if (monitor) {
+      monitor.monitorGame = games[el.dataset.game];
+      history.replaceState(null, '', '?monitor=1');
+    } else history.pushState(null,'',source.href(games[el.dataset.game]));
     load();
   };
   $('theme').onclick = () => NarduApp.applyTheme(NarduApp.currentTheme() === 'night' ? 'day' : 'night');
